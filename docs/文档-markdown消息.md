@@ -58,6 +58,8 @@ data 支持：`string`（纯文本）、`base64://` 编码的 JSON，或 `map` �
 
 > **按钮简写**：Gensokyo 支持 `keyboard.rows` 简写（推荐），无需 `keyboard.content` 嵌套。
 > 两种格式都可使用，下文中会标注。
+>
+> markdown 内嵌的 `keyboard` 按官方三形态解析：`{id}` / `{content:{rows}}` / `{rows}`。含无法映射到官方 DTO 的扩展字段时**整块原样透传**（按钮不丢，只把 `specify_user_ids` 里的虚拟号换成 OpenID）；`content.rows` 为空时按「没有键盘」处理，不下发空按钮块（`handlers/message_parser.go:2694-2728`）。
 
 ### 自定义 Markdown
 

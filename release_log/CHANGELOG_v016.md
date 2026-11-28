@@ -96,6 +96,15 @@ QQ 官方自 2026-11-17 起允许群消息事件的 `msg_id` 直接用于私聊�
 - **边界**：`message_id: "0"` 沿用主动推送约定（不设 `msg_id`，且不回落缓存）；`[CQ:active]` 仍强制清空 `msg_id` / `event_id`（优先级不变）；参数校验与回执形状不变
 - **测试**：`handlers/send_private_msg_msgid_reply_test.go`（显式 `message_id` 透传为 `MessageToCreate.MsgID`、`EventID` 为空）
 
+### 启动横幅品牌化与 WebUI 控制台地址口径（2026-11-08）
+
+启动横幅品牌由 `Gensokyo ©` 改为 `Gensokyo-NewQQ - Te-River`，并把「控制台地址挂在哪个端口、什么条件下才有」落实成可核对的文档口径。
+
+- **修改**：`main.go:668-672` 天蓝四行横幅——品牌行、`欢迎来到Gensokyo-NewQQ, 控制台地址: %s`、Logo、`欢迎来到Gensokyo-NewQQ, 公网控制台地址(需开放端口): %s`；首启未配置 `app_id`（仍为 `12345`）时另打印一行控制台地址 + `请完成机器人配置后重启框架。`（`:180-184`），随后照常打印四行横幅
+- **修改**：`template/config_template.go` 的 `title` 默认值同步改为 `Gensokyo-NewQQ - Te-River`（仅影响新生成配置，已有配置不动）；`sys/re.go` 的 `SetTitle` 注释样例同步
+- **口径**：`/webui` + `/webui/api/*` 挂在主 server（`0.0.0.0:<serverPort>`），端口取 `port`，`lotus: true` 时取 `backup_port`（`main.go:493-498`、`:606`）；仅当 `frp_port: "0"` 且 `disable_webui: false` 时注册，否则不注册并打印 `Either FRP port is set to '0' or WebUI is disabled.`（`:537-549`）；地址由 `config.ComposeWebUIURL` / `ComposeWebUIURLv2` 拼出，端口为 `443` 时自动用 `https`，公网那行取 `sys.GetPublicIP()`（`config/config.go:1226-1266`）
+- **影响**：控制台访问路径不变（仍为 `/webui`），仅品牌文案与首启提示可见
+
 ---
 
 ## 🐛 修复
@@ -424,6 +433,18 @@ C2C 单聊只支持按钮 `permission.type=2`（所有人）：此前的兜底�
 - `docs/cq码/扩展CQ码/扩展cq码-cq-set_group.md`：补 `whole_ban` 固定失败说明（`set_group_ban` 增量语义）
 - `docs/cq码/标准CQ码/标准cq码-cq-file.md`：补 5MB 直传上限与自动分片说明
 - `docs/本版新增功能.md`：`API` 表三行更新、新增「入站事件新增字段（2026-09-16）」「富媒体上传：5MB 直传上限与自动分片」小节、`事件字段` 补 `GROUP_JOIN_REQUEST`、错误码补码说明
+
+### 文档与 Go 代码对账（2026-11-29）
+
+按 Go 实现逐条核对 action 回执信封 / 收包 1400 / wakeup·share_link 回执 / 成员信息失败口径 / markdown 内嵌 keyboard / 出站降级 / CQ 字面量口径 / WebUI 地址八项，补齐过期与缺失描述（纯文档，零代码改动）：
+
+- `docs/本版新增功能.md`：`get_group_member_info` 行删除「失败时回退中性值」旧表述，改为「反查失败 1400 / 上游失败如实 1500」；`mark_msg_as_read` 补 `data:null` 与 `msg`/`wording` 键；新增「action 回执信封：两档形状与 `data:null` 补齐」「出站降级：失败只丢该段」两节；`[CQ:reply]` / `[CQ:card]` / `[CQ:stream]` 补降级与接受面
+- `docs/Gensokyo语法参考.md`：回复 / 卡片消息 / 流式消息三行补「反查或字段非法时丢该段、正文照发」「任一参数非空即吞码」
+- `docs/文档-markdown消息.md`：补 markdown 内嵌 keyboard 的三形态（`{id}` / `{content:{rows}}` / `{rows}`）与「无法映射到 DTO 时整块原样透传」
+- `docs/更多文档.md`：补索引缺的两条——`[CQ:file]` 与「扩展 CQ 码汇总」
+- `docs/api/扩展api/扩展api-get_robot_share_link.md`：返回方式改为「notice + 空对象回执」，补上游失败 `1500` 与「成功回执是 `{}`，不能按 `retcode` 判成败」提示
+- `docs/api/扩展api/扩展api-send_private_msg_wakeup.md`：新增「action 回执」小节（notice 与回执两条独立下发、失败回 `1500`、notice 的 `omitempty` 键说明）
+- `readme.md`：新增「WebUI 控制台地址」小节（挂载端口、注册条件、四行横幅形态、首启提示）
 
 ### 新增测试文件
 

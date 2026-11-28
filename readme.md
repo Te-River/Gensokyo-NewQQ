@@ -404,7 +404,7 @@ settings:
   lotus: false                        # Lotus 互联模式
 
   #── WebUI ──────────────────────────────────────────
-  disable_webui: false
+  disable_webui: false                # 关闭后 /webui 与 /webui/api 不再注册（启动日志会提示）
   server_user_name: "admin"
   server_user_password: "admin"
 
@@ -479,6 +479,22 @@ settings:
   ```
 
 > 详细配置指南请参阅 [docs/开始使用.md](./docs/开始使用.md) 和 [docs/idmap.md](./docs/idmap.md)
+
+### WebUI 控制台地址
+
+- `/webui`（含 `/webui/api/*`）注册在**主 server** 上，与 HTTP 服务共用同一端口：默认 `port`；`lotus: true` 时改用 `backup_port`（`main.go:493-498`、`:606`）。
+- 注册条件是 `frp_port: "0"`（默认）**且** `disable_webui: false`；两者任一不满足时路由不注册，启动日志打印 `Either FRP port is set to '0' or WebUI is disabled.`（`main.go:537-549`）。
+- 启动横幅为天蓝色四行（`main.go:668-672`）：
+
+```text
+Gensokyo-NewQQ - Te-River
+欢迎来到Gensokyo-NewQQ, 控制台地址: http://<server_dir>:<port>/webui
+<Logo>
+欢迎来到Gensokyo-NewQQ, 公网控制台地址(需开放端口): http://<公网IP>:<port>/webui
+```
+
+- 「控制台地址」用 `server_dir` + 端口拼出（`config.ComposeWebUIURL`，端口为 `443` 时自动换成 `https`，`config/config.go:1226-1244`）；「公网控制台地址」用 `sys.GetPublicIP()` 外呼取本机公网 IP（`config/config.go:1248-1266`），取不到时该行 IP 为空。
+- 首次运行尚未填 `app_id`（仍为 `12345`）时会先额外打印一行同样的「控制台地址」+「请完成机器人配置后重启框架。」（`main.go:180-184`），随后照常打印上面四行横幅。
 
 ## 关于 ISSUE
 

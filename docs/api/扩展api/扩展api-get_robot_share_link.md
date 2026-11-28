@@ -14,7 +14,7 @@
 
 ## 返回方式
 
-不通过标准 API 响应返回，而是推送一个伪造的 `notice` 事件：
+先推送一个伪造的 `notice` 事件（链接本体在这里），**再补发一条 action 回执**——分发层丢弃 handler 返回值，回执必须由 handler 自己发出，否则客户端只能等到超时（`handlers/get_robot_share_link.go:72-81`）。
 
 ```json
 {
@@ -26,6 +26,13 @@
     "time": 1700000000
 }
 ```
+
+| 结果 | 下发内容 |
+|------|----------|
+| 成功 | 一条 `share_link_generated` notice + 一条**空对象回执** `{}`（不带 `retcode` / `status` / `data` / `echo`，`handlers/get_robot_share_link.go:75-81`） |
+| 上游失败（`GenerateURLLink` 返回错误） | **不推 notice**，只回 `retcode:1500` / `status:"failed"` / `data:null` / `message:"生成分享链接失败: <官方错误>"` / `echo` 原样（`handlers/get_robot_share_link.go:45-49`；用例 `handlers/get_robot_share_link_test.go:83-105`） |
+
+> ⚠️ 成功回执是空对象，插件不要按 `retcode == 0` 判断成败——链接本体以 notice 的 `url` 为准。
 
 ## nonebot2 示例
 

@@ -241,13 +241,14 @@ Handler 签名：`func(client callapi.Client, api openapi.OpenAPI, apiv2 openapi
 | `local_video` / `url_video` / `url_videos` / `base64_video` | 媒体 | 视频 |
 | `qqmusic` | 媒体 | QQ 音乐 |
 | `card` | 媒体 | JSON 编码的图文卡片参数（群聊 msg_type=8） |
+| `keyboard` | 媒体 | 解码后的键盘 JSON（独立 `[CQ:keyboard]`；markdown 未内嵌 keyboard 时附加到文本/卡片外的那条消息上） |
 | `input_notify` | 控制 | JSON 编码的输入状态参数（单聊 msg_type=6） |
 | `stream` | 控制 | JSON 编码的流式消息参数（单聊，type=start/mid/finish） |
 | `local_file` / `url_file` / `url_files` / `base64_file` | 媒体 | 文件 |
 | `file_name` | 媒体 | 文件名（配合文件 key） |
 | `unknown_image` / `unknown_record` / `unknown_file` | 回退 | 无法识别的媒体 |
 
-遍历 `foundItems` 发送时，必须跳过控制型 key：`active`、`active_type`、`active_sub_type`、`reply_msg_id`、`file_name`。
+遍历 `foundItems` 发送时，必须跳过控制型 key：`active`、`active_type`、`active_sub_type`、`reply_msg_id`、`file_name`（群聊循环另跳过 `wakeup`：`handlers/send_group_msg.go:773-776`；私聊循环为 `handlers/send_private_msg.go:596-599`）。
 
 注意：`reply_msg_id` 虽然作为控制型 key 被循环跳过，但需要在循环体内部通过 `foundItems["reply_msg_id"]` 主动读取并设置到每个媒体消息的 `MessageReference` 和 `MsgID` 字段上。当前所有 handler（group/private）的文本路径和 markdown 路径均已处理 reply；富媒体路径（msg_type=7）的 reply 处理在 2026-07 修复中补齐。
 
