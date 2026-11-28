@@ -5,6 +5,10 @@
 >
 > 自 Release015 以来的所有变更。
 
+> 🚀 **已封版**：Release 016 Rust 已封版（轻量 tag `Release016Rust`），后续变更请记录到 [CHANGELOG_v017.md](./CHANGELOG_v017.md)。
+>
+> ⚠️ **已知问题（v017 修复）**：**纯卡片**消息（无正文）在卡片因字段非法被丢弃后仍会调用上游，上游回 `40034030 消息content字段不能为空`，回执为 `1500 failed`（Go 同场景回 `retcode 0` / `data.message_id 0`）。规避：给卡片消息附带一段正文，或把 `pic_url` 改成 https 直链。
+
 ---
 
 ## ✨ 新功能 / 变更
