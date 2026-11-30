@@ -1,5 +1,7 @@
 # Changelog — Release016
 
+> 🚀 **已封版**：Release016 已封版（轻量 tag `Release016`），后续变更请记录到 [CHANGELOG_v017.md](./CHANGELOG_v017.md)。
+
 > 自 Release015 以来的所有变更。
 
 ---
