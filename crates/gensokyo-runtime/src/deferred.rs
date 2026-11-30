@@ -190,7 +190,8 @@
 //! - 媒体段（image / video / record / file / 富媒体 `msg_type=7`）准备或发送失败：丢该段、
 //!   ERROR 日志、正文照发（[`compose_media_extras`] / [`execute_inner`]）；
 //! - silk 转码不可用（本机无 `ffmpeg` / `pts`）同属媒体失败；
-//! - 卡片字段非法：丢卡片、正文照发，只 WARN（不写 `message`）；
+//! - 卡片字段非法：丢卡片、正文照发，只 WARN（不写 `message`）；卡片条本身（`msg_type=8`）
+//!   发送失败与媒体段同族降级（丢该条、ERROR 日志、错误文本进 `message`，后续媒体条照发）；
 //! - `[CQ:reply]` 目标不可解析或跨会话：丢 `message_reference` 继续发，只 WARN；
 //! - 召回（`plan.wakeup`）不降级：Go `send_private_msg_wakeup.go:145-150` 仍回失败码。
 //!
@@ -508,6 +509,22 @@ async fn execute_inner(
             send_stack_messages(context, echo, &openid, &lazy).await;
         }
     }
+    // 合成之后、发送之前**再判一次空**：卡片 / 媒体段在 compose 内部被整体丢弃后，计划里原有
+    // 的可发内容已经不存在，而开头那次 plan 级判空看不到这一步。Go 的判空正是在**处理之后**
+    // ——`handlers/send_group_msg.go:537-542`「正文 trim 后为空且 `foundItems` 空 ⇒ 回执成功、
+    // 不调 API」；纯卡片消息走 `:725-767` 的独立分支，pic/url 为空时 `:730-731` 只打日志并
+    // `delete(foundItems, "card")`，随后的发送循环 `:771-776` 一个可发项都没有 ⇒ 零上游调用。
+    // 少了这一步就会带着「只剩被动身份」的裸条打上游（只省略 content 字段），上游回
+    // `40034030 消息content字段不能为空` ⇒ 1500 ⇒ 插件侧 ActionFailed。
+    // 只带 reply 引用的条不算空（既有口径照发，见下面的 `skip_primary`）；已有降级项时留给
+    // `SendOutcome::degraded`，别把错误文案吞掉。
+    if degraded.is_empty()
+        && !has_payload(&primary)
+        && primary.message_reference.is_none()
+        && extras.iter().all(|body| !has_payload(body))
+    {
+        return Ok(SendOutcome::ok(EMPTY_MESSAGE_ID.to_owned()));
+    }
     stamp_message(&mut primary, &passive, deps.echo);
     for extra in &mut extras {
         stamp_message(extra, &passive, deps.echo);
@@ -521,9 +538,18 @@ async fn execute_inner(
         &openid,
         std::iter::once(&primary).chain(extras.iter()),
     )?;
-    // 纯媒体条（无正文 / markdown / 卡片）发送失败走 Go 的降级口径；带正文的那条失败仍是
-    // 真失败（正文没送到不能回 ok），见 [`execute_report`]。
-    let degrade_media = !plan.wakeup && is_media_only_body(&primary);
+    // 纯媒体条（无正文 / markdown / 卡片）与纯卡片条（`msg_type=8`）发送失败都走 Go 的降级
+    // 口径；带正文 / markdown 的那条失败仍是真失败（正文没送到不能回 ok），见 [`execute_report`]。
+    let degrade_kind = if plan.wakeup {
+        // 召回不降级（Go `send_private_msg_wakeup.go:145-150` 仍回失败码）
+        None
+    } else if is_card_only_body(&primary) {
+        Some("卡片消息")
+    } else if is_media_only_body(&primary) {
+        Some("媒体消息")
+    } else {
+        None
+    };
     // 媒体段被整体丢弃 / 卡片被丢弃后可能一条可发内容都不剩：Go 那边同样不调上游（回执
     // `message_id 0`）。只带 reply 身份的条不算「空」——既有口径照发（Go 也是 `foundItems`
     // 非空就不走空回执早退），只在本次已有降级时跳过，免得为一条空消息再报一次失败。
@@ -533,17 +559,19 @@ async fn execute_inner(
     } else {
         match send_body(context, &plan.target, &openid, primary, deps).await {
             Ok(message_id) => Ok(message_id),
-            Err(err) if degrade_media => {
-                rollback_at_everyone(context, reservation.take());
-                report_degraded("媒体消息", &err);
-                degraded.push(err.to_string());
-                Ok(EMPTY_MESSAGE_ID.to_owned())
-            }
-            Err(err) => {
-                // 发送失败要回滚，不能让一次失败吃掉当天的名额
-                rollback_at_everyone(context, reservation.take());
-                Err(err)
-            }
+            Err(err) => match degrade_kind {
+                Some(kind) => {
+                    rollback_at_everyone(context, reservation.take());
+                    report_degraded(kind, &err);
+                    degraded.push(err.to_string());
+                    Ok(EMPTY_MESSAGE_ID.to_owned())
+                }
+                None => {
+                    // 发送失败要回滚，不能让一次失败吃掉当天的名额
+                    rollback_at_everyone(context, reservation.take());
+                    Err(err)
+                }
+            },
         }
     };
     for (offset, body) in extras.into_iter().enumerate() {
@@ -586,12 +614,27 @@ fn has_payload(body: &MessageToCreate) -> bool {
 /// 待发消息体是不是「纯媒体条」：`msg_type=7`、没有正文 / markdown / 卡片。
 ///
 /// 只有这种条失败才按 Go 的降级口径吞错——它承载的全部内容就是那条媒体，丢掉等于空回执；
-/// 带正文的条（`msg_type` 为 0 / 2 / 8）失败意味着正文没送到，必须如实回失败。
+/// 带正文的条（`msg_type` 为 0 / 2）失败意味着正文没送到，必须如实回失败。
 fn is_media_only_body(body: &MessageToCreate) -> bool {
     body.msg_type == Some(msg_type::RICH_MEDIA)
         && body.content.as_deref().unwrap_or_default().is_empty()
         && body.markdown.is_none()
         && body.card.is_none()
+}
+
+/// 待发消息体是不是「纯卡片条」：`msg_type=8`、只有 `card`、没有正文 / markdown。
+///
+/// 卡片条发送失败与媒体条**同族降级**：Go 把卡片塞进 `groupMessage` 后走与文本同一条
+/// `resp, err = apiv2.PostGroupMessage(...)`（`handlers/send_group_msg.go:666-679`），错误分支
+/// 只 `mylog.Printf` + `SaveError`，**不改 retcode**；随后照常 `SendResponse(client, err, &message,
+/// resp, …)`（`:705-722`）⇒ 线上回执 `retcode 0` / `data.message_id 0` / 错误文本进 `message`。
+/// 现场（2026-11-29 01:11）就是这一档：合法卡片被上游回 `40034141 图片转存失败`，Rust 此前
+/// 回 `1500` ⇒ 插件侧 ActionFailed。
+fn is_card_only_body(body: &MessageToCreate) -> bool {
+    body.msg_type == Some(msg_type::CARD)
+        && body.card.is_some()
+        && body.content.as_deref().unwrap_or_default().is_empty()
+        && body.markdown.is_none()
 }
 
 /// 降级吞错的 ERROR 日志（Go `mylog.Printf("发送 richMediaMessage 信息失败: %v", err)` +
@@ -6221,6 +6264,192 @@ mod tests {
         assert_eq!(sent.len(), 1);
         assert!(sent[0].card.is_none(), "卡片必须被丢弃");
         assert_eq!(sent[0].content.as_deref(), Some("正文"), "正文照发");
+    }
+
+    /// 纯卡片消息（无正文）的 `pic_url` 不是 https（现场插件发 `qqbot-media://image/v1/…`）⇒
+    /// 卡片按 Go 口径丢弃后，计划里已无任何可发内容。
+    ///
+    /// Go 的判空在**处理之后**：`handlers/send_group_msg.go:537-542`（正文 trim 后为空且
+    /// `foundItems` 空 ⇒ 回执成功、不调 API）；纯卡片走 `:725-767` 的独立分支，pic/url 为空时
+    /// `:730-731` 只打日志并 `delete(foundItems, "card")`，随后的发送循环 `:771-776` 一个可发
+    /// 项都没有 ⇒ 全程零上游调用。此前 Rust 只在 compose 之前判空，卡片在 compose 内部被丢弃后
+    /// 照样带着只剩被动身份的裸条打上游（只是省略 `content`），换来 `40034030 消息content字段
+    /// 不能为空` ⇒ `1500` ⇒ 插件侧 ActionFailed（现场日志 2026-11-28 22:12）。
+    ///
+    /// 回执：`execute` 回 [`EMPTY_MESSAGE_ID`] ⇒ 分发器渲染 `retcode 0` + `data.message_id 0`
+    /// （见 `dispatcher::empty_receipt_is_numeric_zero_in_both_modes`）。
+    #[tokio::test]
+    async fn card_dropped_with_nothing_left_acks_without_upstream() {
+        // 插件发的就是这种终值：`qqbot-media://` 不是 http(s)，`resolveCardPic` 原样留着，
+        // 四字段校验因此判「pic_url 必须是 https 链接」。
+        const CARD: &str = "[CQ:card,title=标题,desc=描述,\
+                            pic=qqbot-media://image/v1/token,url=https://example.com/a]";
+        for (label, target, member) in [
+            (
+                "群聊",
+                SendTarget::Group(OPENID.to_owned()),
+                Some(MEMBER_OPENID),
+            ),
+            ("私聊", SendTarget::Private(OPENID.to_owned()), None),
+        ] {
+            let api = Arc::new(FakeQqApi::default());
+            let (_dir, context) = echo_context(Arc::clone(&api), "  lazy_message_id: true\n");
+            let echo = EchoStore::new();
+            // 现场请求体是 `{"msg_id":"…","msg_seq":1}`：懒池命中 ⇒ 条上只剩被动身份，
+            // 正是「判空放行后打了上游」的那条路径。
+            match member {
+                Some(member) => {
+                    echo.add_lazy_message_id_v2(OPENID, member, "POOL-MSG", SystemTime::now());
+                }
+                None => {
+                    echo.add_lazy_message_id(OPENID, "POOL-MSG", SystemTime::now());
+                }
+            }
+            let mut plan = cq_request(target, CARD);
+            plan.echo_context.user_id = member.map(str::to_owned);
+            assert_eq!(
+                plan.message.plan.card.len(),
+                1,
+                "{label}: 卡片载荷应进计划（不是协议层丢弃）"
+            );
+
+            let outcome = execute_report(&context, &plan, &deps(&no_media(), Some(&echo)))
+                .await
+                .expect("丢卡后无可发内容应回执成功");
+
+            assert_eq!(
+                outcome.message_id, EMPTY_MESSAGE_ID,
+                "{label}: 无可发内容时 message_id 为 0"
+            );
+            assert_eq!(
+                outcome.message, None,
+                "{label}: 丢卡不写 message（Go 同口径）"
+            );
+            assert!(api.sent().is_empty(), "{label}: 零上游调用");
+        }
+    }
+
+    /// 「合成后再判空」不能误伤合法非空形态：只有 keyboard / markdown / 媒体 / input_notify
+    /// 都没有正文，但都是可发内容，必须照常打上游（Go 的判空看的是正文 + `foundItems`，
+    /// 这四个都命不中空回执）。
+    #[tokio::test]
+    async fn payload_only_forms_still_reach_upstream() {
+        // 只有 `[CQ:keyboard]`：Go `send_group_msg.go:601-615` 把它挂到文本条上，`:513` 的
+        // `len(foundItems["keyboard"]) > 0` 正是为它留的入口。
+        {
+            let api = Arc::new(FakeQqApi::default().with_send("MSG-1"));
+            let (_dir, context) = context(Arc::clone(&api));
+            let plan = group_request(keyboard_plan(r#"{"content":{"rows":[]}}"#));
+
+            execute(&context, &plan, &deps(&no_media(), None))
+                .await
+                .expect("只有键盘也应发送");
+            assert_eq!(api.sent().len(), 1, "只有键盘必须打上游");
+        }
+
+        {
+            let api = Arc::new(FakeQqApi::default().with_send("MSG-1"));
+            let (_dir, context) = context(Arc::clone(&api));
+            let plan = group_request(markdown_plan("# 标题"));
+
+            execute(&context, &plan, &deps(&no_media(), None))
+                .await
+                .expect("只有 markdown 也应发送");
+            assert_eq!(api.sent().len(), 1, "只有 markdown 必须打上游");
+        }
+
+        {
+            let api = Arc::new(FakeQqApi::with_upload("FILE-INFO").with_send("MSG-1"));
+            let (_dir, context) = context(Arc::clone(&api));
+            let media = MediaRuntime::with_transport(Arc::new(FakeTransport::new(b"PNG-BYTES")));
+            let plan = group_request(image_plan(MediaRef::Url(
+                "https://example.com/a.png".to_owned(),
+            )));
+
+            execute(&context, &plan, &deps(&media, None))
+                .await
+                .expect("只有媒体也应发送");
+            assert_eq!(api.sent().len(), 1, "只有媒体必须打上游");
+        }
+
+        // 只有 `[CQ:input_notify]`（单聊专属）
+        {
+            let api = Arc::new(FakeQqApi::default().with_send("MSG-1"));
+            let (_dir, context) = context(Arc::clone(&api));
+            let plan = input_notify_plan(SendTarget::Private(OPENID.to_owned()), None);
+
+            execute(&context, &plan, &deps(&no_media(), None))
+                .await
+                .expect("只有 input_notify 也应发送");
+            assert_eq!(api.sent().len(), 1, "只有 input_notify 必须打上游");
+        }
+    }
+
+    /// 卡片**发送**失败（上游 `40034141 图片转存失败`）与卡片校验失败同族降级：只丢卡片那一发、
+    /// 后续媒体条照发，回执 `retcode 0` / `data.message_id 0` / 上游错误文本进 `message`。
+    ///
+    /// Go `handlers/send_group_msg.go:666-679`：卡片塞进 `groupMessage` 后走与文本同一条
+    /// `resp, err = apiv2.PostGroupMessage(...)`，错误分支只 `mylog.Printf` + `SaveError`、
+    /// **不改 retcode**；`:705-722` 的 `SendResponse` 照常回执（现场日志 2026-11-29 01:11：
+    /// 合法卡片被上游回 `40034141`，Rust 此前回 `1500` ⇒ 插件侧 ActionFailed）。
+    #[tokio::test]
+    async fn card_send_failure_degrades_and_keeps_media() {
+        let api = Arc::new(
+            FakeQqApi::default()
+                .with_send_error(Error::Upstream {
+                    code: 40_034_141,
+                    message: "图片转存失败，请重试".to_owned(),
+                })
+                .with_send("MSG-IMG"),
+        );
+        let (_dir, context) = context(Arc::clone(&api));
+        let plan = group_request(OutboundPlan {
+            images: vec![MediaRef::Unknown("FILE-1".to_owned())],
+            ..card_plan()
+        });
+
+        let outcome = execute_report(&context, &plan, &deps(&no_media(), None))
+            .await
+            .expect("卡片发送失败应降级而不是真失败");
+
+        assert_eq!(outcome.message_id, EMPTY_MESSAGE_ID, "降级回 message_id 0");
+        let message = outcome.message.expect("降级必须带回上游错误文本");
+        assert!(
+            message.contains("40034141"),
+            "错误文本应含上游 code: {message}"
+        );
+        let sent = api.sent();
+        assert_eq!(sent.len(), 2, "卡片那一发 + 媒体那一发");
+        assert_eq!(sent[0].msg_type, Some(msg_type::CARD), "先发卡片");
+        assert_eq!(
+            sent[1].media.as_ref().map(|media| media.file_info.as_str()),
+            Some("FILE-1"),
+            "媒体照发"
+        );
+    }
+
+    /// 纯卡片（无媒体 / 无正文）发送失败：只有那一发打上游，回执同样降级成 ok/0 + `message`。
+    #[tokio::test]
+    async fn pure_card_send_failure_degrades_to_empty_receipt() {
+        let api = Arc::new(FakeQqApi::default().with_send_error(Error::Upstream {
+            code: 40_034_141,
+            message: "图片转存失败，请重试".to_owned(),
+        }));
+        let (_dir, context) = context(Arc::clone(&api));
+        let plan = group_request(card_plan());
+
+        let outcome = execute_report(&context, &plan, &deps(&no_media(), None))
+            .await
+            .expect("纯卡片发送失败应降级");
+
+        assert_eq!(outcome.message_id, EMPTY_MESSAGE_ID);
+        assert!(
+            outcome.message.expect("应带错误文本").contains("40034141"),
+            "错误文本应含上游 code"
+        );
+        let sent = api.sent();
+        assert_eq!(sent.len(), 1, "只打一次上游（卡片那一发）");
+        assert_eq!(sent[0].msg_type, Some(msg_type::CARD));
     }
 
     #[tokio::test]
