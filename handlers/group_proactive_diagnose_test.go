@@ -30,6 +30,15 @@ func TestIsProactiveDenied(t *testing.T) {
 }
 
 func TestShouldDiagnoseProactive(t *testing.T) {
+	proactiveDiagMu.Lock()
+	proactiveDiagLast = make(map[string]time.Time)
+	proactiveDiagMu.Unlock()
+	t.Cleanup(func() {
+		proactiveDiagMu.Lock()
+		proactiveDiagLast = make(map[string]time.Time)
+		proactiveDiagMu.Unlock()
+	})
+
 	base := time.Now()
 	const group = "should-diagnose-ttl-group"
 	if !shouldDiagnose(group, base) {

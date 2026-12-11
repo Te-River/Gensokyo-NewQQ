@@ -139,6 +139,38 @@ func TestTesterVerify_BotStateDoubleWrite(t *testing.T) {
 	}
 }
 
+// TestTesterVerify_BotStateResolveFailure 不存在的虚拟群号反查失败仍回 retcode=100
+func TestTesterVerify_BotStateResolveFailure(t *testing.T) {
+	const missingGroupID = "999999999999"
+	mock := &tvMockAPI{}
+	got, err := GetGroupBotState(&tvClient{}, nil, mock, callapi.ActionMessage{
+		Action: "get_group_bot_state",
+		Params: callapi.ParamsContent{GroupID: missingGroupID},
+		Echo:   "e2",
+	})
+	if err != nil {
+		t.Fatalf("handler 返回错误: %v", err)
+	}
+	var resp struct {
+		Data    interface{} `json:"data"`
+		Message string      `json:"message"`
+		RetCode int         `json:"retcode"`
+		Status  string      `json:"status"`
+	}
+	if err := json.Unmarshal([]byte(got), &resp); err != nil {
+		t.Fatalf("响应解析失败: %v (%s)", err, got)
+	}
+	if resp.RetCode != 100 || resp.Status != "failed" {
+		t.Fatalf("反查失败回执: got retcode=%d status=%q, want retcode=100 status=failed", resp.RetCode, resp.Status)
+	}
+	if !strings.Contains(resp.Message, "无法反查群 OpenID") {
+		t.Errorf("message 应含「无法反查群 OpenID」: %q", resp.Message)
+	}
+	if mock.gotGroup != "" {
+		t.Errorf("反查失败不应调用 BotInGroupState: gotGroup=%q", mock.gotGroup)
+	}
+}
+
 // TestTesterVerify_JoinRequestCursorLimit cursor 优先 / next_index 回退 / limit 上限 50
 func TestTesterVerify_JoinRequestCursorLimit(t *testing.T) {
 	const groupOpenID = "cccccccccccccccccccccccccccccccc"
