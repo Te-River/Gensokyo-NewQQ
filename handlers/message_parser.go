@@ -293,6 +293,11 @@ func (c *HttpAPIClient) SendMessage(message map[string]interface{}) error {
 
 // 发送成功回执 todo 返回可互转的messageid 实现群撤回api
 func SendResponse(client callapi.Client, err error, message *callapi.ActionMessage, resp *dto.GroupMessageResponse, api openapi.OpenAPI, apiv2 openapi.OpenAPI) (string, error) {
+	if err != nil {
+		if gid, _ := message.Params.GroupID.(string); gid != "" {
+			go diagnoseGroupProactiveDenied(apiv2, gid, err)
+		}
+	}
 	var messageID64 int64
 
 	// 转换群号
@@ -441,6 +446,11 @@ func SendResponse(client callapi.Client, err error, message *callapi.ActionMessa
 
 // 发送成功回执 todo 返回可互转的messageid 实现群撤回api
 func SendResponseSB(client callapi.Client, err error, message *callapi.ActionMessage, resp *dto.GroupMessageResponse, api openapi.OpenAPI, apiv2 openapi.OpenAPI) (string, error) {
+	if err != nil {
+		if gid, _ := message.Params.GroupID.(string); gid != "" {
+			go diagnoseGroupProactiveDenied(apiv2, gid, err)
+		}
+	}
 	// 设置响应值
 	response := ServerResponseSB{}
 	if resp != nil {

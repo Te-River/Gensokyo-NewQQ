@@ -299,7 +299,7 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 		// }
 		if messageID == "2000" {
 			messageID = ""
-			mylog.Println("通过lazymessage_id模式发送群聊/频道主动信息,群聊每月仅4次机会,如果本信息非主动推送信息,请提交issue")
+			mylog.Println("通过lazymessage_id模式发送群聊主动信息,群聊主动消息频控:认证60qpm/未认证30qpm、单群20qpm、1000条/群/天(官方现行口径),如果本信息非主动推送信息,请提交issue")
 			// 不使用stringob11的
 			if !config.GetStringOb11() {
 				eventID = GetEventIDByUseridOrGroupid(config.GetAppIDStr(), message.Params.GroupID)
