@@ -52,15 +52,11 @@ func GetGroupBotState(client callapi.Client, api openapi.OpenAPI, apiv2 openapi.
 		return sendActionResult(client, message, "group_id 不能为空", sendParamRetCode)
 	}
 
-	// 反查真实 OpenID（32 位原生 OpenID 直接使用）
-	groupOpenID := groupID
-	if len(groupID) != 32 {
-		realGroupID, err := idmap.RetrieveRowByIDv2(groupID)
-		if err != nil || realGroupID == "" {
-			mylog.Printf("get_group_bot_state: 反查 group_openid 失败: %v", err)
-			return sendActionResult(client, message, "无法反查群 OpenID", 100)
-		}
-		groupOpenID = realGroupID
+	// 反查真实 OpenID（原生 OpenID 直接使用）
+	groupOpenID, err := resolveGroupOpenID(groupID)
+	if err != nil {
+		mylog.Printf("get_group_bot_state: %v", err)
+		return sendActionResult(client, message, "无法反查群 OpenID", 100)
 	}
 
 	state, err := apiv2.BotInGroupState(context.TODO(), groupOpenID)
