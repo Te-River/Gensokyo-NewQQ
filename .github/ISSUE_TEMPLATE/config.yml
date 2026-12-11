@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 文档索引（含排障章节）
+    url: https://github.com/Te-River/Gensokyo-NewQQ/tree/main/docs
+    about: 提交前先看文档索引与排障条目
+  - name: QQ Bot 官方 FAQ
+    url: https://bot.q.qq.com/wiki/bot_FAQ/
+    about: 群主动消息开关等平台侧问题

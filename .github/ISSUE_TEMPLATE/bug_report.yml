@@ -1,0 +1,75 @@
+name: Bug 报告
+description: 反馈 Gensokyo-NewQQ 的问题（提交前请先看排障文档与官方 FAQ）
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请先自查：
+        - [文档索引（含排障章节）](https://github.com/Te-River/Gensokyo-NewQQ/tree/main/docs)
+        - [QQ Bot 官方 FAQ](https://bot.q.qq.com/wiki/bot_FAQ/)
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: 设备类型（操作系统）
+      description: 运行 Gensokyo 的机器，必须选择
+      options:
+        - Windows
+        - Linux
+        - macOS
+        - 其他（请在「问题描述」里说明）
+    validations:
+      required: true
+
+  - type: input
+    id: release
+    attributes:
+      label: 版本（Release）
+      description: 填写 Release 版本号，如 Release016；可执行 `gensokyo version`（或 `-version`）获取；Rust 重构版请注明
+      placeholder: Release0xx
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 问题描述
+      description: 实际现象与期望结果；群聊主动消息问题请注明请求是否带 msg_id / event_id
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 调用/操作 ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志 / 回执（建议附上）
+      description: 建议 config.yml 设 save_logs true、save_error true（或启动参数 run --local-logger=enable）后复现，把 log/ 下对应 gensokyo-*.log 附上；注意脱敏
+      render: text
+
+  - type: textarea
+    id: config
+    attributes:
+      label: 相关配置（可选，务必脱敏）
+      description: 请删除 app_id / token / client_secret 等敏感值
+      render: yaml
+
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 已搜索 issue，没有重复问题
+          required: true
+        - label: 已按排障文档核对（如 40034105 的群主动开关）
+          required: false
