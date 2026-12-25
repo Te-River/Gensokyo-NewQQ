@@ -205,7 +205,7 @@ func TryOutboundWithCQ(client callapi.Client, api, apiv2 openapi.OpenAPI, msg ca
 		if wakeup {
 			messageID = ""
 		}
-		if ret, present := sendStream(client, &msg, messageID, userOpenID, messageText, foundItems, apiv2); present {
+		if ret, present := sendStream(client, &msg, messageID, userOpenID, messageText, foundItems, apiv2, wakeup); present {
 			return true, ret
 		}
 		if ret, handled := sendInputNotify(client, &msg, messageID, userOpenID, foundItems, apiv2); handled {
@@ -220,6 +220,11 @@ func TryOutboundWithCQ(client callapi.Client, api, apiv2 openapi.OpenAPI, msg ca
 	}
 
 	cmd := BuildOutboundCommand(messageText, foundItems, target, delivery)
+	// 自动建议（官方 2026-12-18）：仅 C2C，经 OutboundMessage 由 Adapter 透传到文本/Markdown 路径；
+	// 入口 handler 已校验，wakeup 路径不携带（与 legacy 语义一致）。
+	if kind == identity.TargetPrivate && !delivery.Wakeup && len(msg.Params.SuggestPrompts) > 0 {
+		cmd.Message.SuggestPrompts = []string(msg.Params.SuggestPrompts)
+	}
 	res, err := outboundSvc.Send(sendCtx, cmd)
 	if err != nil {
 		mylog.Printf("[outbound] 发送失败: %v", err)
@@ -631,7 +636,11 @@ func SendFoundItemsGroup(ctx context.Context, groupOpenID, messageText string, f
 
 // SendFoundItemsPrivate 按 legacy 语义把 foundItems 发送到私聊，返回 QQ 消息 ID。
 // wakeup=true 时使用 IsWakeup 语义（MsgID/EventID 置空）。
-func SendFoundItemsPrivate(ctx context.Context, userOpenID, messageText string, foundItems map[string][]string, wakeup bool, apiv2 openapi.OpenAPI) (string, error) {
+// suggestPrompts 为自动建议原始文本（官方 2026-12-18）：仅文本/Markdown 路径消费，
+// 卡片（MsgType=8）不携带；校验失败仅记日志跳过，不阻断发送。
+func SendFoundItemsPrivate(ctx context.Context, userOpenID, messageText string, foundItems map[string][]string, wakeup bool, apiv2 openapi.OpenAPI, suggestPrompts []string) (string, error) {
+	// C2C 不产出 @全体 tag：剥离 [CQ:at,qq=all]（官方仅群聊场景有效）
+	messageText = cqAtAllRe.ReplaceAllString(messageText, "")
 	messageID, eventID := resolvePrivateMessageContext(ctx, userOpenID, foundItems)
 	if wakeup {
 		messageID, eventID = "", ""
@@ -695,8 +704,34 @@ func SendFoundItemsPrivate(ctx context.Context, userOpenID, messageText string, 
 		if gm, ok := reply.(*dto.MessageToCreate); ok {
 			gm.Timestamp = time.Now().Unix()
 			applyPrivateMarkdownKeyboard(gm, foundItems, userOpenID, apiv2)
+			// 图文卡片：msg_type=8（官方 2026-10-28 起单聊支持，payload 与群聊 tuwen 等价）
+			applyGroupCard(gm, foundItems)
 			applyPrivateReply(gm, foundItems["reply_msg_id"], userOpenID)
 			applyWakeup(gm, wakeup)
+			// 自动建议（官方 2026-12-18）：仅文本/Markdown 可携带；转卡片（MsgType=8）后不得携带。
+			// 复用入口同款校验兜底，失败仅记日志跳过，不阻断正文。
+			if len(suggestPrompts) > 0 && gm.MsgType != 8 {
+				if sp, spErr := mapSuggestPrompts(suggestPrompts); spErr != nil {
+					mylog.Printf("[outbound] suggest_prompt 校验失败,已跳过: %v", spErr)
+				} else {
+					gm.SuggestPrompts = sp
+				}
+			}
+			resp, err := postC2CMessageWithEventIDFallback(ctx, apiv2, userOpenID, gm)
+			if resp != nil && resp.Message != nil {
+				lastID = resp.Message.ID
+			}
+			if err != nil {
+				return lastID, err
+			}
+		}
+	}
+
+	// 纯卡片（无文本）：msg_type=8（官方 2026-10-28 起单聊支持）
+	if cardItems, ok := foundItems["card"]; ok && len(cardItems) > 0 {
+		if gm := buildGroupCard(cardItems[0], messageID, eventID); gm != nil {
+			applyWakeup(gm, wakeup)
+			delete(foundItems, "card")
 			resp, err := postC2CMessageWithEventIDFallback(ctx, apiv2, userOpenID, gm)
 			if resp != nil && resp.Message != nil {
 				lastID = resp.Message.ID
@@ -987,6 +1022,8 @@ func applyPrivateMarkdownKeyboard(gm *dto.MessageToCreate, foundItems map[string
 	if mdItems, ok := foundItems["markdown"]; ok && len(mdItems) > 0 {
 		md, kb = parseMarkdownFromMessage(mdItems[0])
 		if md != nil && md.Content != "" {
+			// C2C 不产出 @全体 tag：剥离 [CQ:at,qq=all]（官方仅群聊场景有效）
+			md.Content = cqAtAllRe.ReplaceAllString(md.Content, "")
 			md.Content = ResolveMarkdownAtMentions(md.Content)
 			md.Content = ResolveMarkdownImages(md.Content, apiv2)
 		}
@@ -1056,7 +1093,7 @@ func buildGroupCard(cardJSON, messageID, eventID string) *dto.MessageToCreate {
 		MsgType: 8,
 		MsgID:   messageID,
 		EventID: eventID,
-		MsgSeq:  echo.GetMappingSeq(messageID),
+		MsgSeq:  nextMappingSeq(messageID),
 		Card: &dto.GroupCard{
 			Type: "tuwen",
 			Content: &dto.GroupCardContent{

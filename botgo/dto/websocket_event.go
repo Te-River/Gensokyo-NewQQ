@@ -39,12 +39,17 @@ const (
 	EventForumAuditResult      EventType = "FORUM_PUBLISH_AUDIT_RESULT"
 	EventInteractionCreate     EventType = "INTERACTION_CREATE"
 	EventGroupAtMessageCreate  EventType = "GROUP_AT_MESSAGE_CREATE"
-	EventGroupMessageCreate   EventType = "GROUP_MESSAGE_CREATE"   // [新增] 普通群消息事件	
+	EventGroupMessageCreate    EventType = "GROUP_MESSAGE_CREATE" // [新增] 普通群消息事件
 	EventC2CMessageCreate      EventType = "C2C_MESSAGE_CREATE"
 	EventGroupAddRobot         EventType = "GROUP_ADD_ROBOT"
 	EventGroupDelRobot         EventType = "GROUP_DEL_ROBOT"
 	EventGroupMsgReject        EventType = "GROUP_MSG_REJECT"
 	EventGroupMsgReceive       EventType = "GROUP_MSG_RECEIVE"
+	// [新增] 群机器人状态与权限事件（官方 2026-12-11 新增，替代已下线的 GROUP_MSG_RECEIVE/GROUP_MSG_REJECT）
+	EventGroupBotRecvScopeChange    EventType = "GROUP_BOT_RECV_SCOPE_CHANGE"
+	EventGroupBotProactiveMsgChange EventType = "GROUP_BOT_PROACTIVE_MSG_CHANGE"
+	EventGroupMemberRoleChange      EventType = "GROUP_MEMBER_ROLE_CHANGE"
+	EventGroupBotPermissionChange   EventType = "GROUP_BOT_PERMISSION_CHANGE"
 	// [新增] 用户关系链与C2C开关事件
 	EventFriendAdd     EventType = "FRIEND_ADD"
 	EventFriendDel     EventType = "FRIEND_DEL"
@@ -71,6 +76,9 @@ var intentEventMap = map[Intent][]EventType{
 		EventC2CMessageCreate,
 		EventGroupAddRobot, EventGroupDelRobot,
 		EventGroupMsgReject, EventGroupMsgReceive,
+		// [新增] 群机器人状态与权限事件
+		EventGroupBotRecvScopeChange, EventGroupBotProactiveMsgChange,
+		EventGroupMemberRoleChange, EventGroupBotPermissionChange,
 		EventFriendAdd, EventFriendDel,
 		EventC2CMsgReject, EventC2CMsgReceive,
 		EventGroupJoinRequest,

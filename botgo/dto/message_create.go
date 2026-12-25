@@ -42,6 +42,11 @@ func (msg RichMediaMessage) GetSendType() SendType {
 	return RichMedia
 }
 
+// SuggestPrompt 自动建议项（官方 2026-12-18 新增：单条消息最多 3 条、每条最多 20 个汉字，由业务层强制）
+type SuggestPrompt struct {
+	Text string `json:"text"`
+}
+
 // MessageToCreate 发送消息结构体定义
 type MessageToCreate struct {
 	Content string `json:"content,omitempty"`
@@ -69,6 +74,10 @@ type MessageToCreate struct {
 
 	// InputNotify 输入状态通知（msg_type=6），仅单聊可用
 	InputNotify *InputNotify `json:"input_notify,omitempty"`
+
+	// SuggestPrompts 自动建议（官方 2026-12-18 新增，单聊文本/Markdown 消息；
+	// 单条消息最多 3 条、每条最多 20 个汉字，由业务层强制）
+	SuggestPrompts []SuggestPrompt `json:"suggest_prompt,omitempty"`
 }
 
 // FourmToCreate 发送帖子结构体定义
@@ -135,7 +144,7 @@ type SettingGuide struct {
 // GroupCard 群聊卡片消息（msg_type=8）
 // type="tuwen" 时发送图文卡片，含标题、描述、图片和跳转链接
 type GroupCard struct {
-	Type    string         `json:"type"`
+	Type    string            `json:"type"`
 	Content *GroupCardContent `json:"content,omitempty"`
 }
 
@@ -167,10 +176,10 @@ type UploadPrepareRequest struct {
 
 // UploadPrepareResponse 分片上传预上传响应
 type UploadPrepareResponse struct {
-	UploadID    string            `json:"upload_id"`
-	BlockSize   string            `json:"block_size"`
-	Parts       []UploadPart      `json:"parts"`
-	UploadCfg   *UploadConfig     `json:"upload_config,omitempty"`
+	UploadID  string        `json:"upload_id"`
+	BlockSize string        `json:"block_size"`
+	Parts     []UploadPart  `json:"parts"`
+	UploadCfg *UploadConfig `json:"upload_config,omitempty"`
 }
 
 // UploadPart 分片信息
@@ -182,39 +191,41 @@ type UploadPart struct {
 
 // UploadConfig 上传配置
 type UploadConfig struct {
-	Concurrency   int `json:"concurrency"`
-	RetryTimeout  int `json:"retry_timeout"`
-	RetryDelay    int `json:"retry_delay"`
+	Concurrency  int `json:"concurrency"`
+	RetryTimeout int `json:"retry_timeout"`
+	RetryDelay   int `json:"retry_delay"`
 }
 
 // UploadPartFinishRequest 分片上传完成请求
 type UploadPartFinishRequest struct {
-	UploadID   string `json:"upload_id,omitempty"`
-	PartIndex  int    `json:"part_index,omitempty"`
-	BlockSize  string `json:"block_size,omitempty"`
-	MD5        string `json:"md5,omitempty"`
+	UploadID  string `json:"upload_id,omitempty"`
+	PartIndex int    `json:"part_index,omitempty"`
+	BlockSize string `json:"block_size,omitempty"`
+	MD5       string `json:"md5,omitempty"`
 }
 
 // FileUploadRequest 文件上传合并请求（用于分片上传最后一步：合并）
 type FileUploadRequest struct {
-	FileType    int    `json:"file_type,omitempty"`
-	FileName    string `json:"file_name,omitempty"`
-	SrvSendMsg  bool   `json:"srv_send_msg,omitempty"`
-	UploadID    string `json:"upload_id,omitempty"`
+	FileType   int    `json:"file_type,omitempty"`
+	FileName   string `json:"file_name,omitempty"`
+	SrvSendMsg bool   `json:"srv_send_msg,omitempty"`
+	UploadID   string `json:"upload_id,omitempty"`
 }
 
 // StreamChunk 流式消息分片
 type StreamChunk struct {
-	InputMode    string `json:"input_mode,omitempty"`
-	InputState   int    `json:"input_state"`
-	Index        int    `json:"index"`
-	ContentType  string `json:"content_type,omitempty"`
-	ContentRaw   string `json:"content_raw,omitempty"`
-	StreamMsgID  string `json:"stream_msg_id,omitempty"`
-	MsgID        string `json:"msg_id,omitempty"`
-	EventID      string `json:"event_id,omitempty"`
-	MsgSeq       int    `json:"msg_seq,omitempty"`
-	IsWakeup     bool   `json:"is_wakeup,omitempty"`
+	InputMode   string `json:"input_mode,omitempty"`
+	InputState  int    `json:"input_state"`
+	Index       int    `json:"index"`
+	ContentType string `json:"content_type,omitempty"`
+	ContentRaw  string `json:"content_raw,omitempty"`
+	StreamMsgID string `json:"stream_msg_id,omitempty"`
+	MsgID       string `json:"msg_id,omitempty"`
+	EventID     string `json:"event_id,omitempty"`
+	MsgSeq      int    `json:"msg_seq,omitempty"`
+	IsWakeup    bool   `json:"is_wakeup,omitempty"`
+	// SuggestPrompts 自动建议（完成片填写；官方 2026-12-18 新增）
+	SuggestPrompts []SuggestPrompt `json:"suggest_prompt,omitempty"`
 }
 
 // 仅供测试

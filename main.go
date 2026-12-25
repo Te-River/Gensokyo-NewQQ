@@ -353,9 +353,11 @@ func main() {
 				log.Printf("发现未知事件模式已启用，额外订阅的 intent 位: %v", unknownBits)
 			}
 
-			// 自动订阅：开启 global_group_msg_rre_to_message 时自动注册两个群推送开关事件
+			// 自动订阅：开启 global_group_msg_rre_to_message 时自动注册两个群推送开关事件；
+			// 旧事件官方已宣布下线（停推切换日未公布），后继 GROUP_BOT_RECV_SCOPE_CHANGE 一并自动订阅，
+			// 旧两事件保留为兼容回退，收到时会打观测日志
 			if config.GetGlobalGroupMsgRejectReciveEventToMessage() {
-				for _, name := range []string{"GroupMsgRejectHandler", "GroupMsgReceiveHandler"} {
+				for _, name := range []string{"GroupMsgRejectHandler", "GroupMsgReceiveHandler", "GroupBotRecvScopeChangeHandler"} {
 					if handler, ok := getHandlerByName(name); ok {
 						enabledHandlers[name] = true
 						intent |= websocket.RegisterHandlers(handler)
@@ -815,17 +817,60 @@ func GroupDelRobotEventHandler() event.GroupDelRobotEventHandler {
 }
 
 // GroupMsgRejectHandler 实现处理 群请求关闭机器人主动推送 事件的回调
+// 观测日志：官方已宣布 GROUP_MSG_REJECT 下线并合并为 GROUP_BOT_RECV_SCOPE_CHANGE（停推切换日未公布），
+// 记录以便观测官方是否仍推旧事件；处理逻辑保留为兼容回退
 func GroupMsgRejectHandler() event.GroupMsgRejectHandler {
 	return func(event *dto.WSPayload, data *dto.GroupMsgRejectEvent) error {
+		log.Printf("[观测] 收到已下线事件 GROUP_MSG_REJECT: group=%s op=%s event_id=%s", data.GroupOpenID, data.OpMemberOpenID, data.EventID)
 		goEvent("event.GroupMsgReject", func() { p.ProcessGroupMsgReject(data) })
 		return nil
 	}
 }
 
 // GroupMsgReceiveHandler 实现处理 群请求开启机器人主动推送 事件的回调
+// 观测日志：官方已宣布 GROUP_MSG_RECEIVE 下线并合并为 GROUP_BOT_RECV_SCOPE_CHANGE（停推切换日未公布），
+// 记录以便观测官方是否仍推旧事件；处理逻辑保留为兼容回退
 func GroupMsgReceiveHandler() event.GroupMsgReceiveHandler {
 	return func(event *dto.WSPayload, data *dto.GroupMsgReceiveEvent) error {
+		log.Printf("[观测] 收到已下线事件 GROUP_MSG_RECEIVE: group=%s op=%s event_id=%s", data.GroupOpenID, data.OpMemberOpenID, data.EventID)
 		goEvent("event.GroupMsgReceive", func() { p.ProcessGroupMsgRecive(data) })
+		return nil
+	}
+}
+
+// GroupBotRecvScopeChangeHandler 实现处理 群机器人接收消息范围变更 事件的回调
+// （GROUP_BOT_RECV_SCOPE_CHANGE，旧 GROUP_MSG_RECEIVE/REJECT 的后继事件）
+func GroupBotRecvScopeChangeHandler() event.GroupBotRecvScopeChangeEventHandler {
+	return func(event *dto.WSPayload, data *dto.GroupBotRecvScopeChangeEvent) error {
+		data.EventID = event.ID
+		goEvent("event.GroupBotRecvScopeChange", func() { p.ProcessGroupBotRecvScopeChange(data) })
+		return nil
+	}
+}
+
+// GroupBotProactiveMsgChangeHandler 实现处理 群主动消息开关变更 事件的回调
+func GroupBotProactiveMsgChangeHandler() event.GroupBotProactiveMsgChangeEventHandler {
+	return func(event *dto.WSPayload, data *dto.GroupBotProactiveMsgChangeEvent) error {
+		data.EventID = event.ID
+		goEvent("event.GroupBotProactiveMsgChange", func() { p.ProcessGroupBotProactiveMsgChange(data) })
+		return nil
+	}
+}
+
+// GroupMemberRoleChangeHandler 实现处理 群成员角色变更 事件的回调
+func GroupMemberRoleChangeHandler() event.GroupMemberRoleChangeEventHandler {
+	return func(event *dto.WSPayload, data *dto.GroupMemberRoleChangeEvent) error {
+		data.EventID = event.ID
+		goEvent("event.GroupMemberRoleChange", func() { p.ProcessGroupMemberRoleChange(data) })
+		return nil
+	}
+}
+
+// GroupBotPermissionChangeHandler 实现处理 机器人管理员权限变更 事件的回调
+func GroupBotPermissionChangeHandler() event.GroupBotPermissionChangeEventHandler {
+	return func(event *dto.WSPayload, data *dto.GroupBotPermissionChangeEvent) error {
+		data.EventID = event.ID
+		goEvent("event.GroupBotPermissionChange", func() { p.ProcessGroupBotPermissionChange(data) })
 		return nil
 	}
 }
@@ -909,6 +954,14 @@ func getHandlerByName(handlerName string) (interface{}, bool) {
 		return GroupMsgRejectHandler(), true
 	case "GroupMsgReceiveHandler": //群请求开启机器人主动推送
 		return GroupMsgReceiveHandler(), true
+	case "GroupBotRecvScopeChangeHandler": //群机器人接收消息范围变更（旧 GROUP_MSG_RECEIVE/REJECT 后继）
+		return GroupBotRecvScopeChangeHandler(), true
+	case "GroupBotProactiveMsgChangeHandler": //群主动消息开关变更
+		return GroupBotProactiveMsgChangeHandler(), true
+	case "GroupMemberRoleChangeHandler": //群成员角色变更
+		return GroupMemberRoleChangeHandler(), true
+	case "GroupBotPermissionChangeHandler": //机器人管理员权限变更
+		return GroupBotPermissionChangeHandler(), true
 		// [新增] 下面是补全的4个用户/C2C相关事件
 	case "FriendAddEventHandler": //用户添加机器人
 		return FriendAddEventHandler(), true

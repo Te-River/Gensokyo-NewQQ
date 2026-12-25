@@ -268,6 +268,7 @@ func (c *Client) listenMessageAndHandle() {
 			continue
 		}
 
+		payload := payload
 		go func() {
 			defer func() {
 				if r := recover(); r != nil {

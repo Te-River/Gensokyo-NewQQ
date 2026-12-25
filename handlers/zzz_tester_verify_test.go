@@ -127,7 +127,7 @@ func TestTesterVerify_BotStateDoubleWrite(t *testing.T) {
 			t.Errorf("data[%s]: got %#v (存在=%v), want %#v", c.key, v, ok, c.want)
 		}
 	}
-	if len(resp.Data) != 10 { // 9 字段 + group_id
+	if len(resp.Data) != 11 { // 10 字段 + group_id（含 admin_permissions）
 		t.Errorf("data 字段数: got %d, keys=%v", len(resp.Data), resp.Data)
 	}
 	virtual, err := idmap.StoreIDv2(groupOpenID)

@@ -15,8 +15,9 @@ func init() {
 }
 
 // SetGroupKick 批量移出群成员（官方 batch_remove_members，单批≤20）。
-// params: group_id(虚拟/真实群ID), user_id(单个,可选) 或 user_ids(批量数组,可选), add_blacklist(移出同时拉黑)
+// params: group_id(虚拟/真实群ID), user_id(单个,可选) 或 user_ids(批量数组,可选)
 // user_id 与 user_ids 二选一，同时存在时合并去重，超 20 截断并警告。
+// 官方 2026-12 移除 add_to_member_blacklist 参数，拉黑请走黑名单接口。
 func SetGroupKick(client callapi.Client, api openapi.OpenAPI, apiv2 openapi.OpenAPI, message callapi.ActionMessage) (string, error) {
 	groupID, _ := message.Params.GroupID.(string)
 
@@ -60,9 +61,14 @@ func SetGroupKick(client callapi.Client, api openapi.OpenAPI, apiv2 openapi.Open
 		return sendActionResult(client, message, "所有用户反查 OpenID 失败", 100)
 	}
 
+	// add_to_member_blacklist 已随官方接口移除（2026-12）：静默忽略会让调用方误以为已拉黑，
+	// 补 CQ 路径（cqcode.go / cqparse_exec.go）同款 warn。
+	if message.Params.AddToMemberBlacklist {
+		mylog.Printf("set_group_kick: add_to_member_blacklist 参数已随官方接口移除,已忽略,拉黑请走黑名单接口")
+	}
+
 	req := &dto.BatchRemoveMembersRequest{
-		MemberOpenIDs:        openIDs,
-		AddToMemberBlacklist: message.Params.AddBlacklist,
+		MemberOpenIDs: openIDs,
 	}
 	resp, err := apiv2.BatchRemoveMembers(context.TODO(), groupOpenID, req)
 	if err != nil {
@@ -70,20 +76,14 @@ func SetGroupKick(client callapi.Client, api openapi.OpenAPI, apiv2 openapi.Open
 		return sendActionResult(client, message, err.Error(), 100)
 	}
 
-	failOpenids := resp.AddToMemberBlacklistFailOpenids
-	if failOpenids == nil {
-		failOpenids = []string{}
-	}
 	data := struct {
-		RemoveMembersResult             string        `json:"remove_members_result"`
-		AddToMemberBlacklistFailOpenids []string      `json:"add_to_member_blacklist_fail_openids"`
-		Kicked                          []interface{} `json:"kicked"`
+		RemoveMembersResult string        `json:"remove_members_result"`
+		Kicked              []interface{} `json:"kicked"`
 	}{
-		RemoveMembersResult:             resp.RemoveMembersResult,
-		AddToMemberBlacklistFailOpenids: failOpenids,
-		Kicked:                          kicked,
+		RemoveMembersResult: resp.RemoveMembersResult,
+		Kicked:              kicked,
 	}
-	mylog.Printf("set_group_kick: 已提交移出 group=%s 共 %d 人(add_blacklist=%v)", groupOpenID, len(openIDs), message.Params.AddBlacklist)
+	mylog.Printf("set_group_kick: 已提交移出 group=%s 共 %d 人", groupOpenID, len(openIDs))
 	return sendActionResultWithData(client, message, data)
 }
 

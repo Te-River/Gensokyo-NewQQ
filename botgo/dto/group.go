@@ -64,6 +64,9 @@ type GroupInfo struct {
 	GroupMemberNum  int      `json:"group_member_num"`
 	// 跨应用群标识（官方 2026-11-16 新增）
 	UnionGroupOpenID string `json:"union_group_openid,omitempty"`
+	// 群主标识（官方 2026-12-11 新增）
+	OwnerOpenID      string `json:"owner_openid,omitempty"`
+	OwnerUnionOpenID string `json:"owner_union_openid,omitempty"`
 }
 
 // BotInGroupState 机器人群内状态（GET /v2/groups/{group_openid}/bot_state）
@@ -73,6 +76,8 @@ type BotInGroupState struct {
 	AllowProactiveMsg bool   `json:"allow_proactive_msg"` // 是否接收主动推送
 	RecvMsgSetting    string `json:"recv_msg_setting"`    // all / only_mention / mention_and_context
 	MemberRole        string `json:"member_role"`         // member / owner / admin
+	// 机器人管理员权限项（官方 2026-12-11 新增，固定 3 项，含群主授权状态）
+	AdminPermissions []AdminPermission `json:"admin_permissions"`
 }
 
 // AutoApprovedInfo 入群申请自动审批信息（官方类型名 AutoAppproved，仅下行事件携带）。
@@ -122,6 +127,24 @@ type JoinRequest struct {
 type JoinRequestList struct {
 	List       []JoinRequest `json:"list"`
 	NextCursor string        `json:"next_cursor"` // 空串表示已到末页
+}
+
+// GroupAnnouncement 群公告/入群须知（GET /v2/groups/{group_openid}/announces，官方 2026-12-11 新增）
+type GroupAnnouncement struct {
+	Content         string   `json:"content"`
+	PublishTime     string   `json:"publish_time"` // RFC3339
+	Pinned          bool     `json:"pinned"`
+	PublisherOpenID string   `json:"publisher_openid"`
+	PublisherName   string   `json:"publisher_name"`
+	ReadCount       int      `json:"read_count"`
+	Images          []string `json:"images"`
+	Type            string   `json:"type"` // announcement 公告 / instruction 入群须知
+}
+
+// GroupAnnouncementList 群公告列表响应（next_cursor 空串表示无更多）
+type GroupAnnouncementList struct {
+	Announces  []GroupAnnouncement `json:"announces"`
+	NextCursor string              `json:"next_cursor"`
 }
 
 // RestrictChatSetting 群禁言设置：GET 响应（global_rule + members）与

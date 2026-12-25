@@ -56,6 +56,12 @@ func DeleteGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openapi.Op
 	}
 
 	if err := deleteGroupMsgRetract(apiv2, target.GroupOpenID, target.MessageID); err != nil {
+		// 40064009/40064010：目标消息已不在（被其他成员撤回/已被本机器人撤回），按幂等成功处理
+		if isRetractIdempotentSuccess(err) {
+			mylog.Printf("delete_group_msg 撤回目标已不在,按幂等成功处理: group=%s user=%s message_id=%s bot_message=%t error=%v",
+				target.GroupOpenID, target.UserOpenID, target.MessageID, target.BotMessage, err)
+			return sendDeleteGroupMsgResponse(client, message.Echo, true, "", 0)
+		}
 		mylog.Printf("delete_group_msg 撤回失败: group=%s user=%s message_id=%s bot_message=%t error=%v",
 			target.GroupOpenID, target.UserOpenID, target.MessageID, target.BotMessage, err)
 		return sendDeleteGroupMsgResponse(client, message.Echo, false, err.Error(), 1500)

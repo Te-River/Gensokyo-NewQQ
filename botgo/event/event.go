@@ -43,6 +43,12 @@ var eventParseFuncMap = map[dto.OPCode]map[dto.EventType]eventParseFunc{
 		dto.EventGroupMsgReject:       groupMsgRejecthandler,
 		dto.EventGroupMsgReceive:      groupMsgReceivehandler,
 
+		// [新增] 群机器人状态与权限事件
+		dto.EventGroupBotRecvScopeChange:    groupBotRecvScopeChangeHandler,
+		dto.EventGroupBotProactiveMsgChange: groupBotProactiveMsgChangeHandler,
+		dto.EventGroupMemberRoleChange:      groupMemberRoleChangeHandler,
+		dto.EventGroupBotPermissionChange:   groupBotPermissionChangeHandler,
+
 		// [新增] 注册用户关系链与C2C开关事件处理函数
 		dto.EventFriendAdd:     friendAddHandler,
 		dto.EventFriendDel:     friendDelHandler,
@@ -117,6 +123,35 @@ func ParseData(message []byte, target interface{}) error {
 			return err
 		}
 		// 设置ID字段
+		v.EventID = eventid
+		return nil
+
+	// [新增] 处理群机器人状态与权限事件，注入 EventID
+	case *dto.GroupBotRecvScopeChangeEvent:
+		if err := json.Unmarshal([]byte(data.String()), v); err != nil {
+			return err
+		}
+		v.EventID = eventid
+		return nil
+
+	case *dto.GroupBotProactiveMsgChangeEvent:
+		if err := json.Unmarshal([]byte(data.String()), v); err != nil {
+			return err
+		}
+		v.EventID = eventid
+		return nil
+
+	case *dto.GroupMemberRoleChangeEvent:
+		if err := json.Unmarshal([]byte(data.String()), v); err != nil {
+			return err
+		}
+		v.EventID = eventid
+		return nil
+
+	case *dto.GroupBotPermissionChangeEvent:
+		if err := json.Unmarshal([]byte(data.String()), v); err != nil {
+			return err
+		}
 		v.EventID = eventid
 		return nil
 
@@ -266,6 +301,58 @@ func groupMsgReceivehandler(payload *dto.WSPayload, message []byte) error {
 	if DefaultHandlers.GroupMsgReceive != nil {
 		return DefaultHandlers.GroupMsgReceive(payload, data)
 	}
+	return nil
+}
+
+// [新增] 机器人接收消息范围变更事件处理（GROUP_BOT_RECV_SCOPE_CHANGE）
+func groupBotRecvScopeChangeHandler(payload *dto.WSPayload, message []byte) error {
+	data := &dto.GroupBotRecvScopeChangeEvent{}
+	if err := ParseData(message, data); err != nil {
+		return err
+	}
+	if DefaultHandlers.GroupBotRecvScopeChange != nil {
+		return DefaultHandlers.GroupBotRecvScopeChange(payload, data)
+	}
+	botlog.Warnf("[event] GROUP_BOT_RECV_SCOPE_CHANGE received but GroupBotRecvScopeChangeEventHandler is not registered; event_id=%s group_openid=%s", payload.ID, data.GroupOpenID)
+	return nil
+}
+
+// [新增] 机器人主动消息开关变更事件处理（GROUP_BOT_PROACTIVE_MSG_CHANGE）
+func groupBotProactiveMsgChangeHandler(payload *dto.WSPayload, message []byte) error {
+	data := &dto.GroupBotProactiveMsgChangeEvent{}
+	if err := ParseData(message, data); err != nil {
+		return err
+	}
+	if DefaultHandlers.GroupBotProactiveMsgChange != nil {
+		return DefaultHandlers.GroupBotProactiveMsgChange(payload, data)
+	}
+	botlog.Warnf("[event] GROUP_BOT_PROACTIVE_MSG_CHANGE received but GroupBotProactiveMsgChangeEventHandler is not registered; event_id=%s group_openid=%s", payload.ID, data.GroupOpenID)
+	return nil
+}
+
+// [新增] 群成员角色变更事件处理（GROUP_MEMBER_ROLE_CHANGE）
+func groupMemberRoleChangeHandler(payload *dto.WSPayload, message []byte) error {
+	data := &dto.GroupMemberRoleChangeEvent{}
+	if err := ParseData(message, data); err != nil {
+		return err
+	}
+	if DefaultHandlers.GroupMemberRoleChange != nil {
+		return DefaultHandlers.GroupMemberRoleChange(payload, data)
+	}
+	botlog.Warnf("[event] GROUP_MEMBER_ROLE_CHANGE received but GroupMemberRoleChangeEventHandler is not registered; event_id=%s group_openid=%s member_openid=%s", payload.ID, data.GroupOpenID, data.MemberOpenID)
+	return nil
+}
+
+// [新增] 机器人管理员权限变更事件处理（GROUP_BOT_PERMISSION_CHANGE）
+func groupBotPermissionChangeHandler(payload *dto.WSPayload, message []byte) error {
+	data := &dto.GroupBotPermissionChangeEvent{}
+	if err := ParseData(message, data); err != nil {
+		return err
+	}
+	if DefaultHandlers.GroupBotPermissionChange != nil {
+		return DefaultHandlers.GroupBotPermissionChange(payload, data)
+	}
+	botlog.Warnf("[event] GROUP_BOT_PERMISSION_CHANGE received but GroupBotPermissionChangeEventHandler is not registered; event_id=%s group_openid=%s", payload.ID, data.GroupOpenID)
 	return nil
 }
 

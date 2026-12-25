@@ -20,6 +20,12 @@ var DefaultHandlers struct {
 	GroupMsgReject  GroupMsgRejectHandler
 	GroupMsgReceive GroupMsgReceiveHandler
 
+	// [新增] 群机器人状态与权限事件（官方 2026-12-11 新增）
+	GroupBotRecvScopeChange    GroupBotRecvScopeChangeEventHandler
+	GroupBotProactiveMsgChange GroupBotProactiveMsgChangeEventHandler
+	GroupMemberRoleChange      GroupMemberRoleChangeEventHandler
+	GroupBotPermissionChange   GroupBotPermissionChangeEventHandler
+
 	// [新增] 用户(C2C)关系链与消息开关事件
 	FriendAdd     FriendAddEventHandler
 	FriendDel     FriendDelEventHandler
@@ -69,6 +75,18 @@ type GroupMsgRejectHandler func(event *dto.WSPayload, data *dto.GroupMsgRejectEv
 
 // GroupMsgReceiveHandler 机器人推送开启事件 handler
 type GroupMsgReceiveHandler func(event *dto.WSPayload, data *dto.GroupMsgReceiveEvent) error
+
+// GroupBotRecvScopeChangeEventHandler 机器人接收消息范围变更事件 handler (GROUP_BOT_RECV_SCOPE_CHANGE)
+type GroupBotRecvScopeChangeEventHandler func(event *dto.WSPayload, data *dto.GroupBotRecvScopeChangeEvent) error
+
+// GroupBotProactiveMsgChangeEventHandler 机器人主动消息开关变更事件 handler (GROUP_BOT_PROACTIVE_MSG_CHANGE)
+type GroupBotProactiveMsgChangeEventHandler func(event *dto.WSPayload, data *dto.GroupBotProactiveMsgChangeEvent) error
+
+// GroupMemberRoleChangeEventHandler 群成员角色变更事件 handler (GROUP_MEMBER_ROLE_CHANGE)
+type GroupMemberRoleChangeEventHandler func(event *dto.WSPayload, data *dto.GroupMemberRoleChangeEvent) error
+
+// GroupBotPermissionChangeEventHandler 机器人管理员权限变更事件 handler (GROUP_BOT_PERMISSION_CHANGE)
+type GroupBotPermissionChangeEventHandler func(event *dto.WSPayload, data *dto.GroupBotPermissionChangeEvent) error
 
 // ************************************************
 
@@ -120,6 +138,19 @@ func RegisterHandlers(handlers ...interface{}) dto.Intent {
 		case GroupMsgReceiveHandler:
 			DefaultHandlers.GroupMsgReceive = handle
 
+		case GroupBotRecvScopeChangeEventHandler:
+			DefaultHandlers.GroupBotRecvScopeChange = handle
+			i = i | dto.EventToIntent(dto.EventGroupBotRecvScopeChange)
+		case GroupBotProactiveMsgChangeEventHandler:
+			DefaultHandlers.GroupBotProactiveMsgChange = handle
+			i = i | dto.EventToIntent(dto.EventGroupBotProactiveMsgChange)
+		case GroupMemberRoleChangeEventHandler:
+			DefaultHandlers.GroupMemberRoleChange = handle
+			i = i | dto.EventToIntent(dto.EventGroupMemberRoleChange)
+		case GroupBotPermissionChangeEventHandler:
+			DefaultHandlers.GroupBotPermissionChange = handle
+			i = i | dto.EventToIntent(dto.EventGroupBotPermissionChange)
+
 			// [新增] 用户关系链相关注册
 		case FriendAddEventHandler:
 			DefaultHandlers.FriendAdd = handle
@@ -159,7 +190,7 @@ func registerMessageHandlers(i dto.Intent, handlers ...interface{}) dto.Intent {
 		case GroupATMessageEventHandler:
 			DefaultHandlers.GroupATMessage = handle
 			i = i | dto.EventToIntent(dto.EventGroupAtMessageCreate)
-		case GroupMessageEventHandler:  // [新增] case 分支
+		case GroupMessageEventHandler: // [新增] case 分支
 			DefaultHandlers.GroupMessage = handle
 			i = i | dto.EventToIntent(dto.EventGroupMessageCreate)
 		case C2CMessageEventHandler:

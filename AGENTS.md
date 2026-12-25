@@ -240,7 +240,7 @@ Handler 签名：`func(client callapi.Client, api openapi.OpenAPI, apiv2 openapi
 | `local_record` / `url_record` / `url_records` / `base64_record` | 媒体 | 语音 |
 | `local_video` / `url_video` / `url_videos` / `base64_video` | 媒体 | 视频 |
 | `qqmusic` | 媒体 | QQ 音乐 |
-| `card` | 媒体 | JSON 编码的图文卡片参数（群聊 msg_type=8） |
+| `card` | 媒体 | JSON 编码的图文卡片参数（msg_type=8；群聊/单聊，单聊自 2026-12 支持） |
 | `keyboard` | 媒体 | 解码后的键盘 JSON（独立 `[CQ:keyboard]`；markdown 未内嵌 keyboard 时附加到文本/卡片外的那条消息上） |
 | `input_notify` | 控制 | JSON 编码的输入状态参数（单聊 msg_type=6） |
 | `stream` | 控制 | JSON 编码的流式消息参数（单聊，type=start/mid/finish） |
@@ -248,7 +248,7 @@ Handler 签名：`func(client callapi.Client, api openapi.OpenAPI, apiv2 openapi
 | `file_name` | 媒体 | 文件名（配合文件 key） |
 | `unknown_image` / `unknown_record` / `unknown_file` | 回退 | 无法识别的媒体 |
 
-遍历 `foundItems` 发送时，必须跳过控制型 key：`active`、`active_type`、`active_sub_type`、`reply_msg_id`、`file_name`（群聊循环另跳过 `wakeup`：`handlers/send_group_msg.go:773-776`；私聊循环为 `handlers/send_private_msg.go:596-599`）。
+遍历 `foundItems` 发送时，必须跳过控制型 key：`active`、`active_type`、`active_sub_type`、`reply_msg_id`、`file_name`（群聊循环另跳过 `wakeup`：`handlers/send_group_msg.go:773-776`；私聊循环为 `handlers/send_private_msg.go:711-712`）。
 
 注意：`reply_msg_id` 虽然作为控制型 key 被循环跳过，但需要在循环体内部通过 `foundItems["reply_msg_id"]` 主动读取并设置到每个媒体消息的 `MessageReference` 和 `MsgID` 字段上。当前所有 handler（group/private）的文本路径和 markdown 路径均已处理 reply；富媒体路径（msg_type=7）的 reply 处理在 2026-07 修复中补齐。
 
@@ -342,8 +342,9 @@ Handler 签名：`func(client callapi.Client, api openapi.OpenAPI, apiv2 openapi
 - **`SSM`（Send Stack Messages）**：当消息发送失败（`code:22009`）时，消息会入队等待下次被动回复时补发
 - **`removeAt` 与 `convertOtherAt`**：`GetRemoveAt()` 控制入站时是否剥离 @bot（仅对 `GROUP_AT_MESSAGE_CREATE` 事件生效；`GROUP_MESSAGE_CREATE` 全量群消息中的 @Bot 始终剥离，不依赖此配置），`GetConvertOtherAt()` 控制是否将 @其他人 转为 CQ 码
 - **`addAtGroup`**：`GetAddAtGroup()` 在出站群消息前自动添加 `[CQ:at,qq=AppID]`，注意这会与 `transformMessageTextAt` 中的 `[CQ:at]` 处理产生交互
+- **`[CQ:at,qq=all]` @全体**：群聊出站（CQ 文本 + Markdown 全路径）渲染为 `<qqbot-at-everyone />`（`handlers/message_parser.go` 的 `cqAtAllRe`，官方 2026-12-11 新增）；C2C 路径剥离不产出（官方仅群聊场景有效）；QQ 侧约束（发送者需群管理员、每群每天 1 次）仓库不校验，真实渲染与限额待联调确认
 - **`arrayValue` 模式**：`GetArrayValue()` 控制消息以消息段数组（`[]interface{}`）还是字符串形式上报，影响 `ConvertToSegmentedMessage` 的调用
-- **`msg_type` 字段**：`MsgType=0` 是普通文本，`MsgType=2` 是 Markdown，`MsgType=6` 是输入状态（仅单聊），`MsgType=7` 是图文混合，`MsgType=8` 是卡片消息（仅群聊）
+- **`msg_type` 字段**：`MsgType=0` 是普通文本，`MsgType=2` 是 Markdown，`MsgType=6` 是输入状态（仅单聊），`MsgType=7` 是图文混合，`MsgType=8` 是卡片消息（群聊/单聊；单聊自 2026-12 支持，`[CQ:card]` 内联/纯卡片/wakeup 卡三路）
 - **`IsWakeup` 字段**：`send_private_msg_wakeup` 的 `MessageToCreate` 必须设置 `IsWakeup=true` 且 `MsgID`/`EventID` 为空（互斥）
 - **键盘按钮权限归一化**：私聊（C2C）出站键盘的 `permission.type != 2` 一律归一为 `2`（`NormalizeC2CKeyboardPermission`，QQ 单聊仅支持所有人可点）；群聊保留插件原始 `permission.type`；`specify_user_ids` 中的 `__USER_ID__` 由 `ResolvePlaceholderUserIDs` 在私聊替换为对方 OpenID
 

@@ -113,6 +113,8 @@ var qqErrorCodes = map[int]QQErrorCode{
 	40061001: {40061001, "请求参数无效", "请检查请求参数格式"},
 	40062003: {40062003, "无操作权限", "请检查机器人是否有操作权限，机器人是否为群管理员或者发消息的用户是否为普通用户"},
 	40064004: {40064004, "已超出消息撤回时限", "消息发送超过2分钟后不可撤回"},
+	40064009: {40064009, "消息已被其他成员撤回", "目标消息已不存在，按幂等成功处理"},
+	40064010: {40064010, "消息已被本机器人撤回", "目标消息已不存在，按幂等成功处理"},
 	50065001: {50065001, "消息撤回失败，请稍后重试", "请稍后重试"},
 
 	// ===== 富媒体上传错误码（/v2/groups/{group_openid}/files、/v2/users/{user_openid}/files、upload_part_finish）=====
@@ -199,4 +201,20 @@ func FormatQQError(err error) string {
 		return "[QQ API 错误码 " + strconv.Itoa(code) + "] 未识别错误码，请查阅官方文档：https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/api-call-guide.html#openapi-错误码"
 	}
 	return "[QQ API 错误码 " + strconv.Itoa(code) + "] " + ec.Description + "。排查建议：" + ec.Suggestion
+}
+
+// retractIdempotentCodes 撤回时「目标已不在」的错误码：语义为已被撤回，按幂等成功处理
+var retractIdempotentCodes = map[int]bool{
+	40064009: true, // 被其他成员撤回
+	40064010: true, // 已被本机器人撤回
+}
+
+// isRetractIdempotentSuccess 判断撤回错误是否为「目标已不在」（40064009/40064010）。
+// 业务码经响应体 code 字段返回（HTTP 200 时 err=nil 不进此分支；非 2xx 时
+// errs.New 携带响应体，ExtractQQErrorCode 从中提取业务码）。
+func isRetractIdempotentSuccess(err error) bool {
+	if err == nil {
+		return false
+	}
+	return retractIdempotentCodes[ExtractQQErrorCode(err.Error())]
 }
