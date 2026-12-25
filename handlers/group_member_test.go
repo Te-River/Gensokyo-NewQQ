@@ -373,18 +373,17 @@ func TestFetchMembersByAPIFullPagination(t *testing.T) {
 
 // ---------- set_group_kick ----------
 
-// TestSetGroupKickResolvesAndMapsAddBlacklist 验证 openID 反查、add_blacklist 映射与跳过不中断
-func TestSetGroupKickResolvesAndMapsAddBlacklist(t *testing.T) {
+// TestSetGroupKickResolvesMembers 验证 openID 反查、批量映射与跳过不中断
+func TestSetGroupKickResolvesMembers(t *testing.T) {
 	mock := &mockGroupMemberOpenAPI{
 		kickResp: &dto.BatchRemoveMembersResponse{RemoveMembersResult: "success"},
 	}
 	client := &groupMemberTestClient{}
 
 	msg := callapiActionMessage("set_group_kick", map[string]interface{}{
-		"group_id":      openID32('g'),
-		"user_id":       openID32('u'),
-		"user_ids":      []string{openID32('v'), "100"}, // "100" 无映射,应跳过不中断
-		"add_blacklist": true,
+		"group_id": openID32('g'),
+		"user_id":  openID32('u'),
+		"user_ids": []string{openID32('v'), "100"}, // "100" 无映射,应跳过不中断
 	})
 
 	_, err := SetGroupKick(client, nil, mock, msg)
@@ -397,9 +396,6 @@ func TestSetGroupKickResolvesAndMapsAddBlacklist(t *testing.T) {
 	req := mock.kickReqs[0]
 	if len(req.MemberOpenIDs) != 2 || req.MemberOpenIDs[0] != openID32('u') || req.MemberOpenIDs[1] != openID32('v') {
 		t.Errorf("member_openids 应只含反查成功的 2 个 openid: %v", req.MemberOpenIDs)
-	}
-	if !req.AddToMemberBlacklist {
-		t.Errorf("add_blacklist 应映射为 add_to_member_blacklist=true")
 	}
 	if mock.kickGroups[0] != openID32('g') {
 		t.Errorf("group_openid 应直通: got %q", mock.kickGroups[0])
@@ -572,9 +568,6 @@ func callapiActionMessage(action string, data map[string]interface{}) callapi.Ac
 	}
 	if v, ok := data["user_ids"].([]string); ok {
 		params.UserIDs = v
-	}
-	if v, ok := data["add_blacklist"].(bool); ok {
-		params.AddBlacklist = v
 	}
 	if v, ok := data["op"].(string); ok {
 		params.Op = v

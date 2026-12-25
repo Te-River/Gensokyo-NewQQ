@@ -80,3 +80,4 @@ webui/dist/js/*
 
 # cargo build cache
 target/
+!/.github/ISSUE_TEMPLATE/config.yml

@@ -217,7 +217,11 @@ func cqRemoveExec(p cqparse.PendingAction, apiv2 openapi.OpenAPI) cqparse.ExecOu
 			}
 			mylog.Printf("[CQ:remove] 自动获取用户 %s 最新消息: %s", userID, latestRealMsgID)
 			if err := apiv2.RetractGroupMessage(context.TODO(), groupID, latestRealMsgID); err != nil {
-				mylog.Printf("[CQ:remove] 撤回消息失败 group=%s msg=%s: %v", groupID, latestRealMsgID, err)
+				if isRetractIdempotentSuccess(err) {
+					mylog.Printf("[CQ:remove] 撤回目标已不在,按幂等成功处理 group=%s msg=%s: %v", groupID, latestRealMsgID, err)
+				} else {
+					mylog.Printf("[CQ:remove] 撤回消息失败 group=%s msg=%s: %v", groupID, latestRealMsgID, err)
+				}
 			} else {
 				mylog.Printf("[CQ:remove] 已撤回消息 group=%s msg=%s", groupID, latestRealMsgID)
 			}
@@ -244,7 +248,11 @@ func cqRemoveExec(p cqparse.PendingAction, apiv2 openapi.OpenAPI) cqparse.ExecOu
 	realMsgID = parts[len(parts)-1]
 
 	if err := apiv2.RetractGroupMessage(context.TODO(), groupID, realMsgID); err != nil {
-		mylog.Printf("[CQ:remove] 撤回消息失败 group=%s msg=%s: %v", groupID, realMsgID, err)
+		if isRetractIdempotentSuccess(err) {
+			mylog.Printf("[CQ:remove] 撤回目标已不在,按幂等成功处理 group=%s msg=%s: %v", groupID, realMsgID, err)
+		} else {
+			mylog.Printf("[CQ:remove] 撤回消息失败 group=%s msg=%s: %v", groupID, realMsgID, err)
+		}
 	} else {
 		mylog.Printf("[CQ:remove] 已撤回消息 group=%s msg=%s", groupID, realMsgID)
 	}
@@ -427,24 +435,17 @@ func cqSetGroupKickExec(params map[string]string, defaultGroupID, raw string, ap
 	if len(openIDs) == 0 {
 		return cqparse.ExecOutcome{} // 全部反查失败,无成员可操作
 	}
-	addBlacklist := false
-	if params["add_blacklist"] != "" {
-		b, err := strconv.ParseBool(params["add_blacklist"])
-		if err != nil {
-			mylog.Printf("[CQ:set_group] kick: add_blacklist 参数无效,按 false 处理: %s", params["add_blacklist"])
-		} else {
-			addBlacklist = b
-		}
+	if params["add_blacklist"] != "" && params["add_blacklist"] != "false" {
+		mylog.Printf("[CQ:set_group] kick: add_blacklist 参数已随官方接口移除,已忽略: %s", params["add_blacklist"])
 	}
 	req := &dto.BatchRemoveMembersRequest{
-		MemberOpenIDs:        openIDs,
-		AddToMemberBlacklist: addBlacklist,
+		MemberOpenIDs: openIDs,
 	}
 	resp, err := apiv2.BatchRemoveMembers(context.TODO(), groupOpenID, req)
 	if err != nil {
 		mylog.Printf("[CQ:set_group] kick: 批量移出失败: %v", err)
 	} else {
-		mylog.Printf("[CQ:set_group] kick: 已提交移出 group=%s 共 %d 人(add_blacklist=%v, result=%s)", groupOpenID, len(openIDs), addBlacklist, resp.RemoveMembersResult)
+		mylog.Printf("[CQ:set_group] kick: 已提交移出 group=%s 共 %d 人(result=%s)", groupOpenID, len(openIDs), resp.RemoveMembersResult)
 	}
 	return cqparse.ExecOutcome{}
 }

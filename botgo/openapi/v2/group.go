@@ -31,6 +31,24 @@ func (o *openAPIv2) BotInGroupState(ctx context.Context, groupOpenID string) (*d
 	return resp.Result().(*dto.BotInGroupState), nil
 }
 
+// GetGroupAnnounces 群公告列表 (cursor 分页游标, 空串表示首页; limit 单页数量 默认10 最大50)
+func (o *openAPIv2) GetGroupAnnounces(ctx context.Context, groupOpenID, cursor string, limit int) (*dto.GroupAnnouncementList, error) {
+	request := o.request(ctx).
+		SetResult(dto.GroupAnnouncementList{}).
+		SetPathParam("group_id", groupOpenID)
+	if cursor != "" {
+		request = request.SetQueryParam("cursor", cursor)
+	}
+	if limit > 0 {
+		request = request.SetQueryParam("limit", strconv.Itoa(limit))
+	}
+	resp, err := request.Get(o.getURL(groupAnnouncesURI))
+	if err != nil {
+		return nil, err
+	}
+	return resp.Result().(*dto.GroupAnnouncementList), nil
+}
+
 // JoinRequestList 入群申请列表 (cursor 分页游标, 空串表示首页; limit 单页数量 默认20 最大50)
 func (o *openAPIv2) JoinRequestList(ctx context.Context, groupOpenID, cursor string, limit int) (*dto.JoinRequestList, error) {
 	request := o.request(ctx).

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hoshinonyaruko/gensokyo/idmap"
+	"github.com/hoshinonyaruko/gensokyo/internal/domain/identity"
 	"github.com/tencent-connect/botgo/dto"
 	"github.com/tencent-connect/botgo/openapi"
 )
@@ -18,14 +19,17 @@ import (
 // set_group_whole_ban / set_group_add_request handler 共用，
 // 保证 CQ 码路径与 API 路径行为完全一致。
 
-// resolveGroupOpenID 将虚拟群 ID 反查为真实群 OpenID（32 位原生 OpenID 直接使用）
+// resolveGroupOpenID 将虚拟群 ID 反查为真实群 OpenID（原生 OpenID 直接使用）
 func resolveGroupOpenID(groupID string) (string, error) {
-	if len(groupID) == 32 {
+	if identity.IsOpenID(groupID) {
 		return groupID, nil
 	}
 	realID, err := idmap.RetrieveRowByIDv2(groupID)
-	if err != nil || realID == "" {
+	if err != nil {
 		return "", fmt.Errorf("反查 group_openid 失败: %w", err)
+	}
+	if realID == "" {
+		return "", fmt.Errorf("反查 group_openid 失败: 虚拟群号 %s 无对应 OpenID", groupID)
 	}
 	return realID, nil
 }

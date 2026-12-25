@@ -128,15 +128,16 @@ type ParamsContent struct {
 	Remark         string   `json:"remark,omitempty"`          // 策略备注
 	Op             string   `json:"op,omitempty"`              // 白名单/关联群操作 add/del
 	WhitelistUsers []string `json:"whitelist_users,omitempty"` // 白名单 QQ 号码列表
+	// C2C 发送扩展参数
+	SuggestPrompts StringList `json:"suggest_prompt,omitempty"` // 自动建议(文本/Markdown/流式;≤3条,每条≤20字)
 	// 菜单/面板与成员管理扩展 action 参数
-	Scope        string      `json:"scope,omitempty"`         // 面板 scope (c2c/group/channel/dm)
-	TargetType   string      `json:"target_type,omitempty"`   // 面板对象范围 all|specific(仅 c2c/group 支持 specific)
-	PanelID      string      `json:"panel_id,omitempty"`      // 面板 ID
-	UserIDs      StringList  `json:"user_ids,omitempty"`      // 批量踢人/拉黑成员列表(虚拟 ID 数组,≤20)
-	UserOpenIDs  StringList  `json:"user_openids,omitempty"`  // 面板创建/关联对象列表(虚拟 ID 数组)
-	AddBlacklist bool        `json:"add_blacklist,omitempty"` // kick 时移出同时拉黑
-	Menu         interface{} `json:"menu,omitempty"`          // 菜单原始对象(handler 内 Marshal→Unmarshal 成 dto.Menu)
-	Panel        interface{} `json:"panel,omitempty"`         // 面板原始对象(同上,透传官方校验)
+	Scope       string      `json:"scope,omitempty"`        // 面板 scope (c2c/group/channel/dm)
+	TargetType  string      `json:"target_type,omitempty"`  // 面板对象范围 all|specific(仅 c2c/group 支持 specific)
+	PanelID     string      `json:"panel_id,omitempty"`     // 面板 ID
+	UserIDs     StringList  `json:"user_ids,omitempty"`     // 批量踢人/拉黑成员列表(虚拟 ID 数组,≤20)
+	UserOpenIDs StringList  `json:"user_openids,omitempty"` // 面板创建/关联对象列表(虚拟 ID 数组)
+	Menu        interface{} `json:"menu,omitempty"`         // 菜单原始对象(handler 内 Marshal→Unmarshal 成 dto.Menu)
+	Panel       interface{} `json:"panel,omitempty"`        // 面板原始对象(同上,透传官方校验)
 	// handle quick operation
 	Context      Context   `json:"context,omitempty"`       // context 字段
 	Operation    Operation `json:"operation,omitempty"`     // operation 字段

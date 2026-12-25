@@ -6,11 +6,104 @@
 
 ## ✨ 新功能 / 变更
 
+### 群聊主动消息 40034105 失败自动诊断（2026-12-11）
+
+群聊主动消息（`send_group_msg` 不带 `msg_id` / `event_id`）失败返回 `40034105` 时，自动补查机器人群内状态并输出一行诊断日志，便于区分「群主未打开主动消息开关」与「平台侧问题」：
+
+- **修改**：新增 `handlers/group_proactive_diagnose.go`；`handlers/message_parser.go` 的 `SendResponse` / `SendResponseSB` 在函数入口以 goroutine 触发诊断（不阻塞回执）。诊断仅对 `40034105` 生效，虚拟群号自动经 `idmap.RetrieveRowByIDv2` 反查 Group OpenID，`BotInGroupState` 查询超时 3 秒
+- **影响**：日志固定前缀 `[40034105]`，输出 `allow_proactive_msg` / `member_role` / `recv_msg_setting`；查询失败时输出 `bot_state 查询失败: <err>`；同一群 10 秒内重复失败只诊断一次；其他错误码与成功路径行为不变
+- **测试**：`handlers/group_proactive_diagnose_test.go` 覆盖 40034105 / 22009 / 40034100 / nil 的错误码识别（含 botgo 真实错误形态 `code:400, text` 内含 40034105）、`shouldDiagnose` 的 10 秒 TTL 去重，以及开关关闭、开启、查询失败三态诊断文案
+
+### ⚠️ 破坏性变化：`set_group_kick` / `[CQ:set_group,action=kick]` 的 `add_blacklist` 参数移除（2026-12-25）
+
+官方现行踢人请求体仅 `member_openids`（≤20），无 `add_to_member_blacklist` 字段，本仓库同步移除该参数：
+
+- **修改**：`callapi/callapi.go` 的 `Params.AddBlacklist` 字段移除；`handlers/set_group_kick.go` 不再传参与处理对应响应字段；CQ 路径（`[CQ:set_group,action=kick]`）与 API 直连路径（`set_group_kick`）传入 `add_blacklist` 均 warn 忽略（API 路径本次补同款 warn）；响应不再含 `add_to_member_blacklist_fail_openids`
+- **影响**：「移出并拉黑」改为先 kick 再 `blacklist_add`（或 `/set_group_member_blacklist` 接口）；入群审批拉黑（`add_request` 的 `add_to_member_blacklist`）与 `member_blacklist` 接口本身未动；移除参数后官方行为待联调确认
+- **文档**：`docs/本版新增功能.md`、`docs/cq码/扩展CQ码/扩展cq码-cq-set_group.md` 同步标注移除
+
+### 群消息推送事件迁移：`GROUP_MSG_RECEIVE` / `GROUP_MSG_REJECT` 合并为 `GROUP_BOT_RECV_SCOPE_CHANGE`（P0，2026-12-25）
+
+官方 2026-12-18 下线 `GROUP_MSG_RECEIVE` / `GROUP_MSG_REJECT`，合并为 `GROUP_BOT_RECV_SCOPE_CHANGE`：payload 增 `bot_openid` 与 `recv_msg_setting` / `previous_recv_msg_setting`（三态 `all` / `only_mention` / `mention_and_context`，方向由前后值表达）：
+
+- **修改**：全链落地——`botgo/event/event.go` 事件常量 + intent 映射 → `botgo/dto`（`GroupBotRecvScopeChangeEvent`）→ `botgo/event/register.go` handler 类型与分发 → `Processor/ProcessGroupBotRecvScopeChange.go`（新增，存储 event_id + 观测日志）→ `main.go` 注册（`GroupBotRecvScopeChangeHandler`，经 `enabled_handlers` 开关）
+- **影响**：旧 `GroupMsgReceiveHandler` / `GroupMsgRejectHandler` 保留为兼容回退 + 观测日志（官方实际停推日未公布）；config 零新增字段（复用旧三字段语义，老 `config.yml` 零改动可跑）；新旧事件真实投递与双推观测待联调确认
+- **测试**：`Processor/zzzzz_recv_scope_change_test.go`、`botgo/dto/websocket_event_new_group_events_test.go`
+
+### 3 个新群事件（最小实现，2026-12-25）
+
+`GROUP_BOT_PROACTIVE_MSG_CHANGE` / `GROUP_MEMBER_ROLE_CHANGE` / `GROUP_BOT_PERMISSION_CHANGE`（官方 2026-12-11 新增）：
+
+- **修改**：`botgo/dto` 事件结构；`botgo/event/register.go` 三个 handler 类型与分发；`Processor/ProcessGroupBotProactiveMsgChange.go` / `ProcessGroupMemberRoleChange.go` / `ProcessGroupBotPermissionChange.go`（新增，解析 + 观测日志）；`main.go` 三个 handler 注册
+- **影响**：最小实现——无 OneBot 形态不新造事件；需在 `enabled_handlers` 手动开启；`template/config_template.go` 注释更新 4 个新 handler 名（`GroupBotRecvScopeChangeHandler` / `GroupBotProactiveMsgChangeHandler` / `GroupMemberRoleChangeHandler` / `GroupBotPermissionChangeHandler`）
+
+### dto 补齐：群信息 / 机器人状态 / 好友添加 / mentions（P1，2026-12-25）
+
+- **修改**：`GroupInfo` 增 `owner_openid` / `owner_union_openid`（`get_group_info` 响应暴露 +2 字段，`handlers/get_group_info.go`）；`BotInGroupState` 增 `admin_permissions`（`get_group_bot_state` 响应 +1 字段，固定 3 项 `remove_member` / `recall_others_message` / `at_all_members` 含群主授权状态，`handlers/get_group_bot_state.go`）；`FRIEND_ADD` 增 `short_code`（dto 已解析、应用端未上报——后续任务）；`mentions` 迁移为 `GroupMentionsUser` 值类型（8 字段：`id` / `username` / `bot` / `member_openid` / `member_role` / `is_you` / `scope` / `member_nickname`）
+- **文件**：`botgo/dto/group.go`、`botgo/dto/group_member.go`、`botgo/dto/message.go`、`botgo/dto/message_create.go`、`botgo/dto/websocket_event.go`
+
+### 群公告接口：`get_group_announces`（2026-12-25）
+
+- **修改**：fork 新增 `GetGroupAnnounces`（官方 `GET /v2/groups/{group_openid}/announces`，30QPS，`cursor` / `limit` 默认 10 上限 50，错误码 `11253` 仅白名单；`botgo/openapi/v2/group.go` + v1 stub `botgo/openapi/v1/group.go` / `botgo/openapi/iface.go`）；OneBot 新 action `get_group_announces`（`handlers/get_group_announces.go`：`group_id` 必选，响应 `announces[]` + `next_cursor`，nil 归一 `[]`）
+- **影响**：`GroupAnnouncement` 8 字段——`content` / `publish_time`（RFC3339）/ `pinned` / `publisher_openid` / `publisher_name` / `read_count` / `images` / `type`（`announcement` 公告 / `instruction` 入群须知，入群须知仅首页返回且排在最前）；官方响应结构与 cursor 格式待联调确认
+- **文档**：新增 `docs/api/扩展api/扩展api-get_group_announces.md`
+
+### `send_private_msg` 新可选参数 `suggest_prompt`（2026-12-25）
+
+- **修改**：字符串数组参数（`callapi/callapi.go` `Params.SuggestPrompts`，wire 名 `suggest_prompt` 单数，经官方核验）；校验 ≤3 条、每条 ≤20 Unicode 码点、非空白，违规回 `retcode:1400` 回执（`handlers/send_private_msg.go` 的 `mapSuggestPrompts`）；适用文本 / Markdown / 流式路径；流式仅终片（`InputState=20`）携带且不再发 10（官方口径「仅 20 可携带」）；新链（`arch_mode=new`）经 `internal/application/outbound/command.go` 的 `OutboundMessage.SuggestPrompts` 透传至 `adapter/qq/sender.go` → `SendFoundItemsPrivate`；`send_private_msg_wakeup` 路径不携带（范围外，Minor-1 清理后钉死）；文本 + `[CQ:card]` 转 `MsgType=8` 时不附（防官方 `40061001` 拒整条）
+- **影响**：流式 20 片形态待联调抓包确认；新链端到端真实建议下发待联调确认；官方口径「20 汉字」vs 仓库实现 Unicode 码点差异待联调确认
+- **测试**：`handlers/phase2_suggest_prompt_test.go`、`handlers/phase2_suggest_prompt_newchain_test.go`、`handlers/send_stream_finish_test.go`
+
+### `[CQ:at,qq=all]` @全体渲染（官方 2026-12-11 新增，2026-12-25 接入）
+
+- **修改**：`handlers/message_parser.go` 的 `cqAtAllRe` 将群聊出站（CQ 文本 + Markdown 全路径）渲染为 `<qqbot-at-everyone />`；C2C 路径剥离不产出（官方仅群聊场景有效）
+- **影响**：QQ 侧约束（发送者需群管理员、每群每天 1 次）仓库不校验；真实渲染与限额待联调确认
+- **测试**：`handlers/phase2_at_all_test.go`
+
+### 单聊图文卡片（`msg_type=8`）支持（官方 2026-10-28，2026-12-25 接入）
+
+- **修改**：`send_private_msg` / `send_private_msg_wakeup` 支持 `msg_type=8` 图文卡片，`[CQ:card]` 内联转换、纯卡片、wakeup 卡三路（`send_private_msg_wakeup` 原「丢弃 + warn」现支持）；`tuwen` 字段 `title`（1-50）/ `description`（1-200）/ `url`、`pic_url`（https，≤1024）经官方文档核验与群聊逐字段一致
+- **影响**：卡片 `title` / `desc` 长度仓库不校验（与群聊既有口径一致，官方报错经回执可见）
+- **测试**：`handlers/phase2_c2c_card_test.go`
+
+---
+
 ## 🐛 修复
+
+### 主动消息频控日志口径修正（2026-12-11）
+
+`lazymessage_id` 模式的主动消息日志仍写「群聊每月 4 次机会」，与 QQ 官方现行频控不符：
+
+- **修改**：`handlers/send_group_msg.go` 日志改为「群聊主动消息频控:认证60qpm/未认证30qpm、单群20qpm、1000条/群/天(官方现行口径)」（官方《消息收发概述》）
+- **影响**：仅日志文案，发送行为不变
+- **测试**：旧频控文案在代码与模板中 0 命中（rg 实测）；`go build ./...`、`go vet ./...`、`go test ./handlers/` 通过
+
+### 撤回幂等：`40064009` / `40064010` 由失败变成功（2026-12-25）
+
+- **修改**：`delete_msg` / `delete_group_msg` 撤回被他人已撤回（`40064009`）或已被本机器人撤回（`40064010`）的消息时，按幂等成功处理回 `retcode:0` 回执（原失败）；`handlers/qq_error_codes.go` 错误码表补两码释义（关联既有码 `40064004` 超时限 / `40062003` 无权限 / `50065001` 系统失败）
+- **文件**：`handlers/delete_msg.go`、`handlers/delete_group_msg.go`、`handlers/qq_error_codes.go`（`isRetractIdempotentSuccess` 判断）
+- **测试**：`handlers/phase2_retract_idempotent_test.go`；HTTP 200 时撤回业务码进响应体确认待联调确认
+
+---
 
 ## 📝 工程与文档变更
 
+### 40034105 排障文档（2026-12-11）
+
+- 新增 [docs/排障-主动消息-40034105.md](../docs/排障-主动消息-40034105.md)：主动消息开关位置、`get_group_bot_state` 自检、频控与权限区分、被动回复与 SSM 兜底；并在 [docs/更多文档.md](../docs/更多文档.md) 增加「排障」索引
+
+### 工程修复：botgo 循环变量捕获 + 孤儿测试删除（2026-12-25）
+
+- **修改**：`botgo/websocket/client/client.go:271` 循环变量捕获修复（botgo `go.mod` 声明 `go 1.21.1`，旧语义，`go vet` 红→绿）；`botgo/event/register_test.go` 孤儿测试删除（引用 fork 已移除的 `Guild` / `Message` / `Audio` 类型，HEAD 即不可编译，两评审者核验）
+- **测试**：本轮新增测试约 50 用例（`handlers/` 5 个 `phase2_*` 文件 + `send_stream_finish_test.go` + `botgo/dto` intent 映射测试 + `Processor/zzzzz_recv_scope_change_test.go`）
+
+### Phase 2 文档同步（2026-12-25）
+
+- **修改**：`docs/本版新增功能.md`（事件表 +2 行、API 表 4 行更新/新增、`[CQ:card]` 单聊、`suggest_prompt` / `@全体` 新小节、撤回幂等、mentions 迁移、event_id 表）、`AGENTS.md`（`MsgType=8` 单聊、`card` foundItems key 说明、`[CQ:at,qq=all]` 渲染行为、私聊循环行号引用）、`docs/cq码/扩展CQ码/扩展cq码-cq-set_group.md`（`add_blacklist` 移除 7 处）
+- **新增**：`docs/api/扩展api/扩展api-get_group_announces.md`（action / 参数表 / 响应字段 / 错误码 / 示例）
+
+---
+
 ## ✅ 提交记录
 
-```
-```
+> 本轮变更尚未提交，待提交后回填（格式 `<hash>  <subject>`，新到旧）。

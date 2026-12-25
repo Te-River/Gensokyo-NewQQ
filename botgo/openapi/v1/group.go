@@ -17,6 +17,11 @@ func (o *openAPI) BotInGroupState(ctx context.Context, groupOpenID string) (*dto
 	return nil, fmt.Errorf("v1 openapi does not support BotInGroupState")
 }
 
+// GetGroupAnnounces v1 不支持群聊接口
+func (o *openAPI) GetGroupAnnounces(ctx context.Context, groupOpenID, cursor string, limit int) (*dto.GroupAnnouncementList, error) {
+	return nil, fmt.Errorf("v1 openapi does not support GetGroupAnnounces")
+}
+
 // JoinRequestList v1 不支持群聊接口
 func (o *openAPI) JoinRequestList(ctx context.Context, groupOpenID, cursor string, limit int) (*dto.JoinRequestList, error) {
 	return nil, fmt.Errorf("v1 openapi does not support JoinRequestList")

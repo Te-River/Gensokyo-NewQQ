@@ -55,6 +55,9 @@ var (
 	replyNumRe = regexp.MustCompile(`\[CQ:reply,id=\d+\]`)
 	// cqAtNumRe 匹配正文中的 [CQ:at,qq=数字]
 	cqAtNumRe = regexp.MustCompile(`\[CQ:at,qq=(\d+)\]`)
+	// cqAtAllRe 匹配正文中的 [CQ:at,qq=all]（@全体，官方 2026-12-11 新增；
+	// 仅群聊场景有效，机器人需该群管理员，每群每天 1 次由 QQ 侧强制，仓库不实现限额）
+	cqAtAllRe = regexp.MustCompile(`\[CQ:at,qq=all\]`)
 )
 
 // ---------- 安全工具函数 ----------
@@ -152,9 +155,6 @@ func resolveIncomingAtID(id string) (string, bool) {
 func eventSelfAtIDs(msg *dto.Message) map[string]struct{} {
 	selfIDs := make(map[string]struct{})
 	for _, mention := range msg.Mentions {
-		if mention == nil {
-			continue
-		}
 		if mention.IsYou || mention.Bot {
 			selfIDs[mention.ID] = struct{}{}
 		}
@@ -293,6 +293,11 @@ func (c *HttpAPIClient) SendMessage(message map[string]interface{}) error {
 
 // 发送成功回执 todo 返回可互转的messageid 实现群撤回api
 func SendResponse(client callapi.Client, err error, message *callapi.ActionMessage, resp *dto.GroupMessageResponse, api openapi.OpenAPI, apiv2 openapi.OpenAPI) (string, error) {
+	if err != nil {
+		if gid, _ := message.Params.GroupID.(string); gid != "" {
+			go diagnoseGroupProactiveDenied(apiv2, gid, err)
+		}
+	}
 	var messageID64 int64
 
 	// 转换群号
@@ -441,6 +446,11 @@ func SendResponse(client callapi.Client, err error, message *callapi.ActionMessa
 
 // 发送成功回执 todo 返回可互转的messageid 实现群撤回api
 func SendResponseSB(client callapi.Client, err error, message *callapi.ActionMessage, resp *dto.GroupMessageResponse, api openapi.OpenAPI, apiv2 openapi.OpenAPI) (string, error) {
+	if err != nil {
+		if gid, _ := message.Params.GroupID.(string); gid != "" {
+			go diagnoseGroupProactiveDenied(apiv2, gid, err)
+		}
+	}
 	// 设置响应值
 	response := ServerResponseSB{}
 	if resp != nil {
@@ -2842,7 +2852,9 @@ func NormalizeC2CKeyboardPermission(kb *keyboard.MessageKeyboard) {
 
 // ResolveMarkdownAtMentions 将 markdown 内容中的 [CQ:at,qq=数字] 替换为
 // QQ API 官方 @ 语法 <qqbot-at-user id="OpenID" />，使其在群聊/频道中可渲染为蓝色 @。
+// [CQ:at,qq=all] 渲染为 @全体 tag <qqbot-at-everyone />（群聊路径；C2C 调用方已先行剥离）。
 func ResolveMarkdownAtMentions(content string) string {
+	content = cqAtAllRe.ReplaceAllString(content, "<qqbot-at-everyone />")
 	return cqAtNumRe.ReplaceAllStringFunc(content, func(m string) string {
 		submatches := cqAtNumRe.FindStringSubmatch(m)
 		if len(submatches) > 1 {
@@ -2859,7 +2871,9 @@ func ResolveMarkdownAtMentions(content string) string {
 
 // resolvePlainTextAtMentions 将普通文本中的 [CQ:at,qq=数字] 替换为 QQ API 可识别的 @ 格式。
 // 优先使用缓存的用户名（@用户名），缓存失效时回退为 <@OpenID> 格式。
+// [CQ:at,qq=all] 渲染为 @全体 tag <qqbot-at-everyone />（群聊路径；C2C 调用方已先行剥离）。
 func resolvePlainTextAtMentions(messageText string) string {
+	messageText = cqAtAllRe.ReplaceAllString(messageText, "<qqbot-at-everyone />")
 	return cqAtNumRe.ReplaceAllStringFunc(messageText, func(m string) string {
 		submatches := cqAtNumRe.FindStringSubmatch(m)
 		if len(submatches) > 1 {

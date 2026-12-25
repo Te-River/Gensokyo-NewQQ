@@ -25,13 +25,15 @@ type OnebotGroupInfo struct {
 }
 
 type GroupInfo struct {
-	GroupID         int64  `json:"group_id"`
-	GroupName       string `json:"group_name"`
-	GroupMemo       string `json:"group_memo"`
-	GroupCreateTime int32  `json:"group_create_time"`
-	GroupLevel      int32  `json:"group_level"`
-	MemberCount     int32  `json:"member_count"`
-	MaxMemberCount  int32  `json:"max_member_count"`
+	GroupID          int64  `json:"group_id"`
+	GroupName        string `json:"group_name"`
+	GroupMemo        string `json:"group_memo"`
+	GroupCreateTime  int32  `json:"group_create_time"`
+	GroupLevel       int32  `json:"group_level"`
+	MemberCount      int32  `json:"member_count"`
+	MaxMemberCount   int32  `json:"max_member_count"`
+	OwnerOpenID      string `json:"owner_openid"`       // 群主 OpenID（官方 GroupInfo 透传）
+	OwnerUnionOpenID string `json:"owner_union_openid"` // 群主 UnionOpenID（官方 GroupInfo 透传）
 }
 
 func HandleGetGroupInfo(client callapi.Client, api openapi.OpenAPI, apiv2 openapi.OpenAPI, message callapi.ActionMessage) (string, error) {
@@ -61,10 +63,12 @@ func HandleGetGroupInfo(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 	groupid, _ := strconv.ParseInt(groupID, 10, 64)
 	groupInfo := &OnebotGroupInfo{
 		Data: GroupInfo{
-			GroupID:     groupid,
-			GroupName:   info.GroupName,
-			GroupMemo:   info.GroupFingerMemo,
-			MemberCount: int32(info.GroupMemberNum),
+			GroupID:          groupid,
+			GroupName:        info.GroupName,
+			GroupMemo:        info.GroupFingerMemo,
+			MemberCount:      int32(info.GroupMemberNum),
+			OwnerOpenID:      info.OwnerOpenID,
+			OwnerUnionOpenID: info.OwnerUnionOpenID,
 		},
 		Message: "success",
 		RetCode: 0,

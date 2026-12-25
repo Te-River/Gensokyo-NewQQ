@@ -76,6 +76,11 @@ func DeleteMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openapi.OpenAPI
 	}
 
 	if retractErr != nil {
+		// 40064009/40064010：目标消息已不在（被其他成员撤回/已被本机器人撤回），按幂等成功处理
+		if isRetractIdempotentSuccess(retractErr) {
+			mylog.Printf("delete_msg 撤回目标已不在,按幂等成功处理: group_id=%s user_id=%s message_id=%s err=%v", groupID, userID, realMsgID, retractErr)
+			return sendActionResult(client, message, "", 0)
+		}
 		// 撤回失败的 message 带上上游真实错误；sendFailureMessage 的「审核中可能已发出」提示只适用于发送，不追加
 		return sendActionResult(client, message, retractErr.Error(), sendFailRetCode)
 	}

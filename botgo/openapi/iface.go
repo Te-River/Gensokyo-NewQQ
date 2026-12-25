@@ -79,7 +79,6 @@ type MessageAPI interface {
 	FileUploadMerge(ctx context.Context, id string, isGroup bool, req *dto.FileUploadRequest) (*dto.MediaResponse, error)
 }
 
-
 // InteractionAPI 互动接口
 type InteractionAPI interface {
 	// PutInteraction 更新互动信息
@@ -114,6 +113,8 @@ type GroupAPI interface {
 	GroupInfo(ctx context.Context, groupOpenID string) (*dto.GroupInfo, error)
 	// BotInGroupState 获取机器人群内状态
 	BotInGroupState(ctx context.Context, groupOpenID string) (*dto.BotInGroupState, error)
+	// GetGroupAnnounces 群公告列表 (cursor 分页游标, 空串表示首页; limit 单页数量 默认10 最大50)
+	GetGroupAnnounces(ctx context.Context, groupOpenID, cursor string, limit int) (*dto.GroupAnnouncementList, error)
 	// JoinRequestList 入群申请列表 (cursor 分页游标, 空串表示首页; limit 单页数量 默认20 最大50)
 	JoinRequestList(ctx context.Context, groupOpenID, cursor string, limit int) (*dto.JoinRequestList, error)
 	// ApprovalJoinRequest 入群申请审批 (op: "approve" / "decline")

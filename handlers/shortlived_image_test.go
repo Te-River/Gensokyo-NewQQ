@@ -579,7 +579,7 @@ func TestSendFoundItemsPrivateSelfFetchSendsSingleMessage(t *testing.T) {
 	mock := &slMockAPI{}
 	stripped := strings.TrimPrefix(imgURL, "http://")
 	found := map[string][]string{"url_image": {stripped}}
-	if _, err := SendFoundItemsPrivate(context.Background(), "user-openid", "图文混合文本", found, false, mock); err != nil {
+	if _, err := SendFoundItemsPrivate(context.Background(), "user-openid", "图文混合文本", found, false, mock, nil); err != nil {
 		t.Fatalf("新链私聊发送失败: %v", err)
 	}
 

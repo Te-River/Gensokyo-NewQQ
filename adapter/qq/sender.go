@@ -44,7 +44,7 @@ func (s *QQSender) Send(ctx context.Context, target identity.ResolvedTarget, msg
 		if target.User == nil {
 			return outbound.QQSendResult{}, fmt.Errorf("qq: private target missing")
 		}
-		id, err := handlers.SendFoundItemsPrivate(ctx, target.User.OpenID.String(), text, found, wakeup, s.apiv2)
+		id, err := handlers.SendFoundItemsPrivate(ctx, target.User.OpenID.String(), text, found, wakeup, s.apiv2, msg.SuggestPrompts)
 		return outbound.QQSendResult{MessageID: id}, err
 	default:
 		return outbound.QQSendResult{}, fmt.Errorf("qq: unsupported target kind %d", target.Kind)

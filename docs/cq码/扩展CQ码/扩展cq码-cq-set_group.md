@@ -25,7 +25,7 @@
 [CQ:set_group,action=add_request,group_id=<虚拟群ID>,user_id=<虚拟用户ID>,flag=<申请ID>,approve=<true/false>,reason=<理由>,add_to_member_blacklist=<true/false>]
 [CQ:set_group,action=strategy_execute,strategy_id=<策略ID>]
 [CQ:set_group,action=strategy_delete,strategy_id=<策略ID>]
-[CQ:set_group,action=kick,group_id=<虚拟群ID>,user_id=<虚拟用户ID>|user_ids=<逗号分隔批量>,add_blacklist=<true/false>]
+[CQ:set_group,action=kick,group_id=<虚拟群ID>,user_id=<虚拟用户ID>|user_ids=<逗号分隔批量>]
 [CQ:set_group,action=blacklist_add,group_id=<虚拟群ID>,user_id=<虚拟用户ID>|user_ids=<逗号分隔批量>]
 [CQ:set_group,action=blacklist_del,group_id=<虚拟群ID>,user_id=<虚拟用户ID>|user_ids=<逗号分隔批量>]
 ```
@@ -46,7 +46,7 @@
 | `approve` | add_request | ❌ | bool | `true` = 通过（op=approve）/ `false` = 拒绝（op=decline）；省略按 `true` 处理 |
 | `reason` | add_request | ❌ | string | 拒绝理由，仅 `approve=false` 时生效 |
 | `add_to_member_blacklist` | add_request | ❌ | bool | 审批时是否同时将申请人加入群黑名单 |
-| `add_blacklist` | kick | ❌ | bool | 移出群的同时加入群黑名单；省略按 `false` 处理 |
+| ~~`add_blacklist`~~ | kick | — | — | **已移除（2026-12）**：官方现行 kick 请求体仅 `member_openids`，无此参数；传入 warn 忽略。黑名单需求改用 `blacklist_add` 或 `/set_group_member_blacklist` |
 | `strategy_id` | strategy_execute / strategy_delete | ✅ | string | 审批策略 ID，来自 `join_approval_strategy_create` / `join_approval_strategy_list` 返回 |
 
 \* `user_id` 与 `user_ids` 在 kick / blacklist_add / blacklist_del 中二选一（至少提供一个）。
@@ -64,7 +64,7 @@
 | `add_request` | 审批入群申请 | `ApprovalJoinRequest` |
 | `strategy_execute` | 执行自动审批策略（全量扫描，异步约 10 分钟） | `ExecuteJoinApprovalStrategy` |
 | `strategy_delete` | 删除自动审批策略 | `DeleteJoinApprovalStrategy` |
-| `kick` | 单个/批量移出群成员（≤20，可同步拉黑） | `BatchRemoveMembers` |
+| `kick` | 单个/批量移出群成员（≤20） | `BatchRemoveMembers` |
 | `blacklist_add` | 加入群黑名单（≤20） | `UpdateMemberBlacklist`（op=add） |
 | `blacklist_del` | 移出群黑名单（≤20） | `UpdateMemberBlacklist`（op=del） |
 
@@ -118,9 +118,9 @@
 - 超过官方单批上限 20 人时截断到前 20 人并记录警告日志。
 - 逐个反查 OpenID，反查失败的单个成员跳过并记录日志，**不中断整批**。
 
-### `add_blacklist`（仅 kick）
+### ~~`add_blacklist`~~（仅 kick，已移除）
 
-- `true` 时移出群聊的同时将成员加入群黑名单（对应官方 `add_to_member_blacklist` 字段）。
+> **已移除（2026-12）**：官方现行 kick 请求体仅 `member_openids`（≤20），无 `add_to_member_blacklist` 字段，该参数已移除。传入 `add_blacklist`（CQ 路径或 `/set_group_kick` API 直连）一律 warn 忽略；响应不再含 `add_to_member_blacklist_fail_openids`。「移出并拉黑」请先执行 `kick`，再用 `blacklist_add` 动作（或 `/set_group_member_blacklist` 接口）拉黑；入群审批拉黑走 `add_request` 的 `add_to_member_blacklist`（未动）。移除参数后官方行为待联调确认。
 
 ### `strategy_id`（仅 strategy_execute / strategy_delete）
 
@@ -132,7 +132,7 @@
 - **参数缺失/无效**：`action` 缺失或未知 → CQ 码原样保留在文本中；`group_id` 缺失 → 先回退当前会话群（legacy 与 new 一致），仅 `group_id` 与 `user_id` 双缺才保留原文；`user_id`/`flag`/`strategy_id` 缺失 → 记录日志、动作不执行，CQ 码从文本移除（`cq_parse_mode: new` 及 2026-09 重构后行为；legacy 模式仍保留原文）；`enable`/`approve` 解析失败 → 记录日志、动作不执行、码不泄漏（`cq_parse_mode: new` 行为，legacy 模式 whole_ban 仍保留原文）。
 - **反查失败**：ID 反查 OpenID 失败 → 动作不执行，CQ 码从文本移除（不发送原文）；kick / blacklist 动作逐个反查，失败的单个成员跳过不中断整批。
 - **批量上限**：kick / blacklist 单批最多 20 人（官方接口上限），超出截断并记录警告日志；单个成员也走批量接口。
-- **黑名单 add 限制**：群内成员加入黑名单会被官方拒绝（群内成员应使用 `kick` 的 `add_blacklist`），错误透传日志，不影响消息发送。
+- **黑名单 add 限制**：群内成员加入黑名单会被官方拒绝（仅已移出/已退群成员可拉黑），错误透传日志，不影响消息发送。`kick` 的 `add_blacklist` 已于 2026-12 移除——「移出并拉黑」请先 `kick` 再 `blacklist_add`。
 - **执行失败**：QQ API 调用失败仅记录日志，不阻断消息中其余文本的发送；`whole_ban` 因官方 POST 无全员禁言写入字段**固定失败**（见 `enable` 一节）。
 - **移除语义**：CQ 码执行后一律从文本移除，无论成败都不会把 CQ 码原文发到群里。
 - **动作型 CQ 码仅群聊生效**：`[CQ:set_group]` 在群聊路径（`send_group_msg`）执行；私聊（C2C）/转发节点路径一律**拦截**——码从文本移除、记录日志、不执行不发送（2026-09 修复，此前私聊/转发会原样泄漏为聊天文本）。
@@ -219,11 +219,13 @@
 [CQ:set_group,action=kick,user_id=3607918353] 请自省后再回来
 ```
 
-### 批量踢出（可同步拉黑）
+### 批量踢出
 
 ```text
-[CQ:set_group,action=kick,user_ids=3607918353,821404315,555666777,add_blacklist=true] 广告小号清理完毕
+[CQ:set_group,action=kick,user_ids=3607918353,821404315,555666777] 广告小号清理完毕
 ```
+
+> `add_blacklist` 参数已移除（2026-12）：「移出并拉黑」请先 kick，再发 `[CQ:set_group,action=blacklist_add,...]`。
 
 ### 黑名单增删
 
@@ -325,7 +327,7 @@ A: CQ 码执行后即从文本移除，若移除后无剩余文本和媒体，Ge
 A: QQ 官方仅提供批量移出接口 `batch_remove_members`（≤20），单个成员走同一接口；黑名单增删同理。
 
 **Q: 为什么群内成员无法直接加入黑名单？**
-A: 官方限制：仅已移出/已退群成员可加入黑名单，群内成员 add 会被官方拒绝并透传错误日志。需要"移出并拉黑"请使用 `kick` 动作配合 `add_blacklist=true`。
+A: 官方限制：仅已移出/已退群成员可加入黑名单，群内成员 add 会被官方拒绝并透传错误日志。需要"移出并拉黑"请先执行 `kick`，再用 `blacklist_add` 动作（`kick` 的 `add_blacklist` 已于 2026-12 移除，官方现行请求体无此参数）。
 
 **Q: 执行失败会怎样？**
 A: 仅记录日志，不影响消息中其余文本的发送；CQ 码同样会被移除，不会把原始 CQ 码文本发到群里。

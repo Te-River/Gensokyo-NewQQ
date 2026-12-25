@@ -27,8 +27,8 @@ type Message struct {
 	Attachments []*MessageAttachment `json:"attachments"`
 	// 结构化消息-embeds
 	Embeds []*Embed `json:"embeds"`
-	// 消息中的提醒信息(@)列表
-	Mentions []*User `json:"mentions"`
+	// 消息中的提醒信息(@)列表（官方 2026-12-11 起改为 GroupMentionsUser）
+	Mentions []GroupMentionsUser `json:"mentions"`
 	// ark 消息
 	Ark *Ark `json:"ark"`
 	// 引用的消息
@@ -43,6 +43,18 @@ type Message struct {
 	MsgElements []*MsgElement `json:"msg_elements,omitempty"`
 	//返回的ret 超过主动限制会返回22009
 	Ret int `json:"ret,omitempty"`
+}
+
+// GroupMentionsUser 群消息 @ 列表项（官方 2026-12-11 新增结构，替代 mentions 中的 User）
+type GroupMentionsUser struct {
+	ID             string `json:"id"` // OpenID
+	Username       string `json:"username"`
+	Bot            bool   `json:"bot"`
+	MemberOpenID   string `json:"member_openid"`
+	MemberRole     string `json:"member_role"` // member / admin / owner
+	IsYou          bool   `json:"is_you"`      // 是否 @ 当前机器人
+	Scope          string `json:"scope"`       // all=@全体 / single=指定成员
+	MemberNickname string `json:"member_nickname"`
 }
 
 // MessageScene 消息场景上下文
@@ -95,6 +107,64 @@ type GroupMsgReceiveEvent struct {
 	Timestamp      interface{} `json:"timestamp"`
 }
 
+// GroupBotRecvScopeChangeEvent GROUP_BOT_RECV_SCOPE_CHANGE 事件数据（官方 2026-12-11 新增，
+// 替代已下线的 GROUP_MSG_RECEIVE/GROUP_MSG_REJECT；方向由前后 recv_msg_setting 值表达）
+type GroupBotRecvScopeChangeEvent struct {
+	EventID                string      `json:"event_id"`
+	GroupOpenID            string      `json:"group_openid"`
+	BotOpenID              string      `json:"bot_openid"`
+	OpMemberOpenID         string      `json:"op_member_openid"`
+	RecvMsgSetting         string      `json:"recv_msg_setting"` // all / only_mention / mention_and_context
+	PreviousRecvMsgSetting string      `json:"previous_recv_msg_setting"`
+	Timestamp              interface{} `json:"timestamp"`
+}
+
+// GroupBotProactiveMsgChangeEvent GROUP_BOT_PROACTIVE_MSG_CHANGE 事件数据（官方 2026-12-11 新增）
+type GroupBotProactiveMsgChangeEvent struct {
+	EventID                   string      `json:"event_id"`
+	GroupOpenID               string      `json:"group_openid"`
+	BotOpenID                 string      `json:"bot_openid"`
+	OpMemberOpenID            string      `json:"op_member_openid"`
+	AllowProactiveMsg         bool        `json:"allow_proactive_msg"`
+	PreviousAllowProactiveMsg bool        `json:"previous_allow_proactive_msg"`
+	Timestamp                 interface{} `json:"timestamp"`
+}
+
+// GroupMemberRoleChangeEvent GROUP_MEMBER_ROLE_CHANGE 事件数据（官方 2026-12-11 新增）
+type GroupMemberRoleChangeEvent struct {
+	EventID            string            `json:"event_id"`
+	GroupOpenID        string            `json:"group_openid"`
+	MemberOpenID       string            `json:"member_openid"`
+	OpMemberOpenID     string            `json:"op_member_openid"`
+	MemberRole         string            `json:"member_role"` // member / admin / owner
+	PreviousMemberRole string            `json:"previous_member_role"`
+	AdminPermissions   []AdminPermission `json:"admin_permissions"`
+	Timestamp          interface{}       `json:"timestamp"`
+}
+
+// GroupBotPermissionChangeEvent GROUP_BOT_PERMISSION_CHANGE 事件数据（官方 2026-12-11 新增）
+type GroupBotPermissionChangeEvent struct {
+	EventID        string                `json:"event_id"`
+	GroupOpenID    string                `json:"group_openid"`
+	BotOpenID      string                `json:"bot_openid"`
+	OpMemberOpenID string                `json:"op_member_openid"`
+	Changes        []BotPermissionChange `json:"changes"`
+	Timestamp      interface{}           `json:"timestamp"`
+}
+
+// AdminPermission 群管理员权限项（GROUP_MEMBER_ROLE_CHANGE / bot_state 的 admin_permissions，
+// 固定 3 项：remove_member / recall_others_message / at_all_members）
+type AdminPermission struct {
+	Permission      string `json:"permission"`
+	GroupAuthorized bool   `json:"group_authorized"` // 群主授权状态
+}
+
+// BotPermissionChange 机器人管理员权限变更项（GROUP_BOT_PERMISSION_CHANGE 的 changes）
+type BotPermissionChange struct {
+	Permission string `json:"permission"` // remove_member / recall_others_message / at_all_members
+	Enabled    bool   `json:"enabled"`
+}
+
 // WSFriendAddData 机器人被用户添加 (FRIEND_ADD)
 type WSFriendAddData struct {
 	EventID    string `json:"event_id,omitempty"` // 来自外层 Payload，解析时注入
@@ -102,6 +172,15 @@ type WSFriendAddData struct {
 	Timestamp  uint64 `json:"timestamp"`          // 添加时间戳
 	Scene      int    `json:"scene"`              // [新增] 加好友场景值，详见定义
 	SceneParam string `json:"scene_param"`        // [新增] 开发者自定义的回调数据（callbackData）
+	// 分享链接短 code（通过分享链接添加好友时返回）
+	ShortCode string `json:"short_code"`
+	// 添加好友的作者信息
+	Author *FriendAuthor `json:"author"`
+}
+
+// FriendAuthor FRIEND_ADD 事件作者信息
+type FriendAuthor struct {
+	UnionOpenID string `json:"union_openid"` // 用户统一 OpenID（跨应用标识）
 }
 
 // WSFriendDelData 机器人被用户删除 (FRIEND_DEL)

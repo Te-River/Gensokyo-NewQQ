@@ -20,6 +20,9 @@ type ReplyRef struct {
 type OutboundMessage struct {
 	Parts []message.MessagePart
 	Reply *ReplyRef
+	// SuggestPrompts 自动建议原始文本（官方 2026-12-18，仅 C2C 文本/Markdown 可携带）。
+	// 与 Reply 同理单独于 Parts 携带，避免被当作消息内容发送；由 QQ Adapter 消费透传。
+	SuggestPrompts []string
 }
 
 // DeliveryPolicy 投递策略（active/passive、wakeup、fallback 等）。

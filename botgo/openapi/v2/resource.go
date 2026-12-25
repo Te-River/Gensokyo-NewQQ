@@ -36,11 +36,11 @@ const (
 	groupRichMediaURI uri = "/v2/groups/{group_id}/files"
 
 	// [新增] 群聊管理接口
-	groupInfoURI              uri = "/v2/groups/{group_id}/info"
-	groupBotStateURI          uri = "/v2/groups/{group_id}/bot_state"
-	groupJoinRequestListURI   uri = "/v2/groups/{group_id}/join_request_list"
-	groupApprovalJoinReqURI   uri = "/v2/groups/{group_id}/approval_join_request/{member_openid}"
-	groupRestrictChatURI      uri = "/v2/groups/{group_id}/restrict_chat_setting"
+	groupInfoURI            uri = "/v2/groups/{group_id}/info"
+	groupBotStateURI        uri = "/v2/groups/{group_id}/bot_state"
+	groupJoinRequestListURI uri = "/v2/groups/{group_id}/join_request_list"
+	groupApprovalJoinReqURI uri = "/v2/groups/{group_id}/approval_join_request/{member_openid}"
+	groupRestrictChatURI    uri = "/v2/groups/{group_id}/restrict_chat_setting"
 
 	// [新增] 入群自动审批策略接口
 	groupJoinApprovalStrategyURI      uri = "/v2/groups/join_approval_strategy"
@@ -53,6 +53,9 @@ const (
 	groupMemberInfoURI         uri = "/v2/groups/{group_id}/members/{member_openid}"
 	groupBatchRemoveMembersURI uri = "/v2/groups/{group_id}/batch_remove_members"
 	groupMemberBlacklistURI    uri = "/v2/groups/{group_id}/member_blacklist"
+
+	// [新增] 群公告接口（官方 2026-12-11 新增）
+	groupAnnouncesURI uri = "/v2/groups/{group_id}/announces"
 
 	// [新增] 自定义菜单接口
 	menuURI uri = "/v2/menu"
@@ -67,10 +70,10 @@ const (
 
 	c2cStreamMessagesURI uri = "/v2/users/{user_id}/stream_messages"
 
-	c2cUploadPrepareURI uri = "/v2/users/{user_id}/upload_prepare"
+	c2cUploadPrepareURI    uri = "/v2/users/{user_id}/upload_prepare"
 	c2cUploadPartFinishURI uri = "/v2/users/{user_id}/upload_part_finish"
 
-	groupUploadPrepareURI uri = "/v2/groups/{group_id}/upload_prepare"
+	groupUploadPrepareURI    uri = "/v2/groups/{group_id}/upload_prepare"
 	groupUploadPartFinishURI uri = "/v2/groups/{group_id}/upload_part_finish"
 
 	messageURI       uri = "/channels/{channel_id}/messages/{message_id}"

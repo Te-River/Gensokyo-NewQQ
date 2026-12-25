@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"time"
@@ -61,6 +62,8 @@ func HandleSendPrivateMsgWakeup(client callapi.Client, api openapi.OpenAPI, apiv
 
 	// 2. 解析消息内容
 	messageText, foundItems, msgPendings := parseMessageContent(message.Params, message, client, api, apiv2)
+	// C2C 不产出 @全体 tag：剥离 [CQ:at,qq=all]（官方仅群聊场景有效）
+	messageText = cqAtAllRe.ReplaceAllString(messageText, "")
 	// 修 M1：wakeup（私聊）路径显式拦截动作码（Parse 内已按 Scope 拦截，此处兜底丢弃）
 	if len(msgPendings) > 0 {
 		mylog.Printf("[cqparse] wakeup 私聊路径拦截 %d 个动作码,不执行不发送", len(msgPendings))
@@ -172,15 +175,8 @@ func HandleSendPrivateMsgWakeup(client callapi.Client, api openapi.OpenAPI, apiv
 	}
 
 	// [CQ:stream] 单聊流式消息：复用 send_private_msg 的流式发送（同一套解析与 stream_msg_id 分片缓存）
-	if ret, present := sendStream(client, &message, "", userID, messageText, foundItems, apiv2); present {
+	if ret, present := sendStream(client, &message, "", userID, messageText, foundItems, apiv2, true); present {
 		return ret, nil
-	}
-
-	// [CQ:card] 图文卡片为群聊专用（msg_type=8，dto.GroupCard 仅群聊可用），私聊召回无对应能力：
-	// 明确丢弃并记 warn，避免静默消失
-	if _, ok := foundItems["card"]; ok {
-		mylog.Printf("[CQ:card] 私聊召回不支持图文卡片(msg_type=8 仅群聊)，已忽略")
-		delete(foundItems, "card")
 	}
 
 	// --- 场景 B: 纯文本 / markdown / 独立 keyboard（与 send_private_msg 同款装配） ---
@@ -194,6 +190,30 @@ func HandleSendPrivateMsgWakeup(client callapi.Client, api openapi.OpenAPI, apiv
 			// 复用私聊共用装配：markdown 内嵌 keyboard / 独立 [CQ:keyboard] 一并附加
 			// （含 __USER_ID__ 占位符替换与 C2C 权限归一），并从 foundItems 消费掉
 			applyPrivateMarkdownKeyboard(groupMessage, foundItems, userID, apiv2)
+			// 如果有 [CQ:card]，改为卡片消息 (msg_type=8，官方 2026-10-28 起单聊支持)
+			if cardItems, ok := foundItems["card"]; ok && len(cardItems) > 0 && groupMessage.MsgType != 2 {
+				var cardData map[string]string
+				if err := json.Unmarshal([]byte(cardItems[0]), &cardData); err == nil {
+					if cardData["pic"] == "" || cardData["url"] == "" {
+						mylog.Printf("[CQ:card] pic 或 url 为空，跳过卡片消息发送")
+						delete(foundItems, "card")
+					} else {
+						groupMessage.MsgType = 8
+						groupMessage.Content = ""
+						groupMessage.Card = &dto.GroupCard{
+							Type: "tuwen",
+							Content: &dto.GroupCardContent{
+								Title:       cardData["title"],
+								Description: cardData["desc"],
+								PicURL:      resolveCardPic(cardData["pic"]),
+								URL:         cardData["url"],
+							},
+						}
+						delete(foundItems, "card")
+						mylog.Printf("[CQ:card] 将召回消息类型切换为卡片消息")
+					}
+				}
+			}
 			// 强制覆盖为召回模式
 			groupMessage.IsWakeup = true
 			groupMessage.MsgID = ""
@@ -206,6 +226,37 @@ func HandleSendPrivateMsgWakeup(client callapi.Client, api openapi.OpenAPI, apiv
 		} else {
 			mylog.Println("Error: Expected MessageToCreate type for text.")
 			recordFailure(fmt.Errorf("文本消息生成失败: 消息类型不匹配"))
+		}
+	}
+
+	// --- 场景 B2: 纯卡片消息（无文本内容，msg_type=8，官方 2026-10-28 起单聊支持）---
+	if cardItems, ok := foundItems["card"]; ok && len(cardItems) > 0 {
+		var cardData map[string]string
+		if err := json.Unmarshal([]byte(cardItems[0]), &cardData); err == nil {
+			if cardData["pic"] == "" || cardData["url"] == "" {
+				mylog.Printf("[CQ:card] pic 或 url 为空，跳过纯卡片消息发送")
+				delete(foundItems, "card")
+			} else {
+				cardMsg := &dto.MessageToCreate{
+					MsgType:  8,
+					Content:  "",
+					IsWakeup: true, // 与 MsgID/EventID 互斥（均为空）
+					Card: &dto.GroupCard{
+						Type: "tuwen",
+						Content: &dto.GroupCardContent{
+							Title:       cardData["title"],
+							Description: cardData["desc"],
+							PicURL:      resolveCardPic(cardData["pic"]),
+							URL:         cardData["url"],
+						},
+					},
+				}
+				delete(foundItems, "card")
+				resp, err := postC2CWakeupMessageWithRetry(apiv2, userID, cardMsg)
+				sendWakeupNotice(client, userID, resp, err, selfID)
+				recordFailure(err)
+				sentAny = true
+			}
 		}
 	}
 

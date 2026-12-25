@@ -17,15 +17,14 @@ type GroupMemberList struct {
 }
 
 // BatchRemoveMembersRequest 批量移出成员请求 (member_openids≤20)
+// 官方 2026-12 移除 add_to_member_blacklist 参数，拉黑仅保留于入群申请审批接口
 type BatchRemoveMembersRequest struct {
-	MemberOpenIDs        []string `json:"member_openids"`
-	AddToMemberBlacklist bool     `json:"add_to_member_blacklist,omitempty"`
+	MemberOpenIDs []string `json:"member_openids"`
 }
 
 // BatchRemoveMembersResponse 批量移出响应
 type BatchRemoveMembersResponse struct {
-	RemoveMembersResult             string   `json:"remove_members_result"` // "success"
-	AddToMemberBlacklistFailOpenids []string `json:"add_to_member_blacklist_fail_openids"`
+	RemoveMembersResult string `json:"remove_members_result"` // "success"
 }
 
 // MemberBlacklistRequest 黑名单增删请求 (op: "add"|"del", member_openids≤20)

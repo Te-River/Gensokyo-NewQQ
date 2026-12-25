@@ -116,8 +116,8 @@ func atBeginSubtest(t *testing.T) {
 	t.Cleanup(reset)
 }
 
-func atStdMentions() []*dto.User {
-	return []*dto.User{
+func atStdMentions() []dto.GroupMentionsUser {
+	return []dto.GroupMentionsUser{
 		{ID: atBotOpenID, IsYou: true},
 		{ID: atSenderOpenID},
 		{ID: atOther1OpenID},
@@ -125,7 +125,7 @@ func atStdMentions() []*dto.User {
 	}
 }
 
-func atATData(content string, mentions []*dto.User) *dto.WSGroupATMessageData {
+func atATData(content string, mentions []dto.GroupMentionsUser) *dto.WSGroupATMessageData {
 	return &dto.WSGroupATMessageData{
 		Content:  content,
 		Mentions: mentions,
@@ -133,7 +133,7 @@ func atATData(content string, mentions []*dto.User) *dto.WSGroupATMessageData {
 	}
 }
 
-func atFullData(content string, mentions []*dto.User) *dto.WSGroupMessageData {
+func atFullData(content string, mentions []dto.GroupMentionsUser) *dto.WSGroupMessageData {
 	return &dto.WSGroupMessageData{
 		Content:  content,
 		Mentions: mentions,
@@ -351,7 +351,7 @@ func TestInboundAtOrderPreserved(t *testing.T) {
 		atBeginSubtest(t)
 		atLoadConfig(t, true, true)
 		// 模拟 is_you 误标：发送者被标记 is_you，真正的 bot 仅带 bot 标记
-		mentions := []*dto.User{
+		mentions := []dto.GroupMentionsUser{
 			{ID: atSenderOpenID, IsYou: true},
 			{ID: atBotOpenID, Bot: true},
 		}

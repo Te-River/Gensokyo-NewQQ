@@ -9,6 +9,7 @@ import (
   "strings"
   "sync"
   "time"
+  "unicode/utf8"
 
   "github.com/hoshinonyaruko/gensokyo/callapi"
   "github.com/hoshinonyaruko/gensokyo/config"
@@ -54,6 +55,28 @@ type streamInfo struct {
 	Index       int
 }
 
+// mapSuggestPrompts 校验并映射 suggest_prompt 扩展参数（官方约束：单条消息最多 3 条、
+// 每条最多 20 个汉字（按 20 个 Unicode 码点校验）、非空/非纯空白）。
+func mapSuggestPrompts(items []string) ([]dto.SuggestPrompt, error) {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	if len(items) > 3 {
+		return nil, fmt.Errorf("suggest_prompt 最多 3 条")
+	}
+	out := make([]dto.SuggestPrompt, 0, len(items))
+	for _, item := range items {
+		if strings.TrimSpace(item) == "" {
+			return nil, fmt.Errorf("suggest_prompt 项不能为空或纯空白")
+		}
+		if utf8.RuneCountInString(item) > 20 {
+			return nil, fmt.Errorf("suggest_prompt 单条最多 20 个汉字")
+		}
+		out = append(out, dto.SuggestPrompt{Text: item})
+	}
+	return out, nil
+}
+
 // sendInputNotify 发送 [CQ:input_notify] 输入状态通知（legacy 语义，供 legacy 与 new 出站桥复用）。
 // 返回 (retmsg, handled)：handled 表示解析成功并已处理（含回执）。
 func sendInputNotify(client callapi.Client, message *callapi.ActionMessage, messageID, userID string, foundItems map[string][]string, apiv2 openapi.OpenAPI) (string, bool) {
@@ -96,7 +119,7 @@ func sendInputNotify(client callapi.Client, message *callapi.ActionMessage, mess
 
 // sendStream 发送 [CQ:stream] 流式消息（legacy 语义，供 legacy 与 new 出站桥复用）。
 // 返回 (retmsg, present)：present 表示存在 stream 项（legacy 发送后不再走正文）。
-func sendStream(client callapi.Client, message *callapi.ActionMessage, messageID, userID, messageText string, foundItems map[string][]string, apiv2 openapi.OpenAPI) (string, bool) {
+func sendStream(client callapi.Client, message *callapi.ActionMessage, messageID, userID, messageText string, foundItems map[string][]string, apiv2 openapi.OpenAPI, wakeup bool) (string, bool) {
 	streamItems, ok := foundItems["stream"]
 	if !ok || len(streamItems) == 0 {
 		return "", false
@@ -163,6 +186,18 @@ func sendStream(client callapi.Client, message *callapi.ActionMessage, messageID
 				chunk.StreamMsgID = info.StreamMsgID
 				chunk.InputState = 10
 				chunk.Index = info.Index
+				// 自动建议（官方 2026-12-18）：suggest_prompt 仅 input_state=20（消息发送完成）可携带，
+				// 且发自动建议后不得再发 10（生成结束）；有建议时终片用 20 携带并跳过 10，无建议维持 10。
+				// 校验失败仅记日志跳过，不阻断正文终片
+				// wakeup（主动召回）路径不携带 suggest，按无建议处理（维持 10）
+				if !wakeup {
+					if sp, spErr := mapSuggestPrompts(message.Params.SuggestPrompts); spErr != nil {
+						mylog.Printf("[CQ:stream] suggest_prompt 校验失败,已跳过: %v", spErr)
+					} else if len(sp) > 0 {
+						chunk.InputState = 20
+						chunk.SuggestPrompts = sp
+					}
+				}
 				resp, err := apiv2.PostC2CStreamMessage(context.TODO(), userID, chunk)
 				if err != nil {
 					mylog.Printf("流式消息终片发送失败: %v", err)
@@ -217,6 +252,16 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 
 	var idInt64 int64
 	var err error
+
+	// suggest_prompt 扩展参数校验（仅 C2C 文本/Markdown/流式；违规回 1400 错误回执）
+	var suggestPrompts []dto.SuggestPrompt
+	if len(message.Params.SuggestPrompts) > 0 {
+		suggestPrompts, err = mapSuggestPrompts(message.Params.SuggestPrompts)
+		if err != nil {
+			mylog.Printf("send_private_msg: %v", err)
+			return sendActionResult(client, message, err.Error(), sendParamRetCode)
+		}
+	}
 
 	if identity.IsOpenID(userIDStr) {
 		idInt64, err = idmap.GenerateRowID(userIDStr, 9)
@@ -282,6 +327,8 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 
 		// 解析消息内容
 		messageText, foundItems, msgPendings := parseMessageContent(message.Params, message, client, api, apiv2)
+		// C2C 不产出 @全体 tag：剥离 [CQ:at,qq=all]（官方仅群聊场景有效）
+		messageText = cqAtAllRe.ReplaceAllString(messageText, "")
 		// 修 M1：私聊路径显式拦截动作码（Parse 内已按 Scope 拦截，此处兜底丢弃）
 		if len(msgPendings) > 0 {
 			mylog.Printf("[cqparse] 私聊路径拦截 %d 个动作码,不执行不发送", len(msgPendings))
@@ -477,7 +524,7 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 		}
 
 		// 流式消息处理 [CQ:stream]
-		if ret, present := sendStream(client, &message, messageID, UserID, messageText, foundItems, apiv2); present {
+		if ret, present := sendStream(client, &message, messageID, UserID, messageText, foundItems, apiv2, false); present {
 			// 流式消息处理完毕后返回，不再走普通文本发送路径
 			return ret, nil
 		}
@@ -501,6 +548,8 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 			        if mdItems, ok := foundItems["markdown"]; ok && len(mdItems) > 0 {
 			         md, kb = parseMarkdownFromMessage(mdItems[0])
 			         if md != nil && md.Content != "" {
+			          // C2C 不产出 @全体 tag：剥离 [CQ:at,qq=all]（官方仅群聊场景有效）
+			          md.Content = cqAtAllRe.ReplaceAllString(md.Content, "")
 			          md.Content = ResolveMarkdownAtMentions(md.Content)
 			          md.Content = ResolveMarkdownImages(md.Content, apiv2)
 			                     }
@@ -549,10 +598,40 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 			         }
 			        }
 
+		// 如果有 [CQ:card]，改为卡片消息 (msg_type=8，官方 2026-10-28 起单聊支持，payload 与群聊 tuwen 等价)
+		if cardItems, ok := foundItems["card"]; ok && len(cardItems) > 0 && groupMessage.MsgType != 2 {
+			var cardData map[string]string
+			if err := json.Unmarshal([]byte(cardItems[0]), &cardData); err == nil {
+				if cardData["pic"] == "" || cardData["url"] == "" {
+					mylog.Printf("[CQ:card] pic 或 url 为空，跳过卡片消息发送")
+					delete(foundItems, "card")
+				} else {
+					groupMessage.MsgType = 8
+					groupMessage.Content = ""
+					groupMessage.Card = &dto.GroupCard{
+						Type: "tuwen",
+						Content: &dto.GroupCardContent{
+							Title:       cardData["title"],
+							Description: cardData["desc"],
+							PicURL:      resolveCardPic(cardData["pic"]),
+							URL:         cardData["url"],
+						},
+					}
+					delete(foundItems, "card")
+					mylog.Printf("[CQ:card] 将私聊消息类型切换为卡片消息")
+				}
+			}
+		}
+
 			        // 处理 [CQ:reply,id=数字] → message_reference + msg_id（私聊场景校验避免越权）
 			    if replyIDs, ok := foundItems["reply_msg_id"]; ok && len(replyIDs) > 0 && messageText != "" {
 			        applyPrivateReply(groupMessage, replyIDs, UserID)
 			    }
+
+			    // 自动建议（官方 2026-12-18）：C2C 文本/Markdown 消息可携带 suggest_prompt；文本+[CQ:card] 转为 MsgType=8 后不得携带（官方契约，越契约载荷可能整条被拒）
+			    if groupMessage.MsgType != 8 {
+				groupMessage.SuggestPrompts = suggestPrompts
+			}
 
 			    resp, err := apiv2.PostC2CMessage(context.TODO(), UserID, groupMessage)
 			if err != nil {
@@ -588,6 +667,42 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 			}
 			//发送成功回执
 			retmsg, _ = SendC2CResponse(client, err, &message, resp)
+		}
+
+		// 纯卡片消息（无文本内容）处理：msg_type=8（官方 2026-10-28 起单聊支持）
+		if cardItems, ok := foundItems["card"]; ok && len(cardItems) > 0 {
+			var cardData map[string]string
+			if err := json.Unmarshal([]byte(cardItems[0]), &cardData); err == nil {
+				if cardData["pic"] == "" || cardData["url"] == "" {
+					mylog.Printf("[CQ:card] pic 或 url 为空，跳过纯卡片消息发送")
+					delete(foundItems, "card")
+				} else {
+					cardMsg := &dto.MessageToCreate{
+						MsgType: 8,
+						Content: "",
+						MsgID:   messageID,
+						EventID: eventID,
+						MsgSeq:  echo.IncrementMappingSeq(messageID),
+						Card: &dto.GroupCard{
+							Type: "tuwen",
+							Content: &dto.GroupCardContent{
+								Title:       cardData["title"],
+								Description: cardData["desc"],
+								PicURL:      resolveCardPic(cardData["pic"]),
+								URL:         cardData["url"],
+							},
+						},
+					}
+					cardMsg.Timestamp = time.Now().Unix()
+					delete(foundItems, "card")
+					resp, err := apiv2.PostC2CMessage(context.TODO(), UserID, cardMsg)
+					if err != nil {
+						mylog.Printf("发送卡片私聊消息失败: %v", err)
+						mylog.Printf("%s", FormatQQError(err))
+					}
+					retmsg, _ = SendC2CResponse(client, err, &message, resp)
+				}
+			}
 		}
 
 		// 遍历foundItems并发送每种信息

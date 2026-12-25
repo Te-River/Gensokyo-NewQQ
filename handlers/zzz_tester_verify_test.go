@@ -127,7 +127,7 @@ func TestTesterVerify_BotStateDoubleWrite(t *testing.T) {
 			t.Errorf("data[%s]: got %#v (存在=%v), want %#v", c.key, v, ok, c.want)
 		}
 	}
-	if len(resp.Data) != 10 { // 9 字段 + group_id
+	if len(resp.Data) != 11 { // 10 字段 + group_id（含 admin_permissions）
 		t.Errorf("data 字段数: got %d, keys=%v", len(resp.Data), resp.Data)
 	}
 	virtual, err := idmap.StoreIDv2(groupOpenID)
@@ -136,6 +136,38 @@ func TestTesterVerify_BotStateDoubleWrite(t *testing.T) {
 	}
 	if resp.Data["group_id"] != float64(virtual) {
 		t.Errorf("group_id 应为虚拟群号 %d: got %#v", virtual, resp.Data["group_id"])
+	}
+}
+
+// TestTesterVerify_BotStateResolveFailure 不存在的虚拟群号反查失败仍回 retcode=100
+func TestTesterVerify_BotStateResolveFailure(t *testing.T) {
+	const missingGroupID = "999999999999"
+	mock := &tvMockAPI{}
+	got, err := GetGroupBotState(&tvClient{}, nil, mock, callapi.ActionMessage{
+		Action: "get_group_bot_state",
+		Params: callapi.ParamsContent{GroupID: missingGroupID},
+		Echo:   "e2",
+	})
+	if err != nil {
+		t.Fatalf("handler 返回错误: %v", err)
+	}
+	var resp struct {
+		Data    interface{} `json:"data"`
+		Message string      `json:"message"`
+		RetCode int         `json:"retcode"`
+		Status  string      `json:"status"`
+	}
+	if err := json.Unmarshal([]byte(got), &resp); err != nil {
+		t.Fatalf("响应解析失败: %v (%s)", err, got)
+	}
+	if resp.RetCode != 100 || resp.Status != "failed" {
+		t.Fatalf("反查失败回执: got retcode=%d status=%q, want retcode=100 status=failed", resp.RetCode, resp.Status)
+	}
+	if !strings.Contains(resp.Message, "无法反查群 OpenID") {
+		t.Errorf("message 应含「无法反查群 OpenID」: %q", resp.Message)
+	}
+	if mock.gotGroup != "" {
+		t.Errorf("反查失败不应调用 BotInGroupState: gotGroup=%q", mock.gotGroup)
 	}
 }
 
