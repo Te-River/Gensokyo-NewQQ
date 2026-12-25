@@ -1769,7 +1769,8 @@ fn is_numeric_qq(id: &str) -> bool {
 ///
 /// 分流照 Go：`http(s)://` / `data:` / `qqbot-media://` 原样；其余当本地路径读字节、嗅探
 /// 格式后按 `oss_type` 选上传链（见 [`resolve_url`]）。**任一步失败保留原引用**：一张坏
-/// 图片不能拖死整条消息。
+/// 图片不能拖死整条消息。刻意差异：`mqqapi://` 等自定义 scheme 同样原样保留、不参与本地
+/// 解析（Go 侧是否同口径待查）。
 ///
 /// 两遍扫描（先 markdown 链接、后 HTML img）与 Go 一致；workspace 没有 `regex` 依赖，
 /// 为两条正则引入外部依赖不值得，这里用等价的手写扫描（见 [`markdown_link_urls`] /
@@ -1936,6 +1937,10 @@ fn local_media_path(raw: &str) -> Option<PathBuf> {
 
 /// 一处本地引用（markdown 图片 / 卡片 `pic_url`）→ 公网 URL；`None` 表示保留原引用。
 ///
+/// 带 URI scheme 的引用不参与本地解析：`file://` 是合法本地引用，仍走下面的本地链；其余
+/// 自定义 scheme（如 NoneBot 插件的 `mqqapi://…`）静默保留——喂进本地读取只会刷 WARN。
+/// 刻意差异：Go 侧是否同口径待查。
+///
 /// 按 `oss_type` 选上传链（Go `resolveLocalImageMedia` → `images.UploadBase64ImageToServer`）：
 /// - `7`（ChatGLM）：官方素材库，产出 `qqbot-media://` 引用；
 /// - `4~6` / `8~10`：图床后端，产出 CDN URL（[`HostingRuntime::upload`]）；
@@ -1955,6 +1960,18 @@ async fn resolve_url(
         || raw.starts_with(gensokyo_actions::MEDIA_REFERENCE_PREFIX)
     {
         return None;
+    }
+    // 自定义 scheme（如 NoneBot 插件的 `mqqapi://…`）不是本地路径：静默保留原引用，不进
+    // 本地读取（Go 侧是否同口径待查）；`file://` 豁免、仍走下面的本地链。盘符路径 / UNC /
+    // Unix 绝对路径都不含 `://`，不会被误拦。
+    if let Some((scheme, _)) = raw.split_once("://") {
+        let is_uri_scheme = scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+            && scheme
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'));
+        if is_uri_scheme && !scheme.eq_ignore_ascii_case("file") {
+            return None;
+        }
     }
     // 0（本地上传）与越界值两条链都不是：保留原引用
     let oss_type = context.config().snapshot().get_oss_type();

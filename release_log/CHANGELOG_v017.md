@@ -19,6 +19,13 @@
 - **文档**：`reports/refactor/17-go-rust-parity.md` §B4 的 P77-1 / P77-2 行各补「丢卡后判空时机」「卡片发送失败与校验失败同族降级」；`docs/本版新增功能.md`「出站失败降级与 CQ 字面量收口」补判空时机与卡片发送失败两句；`crates/gensokyo-runtime/src/deferred.rs` 的模块文档「错误口径」同步
 - **测试**：`card_dropped_with_nothing_left_acks_without_upstream`（群聊 / 私聊两态：纯卡片 + `qqbot-media://` pic，断言**零上游调用** + `message_id 0` + 无 `message` 文案；修复前该用例在上游发送点直接 panic「测试未配置 send 响应」）、`payload_only_forms_still_reach_upstream`（只有 keyboard / markdown / 媒体 / `input_notify` 四形态各打一次上游）、`card_send_failure_degrades_and_keeps_media`（上游 `40034141` + 卡片失败后媒体照发、回 `message_id 0` 且 `message` 含上游 code）、`pure_card_send_failure_degrades_to_empty_receipt`（纯卡片发送失败只打一次上游、回降级回执）；既有 `card_without_title_is_dropped_and_body_is_sent`（校验失败 + 有正文 ⇒ 正文照发、ok、无 `message`）与 `card_with_media_sends_card_then_media` 保持通过
 
+### 自定义 scheme 引用不再被当本地图片读取：mqqapi:// 链接 WARN 刷屏消除（2026-12-25）
+
+NoneBot 插件产生的帮助菜单消息带 `[text](mqqapi://aio/inlinecmd?…)` 链接时，Rust 侧 `resolve_url` 只认 `http(s)://` / `data:` / `qqbot-media://` 四种前缀，其余引用一律落入本地路径解析：`mqqapi://…` 被 `std::path::absolute` 相对 cwd 拼成 `…\mqqapi:\aio\…` 这类非法路径，`tokio::fs::read` 报 os error 123（文件名、目录名或卷标语法不正确），一条消息刷几十行 `本地图片读取失败，保留原引用` WARN（卡片 `pic_url` 同链）。
+
+- **修改**（`crates/gensokyo-runtime/src/deferred.rs`）：`resolve_url` 早退守卫新增 URI scheme 判断——带 RFC 3986 scheme（ASCII 字母开头 + `[a-zA-Z0-9+.-]*` + `://`）的引用静默保留原样、不参与本地解析；`file://` 豁免、仍走现有本地链（百分号解码 → 拒 `..` → 绝对路径），盘符路径 / UNC / Unix 绝对路径都不含 `://`、不会被误拦。markdown 图片/链接与卡片 `pic_url` 两个调用方在该单点收敛；`resolve_url` / `resolve_markdown_images` doc 注释注明刻意差异
+- **影响**：`mqqapi://` 等自定义 scheme 引用不再触发本地读取与 WARN，按原样保留在正文 / 卡片字段；`file://` 本地图片、普通本地路径与 http(s) / data / 素材库引用行为不变。Go 侧是否同口径未核验（Go parity 待查）
+
 ## 📝 工程与文档变更
 
 ## ✅ 提交记录
