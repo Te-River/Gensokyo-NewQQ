@@ -21,13 +21,13 @@
 | 成员变动 | `[CQ:member,type=add/remove,group_id=<虚拟群ID>,user_id=<虚拟用户ID>]` | `q群 (Group Chat)` | 群成员入群/退群通知和后续回复路由。见 [CQ member](./cq码/扩展CQ码/扩展cq码-cq-member.md)。 |
 | 主动标记 | `[CQ:active,type=<值>,sub_type=<值>]` | `-` | 当前只解析并移除该 CQ 码，记录 `type` / `sub_type`；没有后续发送逻辑。见 [CQ active](./cq码/扩展CQ码/扩展cq码-cq-active.md)。 |
 | 召回标记 | `[CQ:wakeup,userid=<目标用户>]` | `私聊 (C2C)` | 将 `send_private_msg` 消息作为 C2C 互动召回（`is_wakeup=true`）发送给 `userid` 指定用户（OpenID 或虚拟 ID）。见 [CQ wakeup](./cq码/扩展CQ码/扩展cq码-cq-wakeup.md)。 |
-| @ | `[CQ:at,qq=<虚拟用户ID>]` | `q群 (Group Chat)` | 纯文本出站转为 `@用户名 `，Markdown 出站转为 `<qqbot-at-user id="OpenID" />`。图文混合消息（msg_type=7）同样走纯文本转换路径；图文混合走 Markdown 路径（auto_md，msg_type=2）同样走 Markdown 转换路径（2026-08 修复）。见 [CQ at](./cq码/扩展CQ码/扩展cq码-cq-at.md)。 |
+| @ | `[CQ:at,qq=<虚拟用户ID>]` | `q群 (Group Chat)` | 纯文本出站转为 `@用户名 `，Markdown 出站转为 `<qqbot-at-user id="OpenID" />`。图文混合消息（msg_type=7）同样走纯文本转换路径；图文混合走 Markdown 路径（auto_md，msg_type=2）同样走 Markdown 转换路径（2026-08 修复）。`qq=all` 为 @全体：群聊渲染 `<qqbot-at-everyone />`、C2C 剥离不产出（2026-12 官方能力，QQ 侧限额仓库不校验）。见 [CQ at](./cq码/扩展CQ码/扩展cq码-cq-at.md)。 |
 | 消息撤回 | `[CQ:remove,user_id=<虚拟用户ID>,msg_id=<虚拟消息ID>]` | `q群 (Group Chat)` | 在 `send_group_msg` 中携带，撤回指定群消息。需要同时提供 `user_id` 和 `msg_id`。见 [CQ remove](./cq码/扩展CQ码/扩展cq码-cq-remove.md)。 |
-| 卡片消息 | `[CQ:card,title=<标题>,desc=<描述>,pic=<图片URL>,url=<跳转链接>]` | `q群 (Group Chat)` | 群聊图文卡片消息（`msg_type=8`）。参数顺序无关，`title` 必填，其余可选。`pic`/`url` 缺失或载荷非法时**丢弃卡片、正文照常发出**；`title`/`desc` 交官方校验（不合规回 `1400`）。见 [CQ card](./cq码/扩展CQ码/扩展cq码-cq-card.md)。 |
+| 卡片消息 | `[CQ:card,title=<标题>,desc=<描述>,pic=<图片URL>,url=<跳转链接>]` | `q群 (Group Chat)` / `私聊 (C2C)` | 图文卡片消息（`msg_type=8`，单聊自 2026-12 支持）。参数顺序无关，`title` 必填，其余可选。群聊 `pic`/`url` 缺失或载荷非法时**丢弃卡片、正文照常发出**；`title`/`desc` 交官方校验（不合规回 `1400`）。单聊三路行为（内联/纯卡/wakeup 卡）见扩展文档。见 [CQ card](./cq码/扩展CQ码/扩展cq码-cq-card.md)。 |
 | 输入状态 | `[CQ:input_notify,type=<类型>,second=<秒数>]` | `私聊 (C2C)` | 在发送正文前先发送"正在输入"状态（`msg_type=6`）。`type` 默认 `1`，`second` 最大 `60`。见 [CQ input_notify](./cq码/扩展CQ码/扩展cq码-cq-input_notify.md)。 |
 | 流式消息 | `[CQ:stream,type:start,qq:<虚拟用户ID>]` | `私聊 (C2C)` | 流式消息，分 start→mid→finish 三阶段逐片发送，实现打字机效果。`type` / `qq` 任一非空即吞码（legacy 字符串路径需两者按序齐全）；群聊路径不消费该码。见 [CQ stream](./cq码/扩展CQ码/扩展cq码-cq-stream.md)。 |
 | 键盘 | `[CQ:keyboard,data=<base64 或 JSON>]` | `q群 (Group Chat)` / `私聊 (C2C)` | 文本消息附加官方内嵌键盘（按钮消息）；与 `[CQ:markdown]` 同存时 markdown 内嵌 keyboard 优先。见 [CQ keyboard](./cq码/扩展CQ码/扩展cq码-cq-keyboard.md)。 |
-| 群管理动作 | `[CQ:set_group,action=<ban/whole_ban/add_request/strategy_execute/strategy_delete/kick/blacklist_add/blacklist_del>,...]` | `q群 (Group Chat)` | 出站动作统一码：禁言 / 全员禁言（⚠️ **固定失败**：官方 POST 无全员禁言写入字段）/ 入群审批 / 策略执行与删除 / 踢出（≤20 可同步拉黑）/ 黑名单增删。见 [CQ set_group](./cq码/扩展CQ码/扩展cq码-cq-set_group.md)。 |
+| 群管理动作 | `[CQ:set_group,action=<ban/whole_ban/add_request/strategy_execute/strategy_delete/kick/blacklist_add/blacklist_del>,...]` | `q群 (Group Chat)` | 出站动作统一码：禁言 / 全员禁言（⚠️ **固定失败**：官方 POST 无全员禁言写入字段）/ 入群审批 / 策略执行与删除 / 踢出（≤20）/ 黑名单增删。见 [CQ set_group](./cq码/扩展CQ码/扩展cq码-cq-set_group.md)。 |
 | 群信息展开 | `[CQ:group_info,field=<name/memo/member_count/all>,group_id=<虚拟群ID>,fallback=<失败替换文本>]` | `q群 (Group Chat)` / `私聊 (C2C)` | 正文展开群名/群简报/成员数或三字段 JSON，同消息同群多码合并一次取数。需 `cq_parse_mode: new`。见 [CQ group_info](./cq码/扩展CQ码/扩展cq码-cq-group_info.md)。 |
 
 ## 消息段

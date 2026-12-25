@@ -89,7 +89,8 @@ Gensokyo 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 
 -  `send_private_msg_wakeup` C2C 互动召回消息
 -  `[CQ:active]` 主动消息标记，强制走主动推送通道
 -  `[CQ:wakeup,userid=xxx]` C2C 互动召回消息标记（在 send_private_msg 中指定目标用户）
--  `[CQ:card]` 群聊图文卡片消息（msg_type=8）
+-  `[CQ:card]` 群聊/单聊图文卡片消息（msg_type=8）
+-  `[CQ:at,qq=all]` @全体成员（群聊出站，官方 2026-12 新增）
 -  `[CQ:input_notify]` 单聊输入状态通知（msg_type=6）
 -  `[CQ:stream]` 单聊流式消息（打字机效果）
 -  QQ API 错误码中文提示（控制台直接输出错误码含义和排查建议）
@@ -124,7 +125,7 @@ Gensokyo 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 
 > - **[CQ:active,type=...,sub_type=...]** active 标记
 > - **[CQ:wakeup,userid=...]** C2C 互动召回消息标记
 > - **[CQ:file,file=...,file_name=...]** 文件上传
-> - **[CQ:card,title=...,desc=...,pic=...,url=...]** 群聊图文卡片消息
+> - **[CQ:card,title=...,desc=...,pic=...,url=...]** 群聊/单聊图文卡片消息
 > - **[CQ:input_notify,type=...,second=...]** 单聊输入状态通知
 > - **[CQ:stream,type:start,qq:...]** 单聊流式消息（start→mid→finish）
 > - **[CQ:group_info,field=...,group_id=...,fallback=...]** 群信息内容展开码（群名/群简报/成员数/三字段 JSON；需 `cq_parse_mode: new`，legacy/shadow 下该码不被识别会原文发出）
@@ -159,7 +160,7 @@ Gensokyo 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 
 | [CQ:wakeup]    | [C2C 互动召回消息标记] |
 | [CQ:tts]       | [文本转语音]                      |
 | [CQ:file]      | [文件上传]                        |
-| [CQ:card]      | [群聊图文卡片消息]                  |
+| [CQ:card]      | [群聊/单聊图文卡片消息]                  |
 | [CQ:input_notify] | [单聊输入状态通知]               |
 | [CQ:stream]      | [单聊流式消息]                    |
 | [CQ:set_group]  | [群管理动作统一码(禁言/全员禁言/入群审批/策略/踢人/黑名单, 出站动作)] |
@@ -191,6 +192,7 @@ Gensokyo 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 
 > - **set_panel**（更新指令面板）
 > - **delete_panel**（删除指令面板）
 > - **set_panel_target**（增删面板关联对象）
+> - **get_group_announces**（获取群公告列表）
 
 
 #### 符合 OneBot 标准的 API
@@ -202,7 +204,7 @@ Gensokyo 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 
 | /send_msg | [发送消息] |
 | /delete_msg              | [撤回信息]             |
 | /delete_group_msg        | [撤回QQ群用户或Bot消息] |
-| /set_group_kick          | [群批量踢人(≤20,真实API,可同步拉黑)] |
+| /set_group_kick          | [群批量踢人(≤20,真实API；拉黑走 set_group_member_blacklist)] |
 | /set_group_ban | [群单人禁言(禁言/解禁)] |
 | /set_group_whole_ban | [群全员禁言(开/关)；⚠️ 官方 POST 无写入字段，固定失败 retcode 100] |
 | /set_group_admin         | [群设置管理员] |
@@ -262,6 +264,7 @@ Gensokyo 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 
 | /set_panel | [更新指令面板] |
 | /delete_panel | [删除指令面板] |
 | /set_panel_target | [增删面板关联对象] |
+| /get_group_announces | [获取群公告列表] |
 
 
 </details>
@@ -327,8 +330,12 @@ Gensokyo 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 
 > - **GroupMessageEventHandler**（非@群消息）事件
 > - **GroupAddRobotEventHandler**（群机器人新增）
 > - **GroupDelRobotEventHandler**（群机器人删除）
-> - **GroupMsgRejectHandler**（群推送关闭）
-> - **GroupMsgReceiveHandler**（群推送开启）
+> - **GroupMsgRejectHandler**（群推送关闭，兼容回退）
+> - **GroupMsgReceiveHandler**（群推送开启，兼容回退）
+> - **GroupBotRecvScopeChangeHandler**（群消息推送范围变更；官方 2026-12-18 将 GROUP_MSG_RECEIVE/REJECT 合并为此事件）
+> - **GroupBotProactiveMsgChangeHandler**（群机器人主动消息开关变更）
+> - **GroupMemberRoleChangeHandler**（群成员角色变更）
+> - **GroupBotPermissionChangeHandler**（群机器人权限变更）
 > - **GroupMemberAddEventHandler**（群成员新增）
 > - **GroupMemberRemoveEventHandler**（群成员移除）
 > - **GroupJoinRequestEventHandler**（入群申请）
@@ -342,8 +349,12 @@ Gensokyo 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 
 | FriendDelEventHandler      | [被删除好友]                       |
 | GroupAddRobotEventHandler  | [群聊机器人新增]                   |
 | GroupDelRobotEventHandler  | [群聊机器人删除]                   |
-| GroupMsgRejectHandler      | [群聊请求关闭推送]                 |
-| GroupMsgReceiveHandler     | [群聊请求开启推送]                 |
+| GroupMsgRejectHandler      | [群聊请求关闭推送]（兼容回退）                 |
+| GroupMsgReceiveHandler     | [群聊请求开启推送]（兼容回退） |
+| GroupBotRecvScopeChangeHandler | [群消息推送范围变更] |
+| GroupBotProactiveMsgChangeHandler | [群机器人主动消息开关变更] |
+| GroupMemberRoleChangeHandler | [群成员角色变更] |
+| GroupBotPermissionChangeHandler | [群机器人权限变更]                 |
 | GroupMemberAddEventHandler | [群聊成员新增]                     |
 | GroupMemberRemoveEventHandler | [群聊成员移除]                  |
 | GroupJoinRequestEventHandler | [入群申请]                       |
