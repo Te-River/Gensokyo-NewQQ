@@ -93,6 +93,7 @@ Gensokyo 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 
 -  `[CQ:at,qq=all]` @全体成员（群聊出站，官方 2026-12 新增）
 -  `[CQ:input_notify]` 单聊输入状态通知（msg_type=6）
 -  `[CQ:stream]` 单聊流式消息（打字机效果）
+-  send_private_msg 可选参数 suggest_prompt（自动建议文字：用户在客户端点一下就能直接发送，官方 2026-12-18 新增）
 -  QQ API 错误码中文提示（控制台直接输出错误码含义和排查建议）
 -  idmap 迁移阻塞式 + 强制解绑工具（`getid type=18` 按 OpenID 清理重复映射）
 -  支持文字、图片、语音、视频、Markdown 等多种消息类型
@@ -199,11 +200,11 @@ Gensokyo 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 
 
 | API                      | 功能                   |
 | ------------------------ | ---------------------- |
-| /send_private_msg | [发送私聊 (C2C) 消息] |
+| /send_private_msg | [发送私聊 (C2C) 消息；可选参数 suggest_prompt 附带自动建议文字] |
 | /send_group_msg | [发送 q群 (Group Chat) 消息] |
 | /send_msg | [发送消息] |
-| /delete_msg              | [撤回信息]             |
-| /delete_group_msg        | [撤回QQ群用户或Bot消息] |
+| /delete_msg              | [撤回信息；撤回已被撤回的消息返回成功] |
+| /delete_group_msg        | [撤回QQ群用户或Bot消息；撤回已被撤回的消息返回成功] |
 | /set_group_kick          | [群批量踢人(≤20,真实API；拉黑走 set_group_member_blacklist)] |
 | /set_group_ban | [群单人禁言(禁言/解禁)] |
 | /set_group_whole_ban | [群全员禁言(开/关)；⚠️ 官方 POST 无写入字段，固定失败 retcode 100] |
@@ -217,7 +218,7 @@ Gensokyo 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 
 | /get_login_info | [获取登录号信息] |
 | /get_stranger_info | [获取陌生人信息] |
 | /get_friend_list | [获取好友列表] |
-| /get_group_info | [获取群聊信息(真实)] |
+| /get_group_info | [获取群聊信息(真实)；响应新增 owner_openid（群主 OpenID）、owner_union_openid（群主 UnionOpenID）] |
 | /get_group_list | [获取群列表] |
 | /get_group_member_info | [获取群成员信息] |
 | /get_group_member_list | [获取群成员列表] |
@@ -228,6 +229,15 @@ Gensokyo 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 
 | /set_restart | [重启 Gensokyo] |
 | /.handle_quick_operation | [对事件执行快速操作]   |
 
+
+> suggest_prompt 参数说明（send_private_msg 可选，官方 2026-12-18 新增）：字符串数组，每条形如 {text: 内容}，
+> 用户在客户端点一下就能直接发送。一条消息最多 3 条、每条不超过 20 个汉字（仓库按 Unicode 码点数校验），
+> 不能是空白，违规回 1400 回执。适用于私聊文本 / Markdown / 流式消息；wakeup 消息不带；
+> 文本和 [CQ:card] 同发转成卡片消息时也不带（避免官方拒收整条）。流式消息的终片形态（InputState=20）细节待联调确认。
+
+> 撤回幂等说明：delete_msg / delete_group_msg 撤回一条已被别人撤回（错误码 40064009）
+> 或已被本机器人撤回（40064010）的消息，现在返回成功（retcode 0，即成功回执），以前返回失败——
+> 消息已经不在了，再试也没有意义。既有失败码不变：40064004 = 超过撤回时限（2 分钟）、40062003 = 无权限、50065001 = 系统失败。
 
 #### 拓展 API 及与 OneBot 标准有略微差异的 API
 
@@ -247,7 +257,7 @@ Gensokyo 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 
 | /get_group_file_url         | [获取群文件资源链接]   |
 | /get_status | [获取状态] |
 | /get_group_join_request_list | [获取入群申请列表] |
-| /get_group_bot_state | [获取机器人群内状态] |
+| /get_group_bot_state | [获取机器人群内状态；响应新增 admin_permissions（机器人组内权限）] |
 | /join_approval_strategy_create | [创建入群自动审批策略] |
 | /join_approval_strategy_list | [查询入群自动审批策略列表] |
 | /join_approval_strategy_update | [修改入群自动审批策略] |
@@ -265,6 +275,9 @@ Gensokyo 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 
 | /delete_panel | [删除指令面板] |
 | /set_panel_target | [增删面板关联对象] |
 | /get_group_announces | [获取群公告列表] |
+
+> get_group_bot_state 响应新增字段 admin_permissions：机器人在群里的权限，固定 3 项——
+> remove_member（移出成员）、recall_others_message（撤回他人消息）、at_all_members（@全体成员），每项带群主是否授权。
 
 
 </details>
@@ -336,6 +349,7 @@ Gensokyo 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 
 > - **GroupBotProactiveMsgChangeHandler**（群机器人主动消息开关变更）
 > - **GroupMemberRoleChangeHandler**（群成员角色变更）
 > - **GroupBotPermissionChangeHandler**（群机器人权限变更）
+> 注：GroupBotProactiveMsgChangeHandler、GroupMemberRoleChangeHandler、GroupBotPermissionChangeHandler 这 3 个 handler 默认不开启，需在 config.yml 的 text_intent 列表里加上 handler 名才生效
 > - **GroupMemberAddEventHandler**（群成员新增）
 > - **GroupMemberRemoveEventHandler**（群成员移除）
 > - **GroupJoinRequestEventHandler**（入群申请）
@@ -387,6 +401,7 @@ settings:
   post_url: [""]                                       # 反向 HTTP POST
 
   #── 事件订阅 ────────────────────────────────────────
+  text_intent:                                       # 请根据公域 私域来选择intent,错误的intent将连接失败
     # - "ReadyHandler"                               # 连接成功
     # - "ErrorNotifyHandler"                         # 连接关闭
     # - "InteractionHandler"                         # 按钮回调事件

@@ -26,7 +26,7 @@
 
 官方 2026-12-18 下线 `GROUP_MSG_RECEIVE` / `GROUP_MSG_REJECT`，合并为 `GROUP_BOT_RECV_SCOPE_CHANGE`：payload 增 `bot_openid` 与 `recv_msg_setting` / `previous_recv_msg_setting`（三态 `all` / `only_mention` / `mention_and_context`，方向由前后值表达）：
 
-- **修改**：全链实现——`botgo/event/event.go` 事件常量 + intent 映射 → `botgo/dto`（`GroupBotRecvScopeChangeEvent`）→ `botgo/event/register.go` handler 类型与分发 → `Processor/ProcessGroupBotRecvScopeChange.go`（新增，存储 event_id + 观测日志）→ `main.go` 注册（`GroupBotRecvScopeChangeHandler`，经 `enabled_handlers` 开关）
+- **修改**：全链实现——`botgo/event/event.go` 事件常量 + intent 映射 → `botgo/dto`（`GroupBotRecvScopeChangeEvent`）→ `botgo/event/register.go` handler 类型与分发 → `Processor/ProcessGroupBotRecvScopeChange.go`（新增，存储 event_id + 观测日志）→ `main.go` 注册（`GroupBotRecvScopeChangeHandler`，经 `text_intent` 开关）
 - **影响**：旧 `GroupMsgReceiveHandler` / `GroupMsgRejectHandler` 保留为兼容回退 + 观测日志（官方实际停推日未公布）；config 零新增字段（复用旧三字段语义，老 `config.yml` 零改动可跑）；新旧事件真实投递与双推观测待联调确认
 - **测试**：`Processor/zzzzz_recv_scope_change_test.go`、`botgo/dto/websocket_event_new_group_events_test.go`
 
@@ -35,7 +35,7 @@
 `GROUP_BOT_PROACTIVE_MSG_CHANGE` / `GROUP_MEMBER_ROLE_CHANGE` / `GROUP_BOT_PERMISSION_CHANGE`（官方 2026-12-11 新增）：
 
 - **修改**：`botgo/dto` 事件结构；`botgo/event/register.go` 三个 handler 类型与分发；`Processor/ProcessGroupBotProactiveMsgChange.go` / `ProcessGroupMemberRoleChange.go` / `ProcessGroupBotPermissionChange.go`（新增，解析 + 观测日志）；`main.go` 三个 handler 注册
-- **影响**：最小实现——无 OneBot 形态不新造事件；需在 `enabled_handlers` 手动开启；`template/config_template.go` 注释更新 4 个新 handler 名（`GroupBotRecvScopeChangeHandler` / `GroupBotProactiveMsgChangeHandler` / `GroupMemberRoleChangeHandler` / `GroupBotPermissionChangeHandler`）
+- **影响**：最小实现——无 OneBot 形态不新造事件；需在 `text_intent` 手动开启；`template/config_template.go` 注释更新 4 个新 handler 名（`GroupBotRecvScopeChangeHandler` / `GroupBotProactiveMsgChangeHandler` / `GroupMemberRoleChangeHandler` / `GroupBotPermissionChangeHandler`）
 
 ### dto 补齐：群信息 / 机器人状态 / 好友添加 / mentions（P1，2026-12-25）
 
