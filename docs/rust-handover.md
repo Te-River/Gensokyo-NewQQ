@@ -98,7 +98,7 @@
 
 | 风险 | 后果 | 处置 | 证据 |
 |------|------|------|------|
-| `panic = "abort"` | 任何 panic（含 tokio 任务内）**直接退出进程**；SSM 待补发队列、echo 缓存、延迟队列全丢 | **必须有 supervisor**：systemd `Restart=always` / Windows 服务恢复策略 / 容器 `restartPolicy` | `Cargo.toml:144`；`docs/rust-build.md:176-179` |
+| `panic = "abort"` | 任何 panic（含 tokio 任务内）**直接退出进程**；SSM 待补发队列、echo 缓存、延迟队列全丢 | **必须有 supervisor**：systemd `Restart=always` / Windows 服务恢复策略 / 容器 `restartPolicy` | `Cargo.toml:147`；`docs/rust-build.md:176-179` |
 | 同上（隔离失效） | `catch_unwind` 的 handler 隔离**只在 dev/test（unwind）有效** | 不要把「单测能覆盖 panic→1500」当成生产兜底 | `crates/gensokyo-runtime/src/dispatcher.rs:28-30`、`docs/rust-build.md:181-182` |
 | 短链不迁移 | Go `gensokyo.db` 的 `shortURLs` 不导入，**旧短码 404** | 上线后重新生成；没有导入器 | `docs/rust-build.md:232-234`；parity `:130` |
 | `/getid` type 5/12 | 会改 ID 映射且**不可回滚** | 操作前备份 `openid-map.redb` | `docs/rust-build.md:235-238` |
@@ -114,7 +114,7 @@
 
 | # | 项 | 说明 | 证据 |
 |---|----|------|------|
-| ① | `panic=abort` 语义 | 见 §5；这是刻意的性能取舍，不是 parity 缺口 | `Cargo.toml:144`、`docs/rust-perf.md:202-206` |
+| ① | `panic=abort` 语义 | 见 §5；这是刻意的性能取舍，不是 parity 缺口 | `Cargo.toml:147`、`docs/rust-perf.md:202-206` |
 | ② | PGO / BOLT / UPX | PGO 在 Windows GNU **不可用**（`error[E0463] can't find crate for 'profiler_builtins'`）；BOLT 仅 Linux；发布链仍是 plain release + UPX（PGO 未接 `xtask build`） | `docs/rust-perf.md:290`、`:315-323`、`:310-311` |
 | ③ | 二维码 / 压缩图 parity 粒度 | QR 是 **矩阵级**（`qrcode.High`、无静区、Go 尺寸语义），PNG **不可能逐字节一致**；图片压缩类用例按像素级断言比对，不追字节 | parity `:50`、`:64` |
 | ④ | 无 DNS pinning | SSRF 校验在 **URL 字符串层**（`core/net` + `media/redirect`），解析后重绑定不在防护范围；**与 Go 同标准**，不按缺口排期 | parity `:51` |
