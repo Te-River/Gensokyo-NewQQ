@@ -19,6 +19,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -329,6 +330,74 @@ func TestResolveMarkdownImagesKeepsMediaReference(t *testing.T) {
 	}
 	if len(seam.gotBase64) != 0 {
 		t.Fatal("素材引用不得触达上传链")
+	}
+}
+
+// TestResolveMarkdownImagesKeepsDeepLinkScheme mqqapi:// 等平台/客户端侧深链原样透传：
+// 守卫在本地读取分支之前拦截，不当本地路径去读文件，也不触达上传链。
+func TestResolveMarkdownImagesKeepsDeepLinkScheme(t *testing.T) {
+	withShortLivedOSSProvider(t, true)
+	seam := &slUploadSeam{wantURL: "https://cdn.example.com/should-not-be-used.png"}
+	withShortLivedUploadSeam(t, seam)
+
+	const link = "mqqapi://aio/inlinecmd?command=y"
+	in := "[点我](" + link + ")"
+	if out := ResolveMarkdownImages(in, &mediaStoreMock{}); out != in {
+		t.Fatalf("mqqapi 深链必须原样透传: got %q", out)
+	}
+	if len(seam.gotBase64) != 0 {
+		t.Fatal("mqqapi 深链不得触达上传链")
+	}
+}
+
+// TestResolveMarkdownImagesMixedLocalImageAndDeepLink 混合内容：本地路径照常走
+// 素材链上传，mqqapi:// 深链原样保留，互不干扰。
+func TestResolveMarkdownImagesMixedLocalImageAndDeepLink(t *testing.T) {
+	content := slPNG()
+	mock, _ := newMediaStoreOK(t, content)
+	withShortLivedOSSProvider(t, true)
+	seam := &slUploadSeam{wantURL: "https://cdn.example.com/should-not-be-used.png"}
+	withShortLivedUploadSeam(t, seam)
+
+	path := filepath.Join(t.TempDir(), "local.png")
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatalf("写入临时图片失败: %v", err)
+	}
+	const link = "mqqapi://aio/inlinecmd?command=y"
+	in := "![本地](" + filepath.ToSlash(path) + ") [指令](" + link + ")"
+	want := "![本地](qqbot-media://image/v1/token-1) [指令](" + link + ")"
+	if out := ResolveMarkdownImages(in, mock); out != want {
+		t.Fatalf("混合内容应本地上传+深链透传:\n got: %s\nwant: %s", out, want)
+	}
+	if len(seam.gotBase64) != 0 {
+		t.Fatalf("本地图片应走素材链而非外链上传，实际 %d 次", len(seam.gotBase64))
+	}
+}
+
+// TestResolveMarkdownImagesFileURLAndPlainPathStillLocal file:// 与无 scheme 路径
+// 不受深链守卫影响，仍进本地上传分支（守卫只拦其余 scheme）。
+func TestResolveMarkdownImagesFileURLAndPlainPathStillLocal(t *testing.T) {
+	content := slPNG()
+	mock, _ := newMediaStoreOK(t, content)
+	withShortLivedOSSProvider(t, true)
+
+	dir := t.TempDir()
+	p1 := filepath.Join(dir, "a.png")
+	p2 := filepath.Join(dir, "b.png")
+	for _, p := range []string{p1, p2} {
+		if err := os.WriteFile(p, content, 0o600); err != nil {
+			t.Fatalf("写入临时图片失败: %v", err)
+		}
+	}
+	filePrefix := "file://"
+	if runtime.GOOS == "windows" {
+		filePrefix = "file:///"
+	}
+	in := "[甲](" + filePrefix + filepath.ToSlash(p1) + ") [乙](" + filepath.ToSlash(p2) + ")"
+	ref := "qqbot-media://image/v1/token-1"
+	want := "[甲](" + ref + ") [乙](" + ref + ")"
+	if out := ResolveMarkdownImages(in, mock); out != want {
+		t.Fatalf("file:// 与无 scheme 路径仍应走本地上传分支:\n got: %s\nwant: %s", out, want)
 	}
 }
 
