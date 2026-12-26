@@ -10,7 +10,7 @@ import (
 )
 
 // 本文件是 A 包的媒体桥：把 handlers 的媒体分支接到 application/media 的
-// MediaService（arch_mode=new 时启用），legacy 分支保持原样。
+// MediaService；媒体服务未注入时返回 (nil,false)，由调用方继续原逻辑。
 
 var (
 	mediaSvc    appmedia.MediaService
@@ -26,9 +26,9 @@ func SetMediaService(s appmedia.MediaService, p appmedia.MediaPolicy) {
 // MediaService 返回当前注入的媒体服务（诊断/测试用）。
 func MediaService() appmedia.MediaService { return mediaSvc }
 
-// PrepareMedia 在 arch_mode=new 时走统一媒体管线；否则返回 (nil,false) 由 legacy 继续。
+// PrepareMedia 走统一媒体管线；媒体服务未注入时返回 (nil,false)，由调用方继续。
 func PrepareMedia(ctx context.Context, source message.MediaSource) (*appmedia.PreparedMedia, bool) {
-	if ArchMode() == "legacy" || mediaSvc == nil {
+	if mediaSvc == nil {
 		return nil, false
 	}
 	pm, err := mediaSvc.Prepare(ctx, source, mediaPolicy)
@@ -39,8 +39,8 @@ func PrepareMedia(ctx context.Context, source message.MediaSource) (*appmedia.Pr
 	return pm, true
 }
 
-// readLocalMedia 读取本地媒体字节：arch_mode=new 时经 MediaService.Prepare，
-// 否则（或 Prepare 失败时）回退 os.ReadFile，保证 legacy 逐字节不变。
+// readLocalMedia 读取本地媒体字节：经 MediaService.Prepare，
+// 媒体服务未注入（或 Prepare 失败时）回退 os.ReadFile。
 func readLocalMedia(path string) ([]byte, error) {
 	if pm, ok := PrepareMedia(context.Background(), message.MediaSource{Kind: message.MediaLocalFile, Path: path}); ok {
 		defer pm.Close()

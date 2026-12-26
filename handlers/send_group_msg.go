@@ -165,7 +165,7 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 		// TryOutbound 命中后 legacy 段不再运行；legacy 段复用结果，避免重复执行。
 		var realGroupID string
 		cqPreExecuted := false
-		if ArchMode() == "new" && outboundSvc != nil {
+		if outboundSvc != nil {
 			if len(msgPendings) > 0 {
 				outs := cqparse.ExecutePending(msgPendings, DefaultDeps(apiv2), &eventID)
 				realGroupID = pickLastRealGroupID(outs)
@@ -175,7 +175,7 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 			}
 			cqPreExecuted = true
 		}
-		// A 包出站衔接处：arch_mode=new 走统一出站服务；shadow 执行并 diff；legacy 原逻辑。
+		// A 包出站衔接处：一律走统一出站服务；未接管时由下方 legacy 段继续。
 		// C1：预执行的 realGroupID/eventID/eventIDSet 透传（跨群路由 + member add 被动回复）。
 		if handled, ret := TryOutboundWithCQ(client, api, apiv2, message, messageText, foundItems, identity.TargetGroup, false, realGroupID, eventID, eventIDSet); handled {
 			return ret, nil

@@ -1,15 +1,14 @@
 package handlers
 
 // 本文件钉死 S4/S6 衔接处的"已消费"语义：
-//   - arch_mode=new 时 readLocalMedia 经 MediaService.Prepare；
-//   - arch_mode=new 时 nextMappingSeq 经注入的 SequenceRepository；
-//   - arch_mode=legacy 时两者均回退 legacy（不触碰注入件）。
+//   - 注入 MediaService 时 readLocalMedia 经 MediaService.Prepare；
+//   - 注入 SequenceRepository 时 nextMappingSeq 经仓储；
+//   - 未注入（测试）时两者走原逻辑（不触碰注入件）。
 
 import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/hoshinonyaruko/gensokyo/config"
@@ -20,12 +19,11 @@ import (
 	"github.com/hoshinonyaruko/gensokyo/template"
 )
 
-// seamLoadArchMode 以完整模板为基底注入指定 arch_mode 并加载 config 单例。
-func seamLoadArchMode(t *testing.T, mode string) {
+// seamLoadConfig 以完整模板为基底加载 config 单例。
+func seamLoadConfig(t *testing.T) {
 	t.Helper()
-	yml := strings.Replace(template.ConfigTemplate, "arch_mode : new", "arch_mode : "+mode, 1)
 	path := filepath.Join(t.TempDir(), "config.yml")
-	if err := os.WriteFile(path, []byte(yml), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(template.ConfigTemplate), 0600); err != nil {
 		t.Fatalf("写入测试配置失败: %v", err)
 	}
 	if _, err := config.LoadConfig(path, false); err != nil {
@@ -55,9 +53,9 @@ func (f *fakeSeqRepo) Next(_ context.Context, _ string) (uint32, error) {
 	return f.next, nil
 }
 
-// TestReadLocalMediaUsesMediaServiceInNew 验证 S6：new 路径经 MediaService.Prepare。
-func TestReadLocalMediaUsesMediaServiceInNew(t *testing.T) {
-	seamLoadArchMode(t, "new")
+// TestReadLocalMediaUsesMediaService 验证 S6：注入媒体服务时经 MediaService.Prepare。
+func TestReadLocalMediaUsesMediaService(t *testing.T) {
+	seamLoadConfig(t)
 	f := &fakeMediaSvc{data: []byte("prepared")}
 	SetMediaService(f, appmedia.MediaPolicy{})
 	defer SetMediaService(nil, appmedia.MediaPolicy{})
@@ -74,11 +72,9 @@ func TestReadLocalMediaUsesMediaServiceInNew(t *testing.T) {
 	}
 }
 
-// TestReadLocalMediaLegacyFallback 验证 S6：legacy 不触碰 MediaService，直读文件。
-func TestReadLocalMediaLegacyFallback(t *testing.T) {
-	seamLoadArchMode(t, "legacy")
-	f := &fakeMediaSvc{data: []byte("prepared")}
-	SetMediaService(f, appmedia.MediaPolicy{})
+// TestReadLocalMediaWithoutServiceReadsFile 验证 S6：媒体服务未注入时直读文件，不经 Prepare。
+func TestReadLocalMediaWithoutServiceReadsFile(t *testing.T) {
+	seamLoadConfig(t)
 	defer SetMediaService(nil, appmedia.MediaPolicy{})
 
 	path := filepath.Join(t.TempDir(), "a.png")
@@ -89,17 +85,14 @@ func TestReadLocalMediaLegacyFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("readLocalMedia 失败: %v", err)
 	}
-	if f.calls != 0 {
-		t.Fatalf("legacy 不应调用 MediaService: calls=%d", f.calls)
-	}
 	if string(got) != "real" {
-		t.Fatalf("legacy 应读原文件: got=%q", got)
+		t.Fatalf("应读原文件: got=%q", got)
 	}
 }
 
-// TestNextMappingSeqUsesRepositoryInNew 验证 S4：new 路径经注入的 SequenceRepository。
-func TestNextMappingSeqUsesRepositoryInNew(t *testing.T) {
-	seamLoadArchMode(t, "new")
+// TestNextMappingSeqUsesRepository 验证 S4：注入仓储时经 SequenceRepository。
+func TestNextMappingSeqUsesRepository(t *testing.T) {
+	seamLoadConfig(t)
 	f := &fakeSeqRepo{next: 42}
 	SetStateRepositories(f, nil)
 	defer SetStateRepositories(nil, nil)
@@ -112,20 +105,15 @@ func TestNextMappingSeqUsesRepositoryInNew(t *testing.T) {
 	}
 }
 
-// TestNextMappingSeqLegacyDirect 验证 S4：legacy 直调 echo，不触碰仓储。
-func TestNextMappingSeqLegacyDirect(t *testing.T) {
-	seamLoadArchMode(t, "legacy")
-	f := &fakeSeqRepo{next: 42}
-	SetStateRepositories(f, nil)
+// TestNextMappingSeqWithoutRepositoryDirectEcho 验证 S4：仓储未注入时直调 echo。
+func TestNextMappingSeqWithoutRepositoryDirectEcho(t *testing.T) {
+	seamLoadConfig(t)
 	defer SetStateRepositories(nil, nil)
 
 	got := nextMappingSeq("seam-legacy-key")
-	if f.calls != 0 {
-		t.Fatalf("legacy 不应调用仓储: calls=%d", f.calls)
-	}
-	// 两个 fresh key 直调 echo 均返回 1；证明 legacy 路径仍走 echo。
+	// 两个 fresh key 直调 echo 均返回 1；证明未注入路径仍走 echo。
 	if want := echo.IncrementMappingSeq("seam-legacy-key-2"); got != want {
-		t.Fatalf("legacy 应与 echo.IncrementMappingSeq 一致: got=%d want=%d", got, want)
+		t.Fatalf("应与 echo.IncrementMappingSeq 一致: got=%d want=%d", got, want)
 	}
 }
 

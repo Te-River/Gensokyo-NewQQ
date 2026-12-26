@@ -114,7 +114,7 @@ func TestM2C2CEventIDFallbackRetriesOnce(t *testing.T) {
 
 // TestM1ResolveGroupContextEchoFallbackWithUser 钉死 M1/P3：echo 串兜底 GetMsgIDByKey。
 func TestM1ResolveGroupContextEchoFallbackWithUser(t *testing.T) {
-	archModeLoadConfig(t, "new")
+	archLoadConfig(t)
 	appID := config.GetAppIDStr()
 	echoKey := appID + "_e-round2"
 	echo.AddMsgIDv3(appID, "e-round2", "MSG-FROM-ECHO")
@@ -132,7 +132,7 @@ func TestM1ResolveGroupContextEchoFallbackWithUser(t *testing.T) {
 
 // TestM1ResolveGroupContextClearsMsgIDWithoutUser 钉死 M1/P3：无 user 上下文清空 msg_id。
 func TestM1ResolveGroupContextClearsMsgIDWithoutUser(t *testing.T) {
-	archModeLoadConfig(t, "new")
+	archLoadConfig(t)
 	appID := config.GetAppIDStr()
 	virtual, err := idmap.StoreIDv2("12345")
 	if err != nil {
@@ -149,7 +149,7 @@ func TestM1ResolveGroupContextClearsMsgIDWithoutUser(t *testing.T) {
 	}
 }
 
-// round2LoadConfigLazy 注入 arch_mode=new + lazy_message_id=true。
+// round2LoadConfigLazy 注入 lazy_message_id=true。
 func round2LoadConfigLazy(t *testing.T) {
 	t.Helper()
 	yml := strings.Replace(template.ConfigTemplate, "lazy_message_id : false", "lazy_message_id : true", 1)
@@ -180,7 +180,7 @@ func TestM1ResolveGroupContextUsesVirtualIDForLazyPool(t *testing.T) {
 
 // TestM1ResolvePrivateContextUsesVirtualUser 钉死 M1/P3：私聊以虚拟 user 号命中缓存。
 func TestM1ResolvePrivateContextUsesVirtualUser(t *testing.T) {
-	archModeLoadConfig(t, "new")
+	archLoadConfig(t)
 	appID := config.GetAppIDStr()
 	virtual, err := idmap.StoreIDv2("42")
 	if err != nil {

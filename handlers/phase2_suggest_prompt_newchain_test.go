@@ -19,7 +19,7 @@ import (
 // TestNewChainPrivateTextCarriesSuggestPrompts 钉死 new 链文本路径（M2）：
 // Params.SuggestPrompts 经 TryOutbound → OutboundCommand → QQSender → dto.MessageToCreate 原样下发。
 func TestNewChainPrivateTextCarriesSuggestPrompts(t *testing.T) {
-	adapterLoadConfig(t, "new")
+	adapterLoadConfig(t)
 	mock := &adapterRecordingOpenAPI{}
 	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
@@ -50,7 +50,7 @@ func TestNewChainPrivateTextCarriesSuggestPrompts(t *testing.T) {
 // 文本+[CQ:card] 转 MsgType=8 后 suggest_prompt 不得携带（markdown 场景不受卡片转换影响，
 // applyGroupCard 对 MsgType=2 直接跳过，同一代码块携带）。
 func TestNewChainPrivateCardDropsSuggestPrompts(t *testing.T) {
-	adapterLoadConfig(t, "new")
+	adapterLoadConfig(t)
 	mock := &adapterRecordingOpenAPI{}
 	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)

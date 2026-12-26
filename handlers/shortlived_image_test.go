@@ -537,7 +537,7 @@ func slCountSends(msgs []dto.APIMessage) (uploads, sends int, last *dto.MessageT
 	return uploads, sends, last
 }
 
-// TestSendFoundItemsGroupSelfFetchSendsSingleMessage Major-3：新链（arch_mode=new 走本桥）
+// TestSendFoundItemsGroupSelfFetchSendsSingleMessage Major-3：新链（统一出站服务走本桥）
 // 图文混合 + 短签名外链，预投递必须接住自取返回的 MessageToCreate——
 // 否则断言失败既不发文本也不删媒体键，媒体循环会二次远程自取 + 二次上传，一条消息变两条。
 func TestSendFoundItemsGroupSelfFetchSendsSingleMessage(t *testing.T) {

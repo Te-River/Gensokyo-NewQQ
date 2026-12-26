@@ -1,9 +1,8 @@
 package handlers
 
-// 本文件是 tester 对 handlers 侧衔接处（A/D 包）的独立验证网：
-//   - handlers.ArchMode() 逐请求反映 config.GetArchMode()（legacy|shadow|new）；
+// 本文件是 tester 对 handlers 侧衔接处（D 包 state + A 包回执）的独立验证网：
 //   - D 包 state 衔接处：SetStateRepositories 注入后 getter 可读回，且仓储可用；
-//   - A 包回执：new 路径回执为最小 {"status":"ok",...}，非 legacy ServerResponse 形态。
+//   - A 包回执：出站回执复用 legacy 发送核心形态（echo/group_id/虚拟 message_id）。
 //
 // 文件名 zzzzz 前缀：本包 zzzz_inbound_at_order_test.go 已注入 config 单例，
 // 本文件在其后运行（Go 按文件名字母序执行）。
@@ -12,38 +11,25 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 
 	staterepo "github.com/hoshinonyaruko/gensokyo/adapter/state"
 	"github.com/hoshinonyaruko/gensokyo/callapi"
 	"github.com/hoshinonyaruko/gensokyo/config"
-	"github.com/hoshinonyaruko/gensokyo/internal/application/outbound"
 	"github.com/hoshinonyaruko/gensokyo/internal/domain/identity"
 	"github.com/hoshinonyaruko/gensokyo/template"
 )
 
-// archModeLoadConfig 以完整模板为基底注入指定 arch_mode 并加载 config 单例。
-func archModeLoadConfig(t *testing.T, mode string) {
+// archLoadConfig 以完整模板为基底加载 config 单例。
+func archLoadConfig(t *testing.T) {
 	t.Helper()
-	yml := strings.Replace(template.ConfigTemplate, "arch_mode : new", "arch_mode : "+mode, 1)
 	path := filepath.Join(t.TempDir(), "config.yml")
-	if err := os.WriteFile(path, []byte(yml), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(template.ConfigTemplate), 0600); err != nil {
 		t.Fatalf("写入测试配置失败: %v", err)
 	}
 	if _, err := config.LoadConfig(path, false); err != nil {
 		t.Fatalf("加载测试配置失败: %v", err)
-	}
-}
-
-// TestHandlersArchModeReflectsConfig 验证 handlers.ArchMode() 逐请求反映配置。
-func TestHandlersArchModeReflectsConfig(t *testing.T) {
-	for _, mode := range []string{"legacy", "shadow", "new"} {
-		archModeLoadConfig(t, mode)
-		if got := ArchMode(); got != mode {
-			t.Fatalf("ArchMode() 应反映 arch_mode=%q: got %q", mode, got)
-		}
 	}
 }
 
@@ -89,10 +75,10 @@ func (f *fakeReceiptClient) SendMessage(m map[string]interface{}) error {
 	return nil
 }
 
-// TestNewOutboundReceiptLegacyShape 钉死 A 语义：new 路径回执复用 legacy 发送核心
+// TestNewOutboundReceiptLegacyShape 钉死 A 语义：出站回执复用 legacy 发送核心
 // （SendResponse），含 echo/group_id/虚拟 message_id，并经 client.SendMessage 主动回发。
 func TestNewOutboundReceiptLegacyShape(t *testing.T) {
-	archModeLoadConfig(t, "new")
+	archLoadConfig(t)
 	f := &fakeReceiptClient{}
 	target := identity.ResolvedTarget{
 		Kind:  identity.TargetGroup,
@@ -120,37 +106,5 @@ func TestNewOutboundReceiptLegacyShape(t *testing.T) {
 	}
 	if _, ok := data["message_id"]; !ok {
 		t.Fatalf("回执应含 data.message_id: %+v", m)
-	}
-}
-
-// fakeQQSender 记录 new 出站服务的发送次数。
-type fakeQQSender struct {
-	mu sync.Mutex
-	n  int
-}
-
-func (f *fakeQQSender) Send(_ context.Context, _ identity.ResolvedTarget, _ outbound.QQMessage) (outbound.QQSendResult, error) {
-	f.mu.Lock()
-	f.n++
-	f.mu.Unlock()
-	return outbound.QQSendResult{MessageID: "1"}, nil
-}
-
-// TestShadowOutboundNoDoubleSend 钉死 C 语义：shadow 下 TryOutbound 只 diff、不发送，
-// 且返回 handled=false（legacy 继续发送）→ 不双发。
-func TestShadowOutboundNoDoubleSend(t *testing.T) {
-	archModeLoadConfig(t, "shadow")
-	f := &fakeQQSender{}
-	SetOutboundService(outbound.NewService(f, outbound.RetryPolicy{}))
-	defer SetOutboundService(nil)
-
-	msg := callapi.ActionMessage{Params: callapi.ParamsContent{GroupID: "12345"}}
-	handled, _ := TryOutbound(nil, nil, nil, msg, "hi", map[string][]string{}, identity.TargetGroup, false)
-
-	if handled {
-		t.Fatalf("shadow 应返回 handled=false（legacy 继续）")
-	}
-	if f.n != 0 {
-		t.Fatalf("shadow 不应经 new 路径发送: got %d", f.n)
 	}
 }

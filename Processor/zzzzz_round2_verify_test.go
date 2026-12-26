@@ -36,7 +36,7 @@ func (m *round2DowntimeAPI) PostGroupMessage(_ context.Context, _ string, msg dt
 // Publisher→RawSender→BroadcastInboundWithRaw 到达 BroadcastMessageToAll；
 // 无 WS 客户端（全通道失败）时 downtime 兜底向 QQ 发送维护提示。
 func TestP4RawReachesDowntimeFallback(t *testing.T) {
-	archLoadConfig(t, "new")
+	archLoadConfig(t)
 	api := &round2DowntimeAPI{ch: make(chan *dto.MessageToCreate, 1)}
 	p := &Processors{Apiv2: api, Settings: &structs.Settings{}}
 	SetInbound(p)

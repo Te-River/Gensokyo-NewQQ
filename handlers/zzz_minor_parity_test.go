@@ -5,7 +5,7 @@ package handlers_test
 //     发送目标才是 CQ 的 group_id（legacy send_group_msg.go:283/290/299/322 为原群）。
 //   - 修复 2：[CQ:member,type=remove] 显式清空 eventID 后，messageID=="2000" 分支
 //     不得把缓存 event_id 回填（legacy 中 CQ 执行晚于 2000 分支，清空即最终值）。
-// 每条分叉用例都配一条 legacy 基线（同样输入跑 arch_mode=legacy），
+// 每条分叉用例都配一条 legacy 基线（同样输入不注入出站服务跑 legacy 段），
 // 期望值取自 legacy 实跑结果而非测试臆造。
 
 import (
@@ -56,11 +56,10 @@ func (m *parityOpenAPI) PostGroupMessage(_ context.Context, groupID string, msg 
 	return &dto.GroupMessageResponse{Message: &dto.Message{ID: "parity-group-1"}}, nil
 }
 
-// parityLoadConfig 注入 arch_mode + lazy_message_id=true（修复 1/2 的 2000 与 SSM 分支需要）。
-func parityLoadConfig(t *testing.T, mode string) {
+// parityLoadConfig 注入 lazy_message_id=true（修复 1/2 的 2000 与 SSM 分支需要）。
+func parityLoadConfig(t *testing.T) {
 	t.Helper()
-	yml := strings.Replace(template.ConfigTemplate, "arch_mode : new", "arch_mode : "+mode, 1)
-	yml = strings.Replace(yml, "lazy_message_id : false", "lazy_message_id : true", 1)
+	yml := strings.Replace(template.ConfigTemplate, "lazy_message_id : false", "lazy_message_id : true", 1)
 	path := filepath.Join(t.TempDir(), "config.yml")
 	if err := os.WriteFile(path, []byte(yml), 0600); err != nil {
 		t.Fatalf("写入测试配置失败: %v", err)
@@ -111,7 +110,7 @@ func parityPushStack(t *testing.T, groupID, content string) {
 // messageID=="2000" 触发回填 → 回填必须查原群 A，拿到 A 的 event_id。
 // 若查目标群 B 则回填为空（分叉）。
 func TestParity1NewCrossGroupEventIDLookupUsesOrigGroup(t *testing.T) {
-	parityLoadConfig(t, "new")
+	parityLoadConfig(t)
 	mock := &parityOpenAPI{}
 	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
@@ -142,7 +141,7 @@ func TestParity1NewCrossGroupEventIDLookupUsesOrigGroup(t *testing.T) {
 // TestParity1LegacyCrossGroupEventIDLookupUsesOrigGroup 修复 1 的 legacy 基线
 // （证明 EV-ORIG 来自 legacy 语义，而非测试臆造）。
 func TestParity1LegacyCrossGroupEventIDLookupUsesOrigGroup(t *testing.T) {
-	parityLoadConfig(t, "legacy")
+	parityLoadConfig(t)
 	mock := &parityOpenAPI{}
 	client := &adapterTestClient{}
 
@@ -169,7 +168,7 @@ func TestParity1LegacyCrossGroupEventIDLookupUsesOrigGroup(t *testing.T) {
 // 原群 A 的栈内失败消息应在跨群路由（目标群 B）时仍补发到 A
 // （legacy send_group_msg.go:283 用 message.Params.GroupID）。
 func TestParity1NewCrossGroupSSMUsesOrigGroup(t *testing.T) {
-	parityLoadConfig(t, "new")
+	parityLoadConfig(t)
 	mock := &parityOpenAPI{}
 	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
@@ -199,7 +198,7 @@ func TestParity1NewCrossGroupSSMUsesOrigGroup(t *testing.T) {
 
 // TestParity1LegacyCrossGroupSSMUsesOrigGroup SSM 补发群的 legacy 基线。
 func TestParity1LegacyCrossGroupSSMUsesOrigGroup(t *testing.T) {
-	parityLoadConfig(t, "legacy")
+	parityLoadConfig(t)
 	mock := &parityOpenAPI{}
 	client := &adapterTestClient{}
 
@@ -231,7 +230,7 @@ func TestParity1LegacyCrossGroupSSMUsesOrigGroup(t *testing.T) {
 // remove 显式清空 eventID + messageID=="2000" + 群内有缓存 event_id
 // → 最终 event_id 必须为空（不得回填缓存）。
 func TestParity2NewMemberRemoveNoBackfill(t *testing.T) {
-	parityLoadConfig(t, "new")
+	parityLoadConfig(t)
 	mock := &parityOpenAPI{}
 	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
@@ -255,7 +254,7 @@ func TestParity2NewMemberRemoveNoBackfill(t *testing.T) {
 
 // TestParity2LegacyMemberRemoveNoBackfill 修复 2 的 legacy 基线（最终 event_id 为空）。
 func TestParity2LegacyMemberRemoveNoBackfill(t *testing.T) {
-	parityLoadConfig(t, "legacy")
+	parityLoadConfig(t)
 	mock := &parityOpenAPI{}
 	client := &adapterTestClient{}
 
@@ -278,7 +277,7 @@ func TestParity2LegacyMemberRemoveNoBackfill(t *testing.T) {
 // TestParity2NewMemberAddKeepsInjectedEventID 回归面：add 命中缓存时注入值保留
 // （不因 hasEventID 改造而丢失）。
 func TestParity2NewMemberAddKeepsInjectedEventID(t *testing.T) {
-	parityLoadConfig(t, "new")
+	parityLoadConfig(t)
 	mock := &parityOpenAPI{}
 	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
@@ -303,7 +302,7 @@ func TestParity2NewMemberAddKeepsInjectedEventID(t *testing.T) {
 // TestParity2NewNoCQKeepsBackfill 回归面：无动作型 CQ 码时
 // messageID=="2000" 的缓存 event_id 回填行为不变。
 func TestParity2NewNoCQKeepsBackfill(t *testing.T) {
-	parityLoadConfig(t, "new")
+	parityLoadConfig(t)
 	mock := &parityOpenAPI{}
 	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)

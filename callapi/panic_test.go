@@ -62,26 +62,9 @@ func TestNewHandlerPanicSendsReceipt(t *testing.T) {
 	panicHandler(action, "new boom")
 
 	client := &mockClient{}
-	result := callAPIFromDictNew(client, nil, nil, ActionMessage{Action: action, Echo: "e-panic-new"}, false)
+	result := callAPIFromDictNew(client, nil, nil, ActionMessage{Action: action, Echo: "e-panic-new"})
 
 	assertSinglePanicReceipt(t, client, result, action, "new boom", "e-panic-new")
-}
-
-// shadow 的 new 对比执行（dryRun）panic 时只构造回执、不下发，避免与 legacy 双发。
-func TestNewHandlerPanicDryRunDoesNotSend(t *testing.T) {
-	const action = "test_new_handler_panic_dry_run"
-	panicHandler(action, "dry-run boom")
-
-	client := &mockClient{}
-	result := callAPIFromDictNew(client, nil, nil, ActionMessage{Action: action, Echo: 1}, true)
-
-	if msgs := client.sent(); len(msgs) != 0 {
-		t.Fatalf("dry-run 下 SendMessage 调用次数 = %d, want 0", len(msgs))
-	}
-	r := decodeReceipt(t, []byte(result))
-	if r.RetCode != 1500 || !strings.Contains(r.Message, action) {
-		t.Errorf("dry-run 回执 = %s, want retcode 1500 且 message 含 action", result)
-	}
 }
 
 // 经唯一分发入口调用：panic 被内层接住后，外层不会再补发，客户端只收到一份回执。

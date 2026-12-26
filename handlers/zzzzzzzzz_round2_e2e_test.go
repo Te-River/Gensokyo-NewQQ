@@ -1,11 +1,9 @@
 package handlers_test
 
 // 第二轮修复复验（tester 独立网，外部测试包）：
-//   - C1：arch_mode=new + cq_parse_mode=legacy 下动作型 CQ 码在 TryOutbound 前执行、
-//     正文清理、cqPreExecuted 守卫不重复执行；arch_mode=legacy 行为不变；
-//     member 的 event_id / 跨群路由 parity；
-//   - M4：shadow dry-run 为 per-request（ActionMessage.ShadowDryRun 经 ctx 透传），
-//     并发下 legacy 发送不被跳过。
+//   - C1：cq_parse_mode=legacy 下动作型 CQ 码在 TryOutbound 前执行、
+//     正文清理、cqPreExecuted 守卫不重复执行；legacy 段行为不变；
+//     member 的 event_id / 跨群路由 parity。
 
 import (
 	"context"
@@ -13,8 +11,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/hoshinonyaruko/gensokyo/adapter/qq"
@@ -73,11 +69,11 @@ func round2SetGroupMessage(groupID string) string {
 }
 
 // TestC1NewModeSetGroupPreExecutedAndTextCleaned 钉死 C1：
-// arch_mode=new + cq_parse_mode=legacy 下 [CQ:set_group] 在 TryOutbound 前执行一次，
+// cq_parse_mode=legacy 下 [CQ:set_group] 在 TryOutbound 前执行一次，
 // 正文清理后发送（cqPreExecuted 守卫不重复执行）。
 // 观测点：action=ban 经 applyRestrictChatSetting 调用 SetRestrictChatSetting（mock.setCalls）。
 func TestC1NewModeSetGroupPreExecutedAndTextCleaned(t *testing.T) {
-	adapterLoadConfig(t, "new")
+	adapterLoadConfig(t)
 	mock := &round2E2EOpenAPI{}
 	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
@@ -109,11 +105,11 @@ func TestC1NewModeSetGroupPreExecutedAndTextCleaned(t *testing.T) {
 	}
 }
 
-// TestC1LegacyModeSetGroupUnchanged 钉死 C1 回归面：arch_mode=legacy 行为不变
+// TestC1LegacyModeSetGroupUnchanged 钉死 C1 回归面：legacy 段行为不变
 // （legacy 段执行动作码一次并清理正文）。
 // 观测点：action=ban 经 applyRestrictChatSetting 调用 SetRestrictChatSetting（mock.setCalls）。
 func TestC1LegacyModeSetGroupUnchanged(t *testing.T) {
-	adapterLoadConfig(t, "legacy")
+	adapterLoadConfig(t)
 	mock := &round2E2EOpenAPI{}
 	client := &adapterTestClient{}
 
@@ -143,7 +139,7 @@ func TestC1LegacyModeSetGroupUnchanged(t *testing.T) {
 // TestC1NewModeMemberAddKeepsEventID 钉死 C1 的 member 语义：
 // [CQ:member,type=add] 预执行取到的 event_id 必须随发送保留（legacy parity）。
 func TestC1NewModeMemberAddKeepsEventID(t *testing.T) {
-	adapterLoadConfig(t, "new")
+	adapterLoadConfig(t)
 	mock := &round2E2EOpenAPI{}
 	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
@@ -174,7 +170,7 @@ func TestC1NewModeMemberAddKeepsEventID(t *testing.T) {
 // TestC1LegacyModeMemberAddKeepsEventID event_id 保留的 legacy 基线
 // （证明期望值来自 legacy 语义，而非测试臆造）。
 func TestC1LegacyModeMemberAddKeepsEventID(t *testing.T) {
-	adapterLoadConfig(t, "legacy")
+	adapterLoadConfig(t)
 	mock := &round2E2EOpenAPI{}
 	client := &adapterTestClient{}
 
@@ -203,7 +199,7 @@ func TestC1LegacyModeMemberAddKeepsEventID(t *testing.T) {
 // TestC1NewModeMemberCrossGroupRouting 钉死 C1 的跨群路由：
 // [CQ:member] 的 group_id 应作为目标群（legacy send_group_msg.go:546-550）。
 func TestC1NewModeMemberCrossGroupRouting(t *testing.T) {
-	adapterLoadConfig(t, "new")
+	adapterLoadConfig(t)
 	mock := &round2E2EOpenAPI{}
 	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
@@ -228,7 +224,7 @@ func TestC1NewModeMemberCrossGroupRouting(t *testing.T) {
 
 // TestC1LegacyModeMemberCrossGroupRouting 跨群路由的 legacy 基线（证明期望值来自 legacy 语义）。
 func TestC1LegacyModeMemberCrossGroupRouting(t *testing.T) {
-	adapterLoadConfig(t, "legacy")
+	adapterLoadConfig(t)
 	mock := &round2E2EOpenAPI{}
 	client := &adapterTestClient{}
 
@@ -252,7 +248,7 @@ func TestC1LegacyModeMemberCrossGroupRouting(t *testing.T) {
 // TestC1NewModeMemberAddCrossGroupEventID 钉死 C1 的 add+跨群组合：
 // 请求群=A、[CQ:member,type=add,group_id=B] 时，目标群为 B 且 event_id 取 B 的键。
 func TestC1NewModeMemberAddCrossGroupEventID(t *testing.T) {
-	adapterLoadConfig(t, "new")
+	adapterLoadConfig(t)
 	mock := &round2E2EOpenAPI{}
 	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
@@ -285,7 +281,7 @@ func TestC1NewModeMemberAddCrossGroupEventID(t *testing.T) {
 
 // TestC1LegacyModeMemberAddCrossGroupEventID add+跨群的 legacy 基线。
 func TestC1LegacyModeMemberAddCrossGroupEventID(t *testing.T) {
-	adapterLoadConfig(t, "legacy")
+	adapterLoadConfig(t)
 	mock := &round2E2EOpenAPI{}
 	client := &adapterTestClient{}
 
@@ -314,7 +310,7 @@ func TestC1LegacyModeMemberAddCrossGroupEventID(t *testing.T) {
 	}
 }
 
-// round2LoadConfigNoRetMsg 注入 arch_mode=new + no_ret_msg=true。
+// round2LoadConfigNoRetMsg 注入 no_ret_msg=true。
 func round2LoadConfigNoRetMsg(t *testing.T) {
 	t.Helper()
 	yml := strings.Replace(template.ConfigTemplate, "no_ret_msg : false", "no_ret_msg : true", 1)
@@ -352,75 +348,5 @@ func TestM3GroupLatestBotMsgRecordedWhenNoRetMsg(t *testing.T) {
 	got, err := idmap.GetLatestBotMsgID(realGroupOpenID)
 	if err != nil || got != realID {
 		t.Fatalf("no_ret_msg=true 仍应记录机器人最新消息: got=%q err=%v want=%q", got, err, realID)
-	}
-}
-
-// round2CountingSender 记录 new 出站发送次数。
-type round2CountingSender struct {
-	mu sync.Mutex
-	n  int
-}
-
-func (f *round2CountingSender) Send(_ context.Context, _ identity.ResolvedTarget, _ outbound.QQMessage) (outbound.QQSendResult, error) {
-	f.mu.Lock()
-	f.n++
-	f.mu.Unlock()
-	return outbound.QQSendResult{MessageID: "1"}, nil
-}
-
-// TestM4ShadowDryRunPerRequestConcurrent 钉死 M4：shadow 的 dry-run 为 per-request，
-// 并发下 legacy 发送不被跳过（旧进程级标志会串读），且 dry-run 标记确实经 ctx 到达 handler。
-func TestM4ShadowDryRunPerRequestConcurrent(t *testing.T) {
-	adapterLoadConfig(t, "shadow")
-	f := &round2CountingSender{}
-	handlers.SetOutboundService(outbound.NewService(f, outbound.RetryPolicy{}))
-	defer handlers.SetOutboundService(nil)
-
-	const action = "tester_round2_shadow_probe"
-	var legacyCalls, dryRunCalls atomic.Int64
-	callapi.RegisterHandler(action, func(client callapi.Client, api, apiv2 openapi.OpenAPI, msg callapi.ActionMessage) (string, error) {
-		if msg.ShadowDryRun {
-			dryRunCalls.Add(1)
-		} else {
-			legacyCalls.Add(1)
-		}
-		if handled, ret := handlers.TryOutbound(client, api, apiv2, msg, "hi", map[string][]string{}, identity.TargetGroup, false); handled {
-			return ret, nil
-		}
-		return "legacy-sent", nil
-	})
-
-	const goroutines, iterations = 4, 100
-	bad := make([]string, goroutines)
-	var wg sync.WaitGroup
-	for g := 0; g < goroutines; g++ {
-		wg.Add(1)
-		go func(g int) {
-			defer wg.Done()
-			client := &adapterTestClient{}
-			for i := 0; i < iterations; i++ {
-				got := callapi.CallAPIFromDict(client, nil, nil, callapi.ActionMessage{Action: action, Params: callapi.ParamsContent{GroupID: "12345"}})
-				if got != "legacy-sent" {
-					bad[g] = got
-					return
-				}
-			}
-		}(g)
-	}
-	wg.Wait()
-	for g, got := range bad {
-		if got != "" {
-			t.Fatalf("goroutine %d: shadow 并发下 legacy 发送被跳过: got %q", g, got)
-		}
-	}
-	const want = int64(goroutines * iterations)
-	if got := legacyCalls.Load(); got != want {
-		t.Fatalf("legacy 执行次数异常（dry-run 标记串读?）: got %d want %d", got, want)
-	}
-	if got := dryRunCalls.Load(); got != want {
-		t.Fatalf("dry-run 标记未经 ctx 到达 handler: got %d want %d", got, want)
-	}
-	if f.n != 0 {
-		t.Fatalf("shadow dry-run 不应经 new 路径发送: got %d", f.n)
 	}
 }

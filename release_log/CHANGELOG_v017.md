@@ -50,7 +50,7 @@
 
 ### `send_private_msg` 新可选参数 `suggest_prompt`（2026-12-25）
 
-- **修改**：字符串数组参数（`callapi/callapi.go` `Params.SuggestPrompts`，wire 名 `suggest_prompt` 单数，经官方核验）；校验 ≤3 条、每条 ≤20 Unicode 码点、非空白，违规回 `retcode:1400` 回执（`handlers/send_private_msg.go` 的 `mapSuggestPrompts`）；适用文本 / Markdown / 流式路径；流式仅终片（`InputState=20`）携带且不再发 10（官方说法「仅 20 可携带」）；新链（`arch_mode=new`）经 `internal/application/outbound/command.go` 的 `OutboundMessage.SuggestPrompts` 透传至 `adapter/qq/sender.go` → `SendFoundItemsPrivate`；`send_private_msg_wakeup` 路径不携带（范围外，Minor-1 清理后钉死）；文本 + `[CQ:card]` 转 `MsgType=8` 时不附（防官方 `40061001` 拒整条）
+- **修改**：字符串数组参数（`callapi/callapi.go` `Params.SuggestPrompts`，wire 名 `suggest_prompt` 单数，经官方核验）；校验 ≤3 条、每条 ≤20 Unicode 码点、非空白，违规回 `retcode:1400` 回执（`handlers/send_private_msg.go` 的 `mapSuggestPrompts`）；适用文本 / Markdown / 流式路径；流式仅终片（`InputState=20`）携带且不再发 10（官方说法「仅 20 可携带」）；新链经 `internal/application/outbound/command.go` 的 `OutboundMessage.SuggestPrompts` 透传至 `adapter/qq/sender.go` → `SendFoundItemsPrivate`；`send_private_msg_wakeup` 路径不携带（范围外，Minor-1 清理后钉死）；文本 + `[CQ:card]` 转 `MsgType=8` 时不附（防官方 `40061001` 拒整条）
 - **影响**：流式 20 片形态待联调抓包确认；新链端到端真实建议下发待联调确认；官方说法「20 汉字」vs 仓库实现 Unicode 码点差异待联调确认
 - **测试**：`handlers/phase2_suggest_prompt_test.go`、`handlers/phase2_suggest_prompt_newchain_test.go`、`handlers/send_stream_finish_test.go`
 
@@ -65,6 +65,14 @@
 - **修改**：`send_private_msg` / `send_private_msg_wakeup` 支持 `msg_type=8` 图文卡片，`[CQ:card]` 内联转换、纯卡片、wakeup 卡三路（`send_private_msg_wakeup` 原「丢弃 + warn」现支持）；`tuwen` 字段 `title`（1-50）/ `description`（1-200）/ `url`、`pic_url`（https，≤1024）经官方文档核验与群聊逐字段一致
 - **影响**：卡片 `title` / `desc` 长度仓库不校验（与群聊既有标准一致，官方报错经回执可见）
 - **测试**：`handlers/phase2_c2c_card_test.go`
+
+### ⚠️ 破坏性变化：`arch_mode` 三模式开关删除，消息链路一律走新链（2026-12-26）
+
+`arch_mode`（`legacy|shadow|new`）三模式开关删除，消息链路一律走 `internal/` + `adapter/` 新链：
+
+- **修改**：`structs/structs.go` 的 `ArchMode` 字段与 `template/config_template.go` 的 `arch_mode` 配置行删除；`config.GetArchMode()` 与非法值警告去重状态移除；六个衔接处（出站/入站/action/state/config/media 桥）不再做模式判断与 legacy 回退；影子对比日志（出站 diff/入站标记/action dry-run）与 `ShadowDryRun`/`dryRun` 机制整段移除；`main.go` bootstrap 失败改为记录错误日志后退出进程（不再降级 legacy 语义）
+- **影响**：旧 `config.yml` 含 `arch_mode` 行按非严格 yaml 正常解析、静默忽略；`shadow` 模式不可用；legacy 业务实现代码保留未删（不可达代码），待专项清理
+- **测试**：`config/config_test.go` 新增旧配置含 `arch_mode` 行正常解析断言；各衔接处/parity 测试去模式注入并按一律新链改写；`go build ./...`、`go vet ./...`、`go test ./...` 通过
 
 ---
 

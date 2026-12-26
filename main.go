@@ -236,20 +236,19 @@ func main() {
 		// state 衔接处：注入 echo 仓储实现（与 config bootstrap 无关，始终可用）。
 		handlers.SetStateRepositories(staterepo.NewEchoSequenceRepository(), staterepo.NewEchoContextRepository())
 
-		// 分层架构装配：加载 config 快照并注入新旧两路（arch_mode 逐请求切换）。
-		// 失败时降级：打印日志，继续用 legacy 语义（不 panic）。
-		if mgr, err := configbootstrap.Bootstrap("config.yml"); err != nil {
-			log.Printf("Warning: 分层架构 config bootstrap 失败，降级 legacy 语义: %v", err)
-		} else {
-			snap := mgr.Snapshot()
-			handlers.SetOutboundService(outbound.NewServiceWithConfig(
-				qq.NewQQSender(api, apiV2),
-				outbound.DefaultRetryPolicy(qq.NewClassifier()),
-				configbootstrap.OutboundConfigFrom(snap),
-			))
-			handlers.SetMediaService(media.NewService(nil), configbootstrap.MediaPolicyFrom(snap))
+		// 分层架构装配：加载 config 快照并注入出站/媒体服务（消息链路一律走新链）。
+		// 失败时立即退出：不再存在 legacy 回退语义。
+		mgr, berr := configbootstrap.Bootstrap("config.yml")
+		if berr != nil {
+			log.Fatalf("分层架构 config bootstrap 失败: %v", berr)
 		}
-		log.Printf("arch_mode=%s", config.GetArchMode())
+		snap := mgr.Snapshot()
+		handlers.SetOutboundService(outbound.NewServiceWithConfig(
+			qq.NewQQSender(api, apiV2),
+			outbound.DefaultRetryPolicy(qq.NewClassifier()),
+			configbootstrap.OutboundConfigFrom(snap),
+		))
+		handlers.SetMediaService(media.NewService(nil), configbootstrap.MediaPolicyFrom(snap))
 
 		configURL := config.GetDevelop_Acdir()
 		fix11300 := config.GetFix11300()

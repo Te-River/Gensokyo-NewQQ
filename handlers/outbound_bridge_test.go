@@ -9,7 +9,7 @@ import (
 )
 
 // TestOutbound 验证 A 包出站桥：foundItems → OutboundCommand → Parts → foundItems
-// 的往返一致性（shadow diff 的核心），以及 reply/wakeup 语义的保留。
+// 的往返一致性，以及 reply/wakeup 语义的保留。
 func TestOutbound(t *testing.T) {
 	target := identity.ResolvedTarget{
 		Kind:  identity.TargetGroup,
