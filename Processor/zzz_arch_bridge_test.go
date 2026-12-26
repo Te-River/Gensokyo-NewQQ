@@ -1,6 +1,6 @@
 package Processor
 
-// 本文件是 tester 对入站接缝（B 包）的独立验证网：
+// 本文件是 tester 对入站衔接处（B 包）的独立验证网：
 //   - legacy：dispatchInbound 只走 legacyBroadcast，不触发 new 发布；
 //   - shadow：legacyBroadcast 保留，并打印 "[arch] shadow inbound" 标记，不发布；
 //   - new：不走 legacyBroadcast，经 BroadcastSender 发布到 forward-WS 客户端；

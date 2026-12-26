@@ -9,7 +9,7 @@ import (
 // Walker：Phase1 Resolve（纯解析）+ Phase3 Splice（单遍前向拼接）。
 // 禁止二次扫描：Splice 是最后一次文本操作，Replacement/Found 值不回炉重扫。
 
-// Parse 是对外主入口：三输入归一 → 纯解析 → 拼接。
+// Parse 是对外主入口：三输入统一转换 → 纯解析 → 拼接。
 // 动作码只产出 PendingAction，由调用方在原时序点 ExecutePending。
 func Parse(in Input, d *Deps) (string, map[string][]string, []PendingAction, error) {
 	doc, err := Normalize(in)

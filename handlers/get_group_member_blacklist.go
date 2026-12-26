@@ -53,7 +53,7 @@ func GetGroupMemberBlacklist(client callapi.Client, api openapi.OpenAPI, apiv2 o
 
 	resp := GroupMemberBlacklistResponse{NextCursor: list.NextCursor, Users: []BlacklistUserItem{}}
 	for _, user := range list.Users {
-		// 黑名单成员 openid → 虚拟 user_id（与入站上报口径一致,可直接回传增删接口）
+		// 黑名单成员 openid → 虚拟 user_id（与入站上报标准一致,可直接回传增删接口）
 		userID, err := idmap.StoreIDv2(user.MemberOpenID)
 		if err != nil {
 			// 反查失败跳过该条目,避免 user_id=0 进入响应被误用

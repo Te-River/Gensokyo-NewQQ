@@ -26,7 +26,7 @@
 | `send_group_forward_msg` | send_group_forward_msg.go | `q群 (Group Chat)` | 发送合并转发消息。 |
 | `set_group_ban` | set_group_ban.go | `q群 (Group Chat)` | 单人禁言，`duration` 秒数（0=解除禁言）。与 `[CQ:set_group,action=ban]` 共享实现底层。 |
 | `set_group_whole_ban` | set_group_whole_ban.go | `q群 (Group Chat)` | ⚠️ **固定失败**：官方 POST /restrict_chat_setting 无全员禁言写入字段，返回 retcode 100。与 `[CQ:set_group,action=whole_ban]` 共享实现底层。 |
-| `set_group_kick` | set_group_kick.go | `q群 (Group Chat)` | 批量移出群成员（单批≤20，`user_id`/`user_ids` 二选一、可合并去重），可同步拉黑。与 `[CQ:set_group,action=kick]` 共享实现底层。 |
+| `set_group_kick` | set_group_kick.go | `q群 (Group Chat)` | 批量移出群成员（单批≤20，`user_id`/`user_ids` 二选一、可合并去重）。拉黑走 `set_group_member_blacklist`（kick 的 `add_blacklist` 参数已随官方接口移除）。与 `[CQ:set_group,action=kick]` 共享实现底层。 |
 | `set_group_card` | set_group_card.go | `-` | QQ 官方 API 未提供设置群名片接口，明确失败回执（retcode 100）。 |
 | `.handle_quick_operation` | handle_quick_operation.go | `-` | OneBot 快速操作。 |
 | `.handle_quick_operation_async` | handle_quick_operation_async.go | `-` | OneBot 快速操作的 async action 名称。 |

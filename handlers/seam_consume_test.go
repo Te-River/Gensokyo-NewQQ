@@ -1,6 +1,6 @@
 package handlers
 
-// 本文件钉死 S4/S6 接缝的"已消费"语义：
+// 本文件钉死 S4/S6 衔接处的"已消费"语义：
 //   - arch_mode=new 时 readLocalMedia 经 MediaService.Prepare；
 //   - arch_mode=new 时 nextMappingSeq 经注入的 SequenceRepository；
 //   - arch_mode=legacy 时两者均回退 legacy（不触碰注入件）。

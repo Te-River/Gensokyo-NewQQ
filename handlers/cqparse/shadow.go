@@ -16,7 +16,7 @@ import (
 const shadowDiffMaxRunes = 200
 
 // ShadowCompare 对比新旧解析结果；legacyText 为 legacy 产物正文
-// （动作码尚未移除，对比前先剥离动作码区间对齐口径）。
+// （动作码尚未移除，对比前先剥离动作码区间对齐标准）。
 func ShadowCompare(legacyText string, legacyItems map[string][]string, newText string, newItems map[string][]string, newPendings []PendingAction) {
 	// 修 Minor：legacyText 只 Tokenize 一次，剥离与动作提取复用同一文档
 	doc := Tokenize(legacyText)

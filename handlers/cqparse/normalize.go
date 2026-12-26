@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Normalize 将三种入口消息形态归一化为 Token 文档（架构设计 §5）。
+// Normalize 将三种入口消息形态统一转换为 Token 文档（架构设计 §5）。
 // 段数组/TRSS 直产 Token，不经字符串往返，杜绝二次转义。
 func Normalize(in Input) (Doc, error) {
 	switch in.Kind {

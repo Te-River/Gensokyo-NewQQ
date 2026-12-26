@@ -6,7 +6,7 @@
 
 `[CQ:record]` 用于发送和接收语音消息。Gensokyo 会将语音文件自动转码为 silk 格式后上传至 QQ CDN。
 
-`[CQ:voice]` 是 `[CQ:record]` 的**同义别名**：与 `record` 走同一处理分支，内部键归一为 `*_record`（`handlers/cqparse/handlers_media.go:27` 注册 `voice`、`:46-50` 归一键）。
+`[CQ:voice]` 是 `[CQ:record]` 的**同义别名**：与 `record` 走同一处理分支，内部键统一转成 `*_record`（`handlers/cqparse/handlers_media.go:27` 注册 `voice`、`:46-50` 统一键名）。
 
 范围：`q群 (Group Chat)` / `C2C (私聊)`
 

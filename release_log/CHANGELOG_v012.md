@@ -2,6 +2,8 @@
 
 > 自 Release011 以来的所有变更。本轮合并 main 与 Pr-Edit 两条线：Pr-Edit 侧补齐 QQ 官方 API v2 全部群聊接口（文档全量遍历确认共 17 个）并接入入群申请事件（`GROUP_JOIN_REQUEST`）；main 侧包含语音上传修复、@Bot 剥离改进、分阶段重构基础设施（PR #49）等既有变更。
 
+> 📝 2026-12-26：应维护者要求做过平实化改写（黑话换成白话），事实、数字与结论未变。
+
 ---
 
 ## 🆕 新功能
@@ -438,7 +440,7 @@ Test job 的 `go vet ./...` 与 `go test ./... -count=1` 步骤此前在 CI 中�
 - `MessageContextRepository`：owner+key 隔离 + TTL 过期校验
 - `IdentityRepository` 复用 P3 的 IdentityResolver
 
-### 全局配置依赖收口（P11）
+### 全局配置依赖统一收敛（P11）
 
 - 验证 `internal/` + `adapter/` 全部无 `config` import
 - outbound 增加 `OutboundConfig` 构造注入

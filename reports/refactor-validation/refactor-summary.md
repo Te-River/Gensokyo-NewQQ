@@ -1,5 +1,7 @@
 # 石山重构 — 阶段总结（P2~P13 + V1~V5）
 
+> 📝 2026-12-26：应维护者要求做过平实化改写（黑话换成白话），事实、数字与结论未变。
+
 ```
 STATUS: 基础设施阶段全部完成；生产切换 + 真实联调待独立任务执行
 ```
@@ -80,5 +82,5 @@ internal/infrastructure/config  →  Snapshot/Manager
 1. 生产接入（逐段 shadow-compare：parser → outbound → inbound → action → repository）
 2. 真实 QQ/OneBot 联调矩阵（V5）+ `docs/testing/manual-matrix.md`
 3. 稳定测试周期
-4. P13 破坏性删除 + P11 全局 getter 收口 + dead code 清理
+4. P13 破坏性删除 + P11 全局 getter 统一收敛 + dead code 清理
 5. Linux race gate + govulncheck（V3）

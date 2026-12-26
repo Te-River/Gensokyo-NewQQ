@@ -21,7 +21,7 @@ const (
 	SourceGroupMemberRemove                  // 群成员移除
 )
 
-// DomainEvent 归一化后的入站领域事件。
+// DomainEvent 统一转换后的入站领域事件。
 // Raw 携带原始 QQ DTO（仅 QQ Adapter 消费，业务层不依赖）。
 // Payload 携带 legacy 构造的 OneBot 上报 map（逐字节复用 legacy payload 构造，
 // 避免 Publisher 重复实现导致字段漂移）；nil 时 Publisher 回退最小构造。

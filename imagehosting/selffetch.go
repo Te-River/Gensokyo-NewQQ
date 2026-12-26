@@ -21,10 +21,10 @@ var shortLivedImageHostSuffixes = []string{"chatglm.cn"}
 // 包级变量便于单测注入小上限；超限视为自取失败，由调用方走降级语义。
 var selfFetchMaxBytes int64 = 20 * 1000 * 1000
 
-// selfFetchTimeout 单次自取的总超时（覆盖整条重定向链与读体），与 providerHTTPClient 同口径。
+// selfFetchTimeout 单次自取的总超时（覆盖整条重定向链与读体），与 providerHTTPClient 同一标准。
 const selfFetchTimeout = 30 * time.Second
 
-// selfFetchMaxHops 自取的重定向跳数上限（不含首跳），与 handlers 包级 httpClient 的口径一致。
+// selfFetchMaxHops 自取的重定向跳数上限（不含首跳），与 handlers 包级 httpClient 的标准一致。
 const selfFetchMaxHops = 10
 
 // resolveMaxHops 直链解析的重定向跳数上限（不含首跳）：短签名外链的正常形态是 1 跳
@@ -38,14 +38,14 @@ const resolveTimeout = 10 * time.Second
 const selfFetchUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
 
 // SSRFGuard 是 FetchBytes 的 SSRF 判定回调：入参为即将访问的完整 URL，返回 true 表示禁止访问。
-// 生产口径由消费方注入（handlers 包复用其既有的 isPrivateOrLoopback，含域名解析），
-// 本包不内置判据，避免同一口径在两处各写一遍。
+// 生产标准由消费方注入（handlers 包复用其既有的 isPrivateOrLoopback，含域名解析），
+// 本包不内置判据，避免同一标准在两处各写一遍。
 type SSRFGuard func(rawURL string) bool
 
 // IsShortLivedImageURL 判断图片 URL 是否为需要仓库内自取转传的短签名外链。
 // 入参可以是完整 URL，也可以是 legacy foundItems 已剥离 scheme 的形式。
 // 按 host 边界判定：host 等于清单域名、或以 ".域名" 后缀结尾（覆盖 t1./pfiles. 等子域）才为真，
-// evil-chatglm.cn.example.com 这类拼接口径不会误判。
+// evil-chatglm.cn.example.com 这类拼接方式不会误判。
 func IsShortLivedImageURL(u string) bool {
 	host := imageURLHost(u)
 	if host == "" {
@@ -85,7 +85,7 @@ func imageURLHost(raw string) string {
 }
 
 // ensureFetchScheme 还原自取用的完整 URL：
-//   - 已带 scheme 且 Host 可解析：原样返回（scheme 的大小写由 Go 的 url.Parse 归一化，
+//   - 已带 scheme 且 Host 可解析：原样返回（scheme 的大小写由 Go 的 url.Parse 统一转换，
 //     真正非法的形态交给 Do 报错，由调用方降级）；
 //   - 协议相对形态（"//host/path"）：补 https；
 //   - legacy foundItems 剥离 scheme 的裸域形态：按 https 补全（短签名图床外链均为 https）；
@@ -167,7 +167,7 @@ func FetchBytes(raw string, reject SSRFGuard) ([]byte, error) {
 // 不读任何正文——短链的 302 目标就是 OSS 预签名直链（约 15 分钟有效），出站只需要这个 URL，
 // 下载整图纯属白费内存与带宽（QQ 拉取成功后会自行转存）。
 //
-// reject 与 FetchBytes 同口径：首跳与每一跳重定向都复检，命中即拒绝——被污染的图床域名
+// reject 与 FetchBytes 同一标准：首跳与每一跳重定向都复检，命中即拒绝——被污染的图床域名
 // 可以把跳转指向 169.254.169.254 等内网元数据地址，读侧外带同样成立，不能走裸 client。
 // reject 为 nil 视为调用方疏漏，直接报错。
 //

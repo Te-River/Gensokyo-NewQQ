@@ -15,14 +15,14 @@ import (
 	"github.com/tencent-connect/botgo/dto"
 )
 
-// Normalizer 把 botgo DTO 归一化为 DomainEvent（实现 inbound.EventNormalizer）。
+// Normalizer 把 botgo DTO 统一转换为 DomainEvent（实现 inbound.EventNormalizer）。
 //
 // 覆盖范围与 event.EventSource 的 7 个取值对齐；DTO 无法判别或未覆盖的事件
 // （inline search / join request / msg reject / friend add-del 等）返回 error，
 // 由 Processor 侧回退 legacy 广播。
 type Normalizer struct{}
 
-// NewNormalizer 创建 QQ 入站归一化器。
+// NewNormalizer 创建 QQ 入站事件转换器。
 func NewNormalizer() *Normalizer { return &Normalizer{} }
 
 // MemberEvent 包装 GroupMemberEvent 与其事件类型。
@@ -113,7 +113,7 @@ func groupMemberEvent(d *MemberEvent) (event.DomainEvent, error) {
 // incomingAtRe 匹配入站 <@OpenID>（与 handlers 的 at 正则一致）。
 var incomingAtRe = regexp.MustCompile(`<@!?([0-9A-Fa-f]+)>`)
 
-// textMessage 把原始正文归一化为单一 TextPart，并做 <@OpenID>→[CQ:at,qq=虚拟ID] 转换，
+// textMessage 把原始正文统一转换为单一 TextPart，并做 <@OpenID>→[CQ:at,qq=虚拟ID] 转换，
 // 与 legacy 入站（handlers.RevertTransformedText）保持一致。
 func textMessage(content string) message.ParsedMessage {
 	return message.ParsedMessage{Parts: []message.MessagePart{message.TextPart{Text: convertIncomingAt(content)}}}

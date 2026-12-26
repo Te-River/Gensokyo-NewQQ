@@ -16,7 +16,7 @@ import (
 )
 
 // allowAllGuard 放行全部目标：以下用例只验自取链本身的行为（两跳跟随、UA、状态码、大小上限）。
-// SSRF 判据由调用方注入（生产口径是 handlers.isPrivateOrLoopback，本包不内置），
+// SSRF 判据由调用方注入（生产标准是 handlers.isPrivateOrLoopback，本包不内置），
 // 判据生效与否由后面三个 reject 用例钉死。
 var allowAllGuard SSRFGuard = func(string) bool { return false }
 
@@ -29,7 +29,7 @@ func rejectHosts(hosts ...string) SSRFGuard {
 	return func(rawURL string) bool {
 		parsed, err := url.Parse(rawURL)
 		if err != nil {
-			return true // 解析失败一律拒绝，与 isPrivateOrLoopback 同口径
+			return true // 解析失败一律拒绝，与 isPrivateOrLoopback 同一标准
 		}
 		return blocked[strings.ToLower(parsed.Hostname())]
 	}
@@ -74,8 +74,8 @@ func TestIsShortLivedImageURL(t *testing.T) {
 	}
 }
 
-// TestEnsureFetchScheme 自取 URL 的 scheme 补全口径：判据同样是「解析结果有无 Host」，
-// 不再是 Contains(raw,"//")；已带 scheme 的值原样交给 http（大小写混拼由 Go 归一化）。
+// TestEnsureFetchScheme 自取 URL 的 scheme 补全标准：判据同样是「解析结果有无 Host」，
+// 不再是 Contains(raw,"//")；已带 scheme 的值原样交给 http（大小写混拼由 Go 统一转换）。
 func TestEnsureFetchScheme(t *testing.T) {
 	cases := []struct {
 		in, want string
@@ -223,7 +223,7 @@ func TestFetchBytesRedirectHopLimit(t *testing.T) {
 }
 
 // TestFetchBytesMixedCaseSchemeDegradesSafely 大小写混拼的 scheme（htTps://）：
-// Go 的 url.Parse 会把 scheme 归一化为 https（不会静默降级成明文 HTTP），
+// Go 的 url.Parse 会把 scheme 统一转换为 https（不会静默降级成明文 HTTP），
 // 对明文 httptest 服务发 https 必然失败 → 返回错误由调用方降级原外链，不 panic。
 func TestFetchBytesMixedCaseSchemeDegradesSafely(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

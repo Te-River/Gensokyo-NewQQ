@@ -25,7 +25,7 @@ const (
 // 拼接进 Doc.Source 后的位置填充（零宽或片段区间），保证 Splice 统一。
 type Span struct{ Start, End int }
 
-// Token 是归一化后的最小解析单元。
+// Token 是统一转换后的最小解析单元。
 type Token struct {
 	Kind   Kind
 	Action string            // 小写规范形（image/markdown/set_group…）
@@ -56,7 +56,7 @@ const (
 	InputMap
 )
 
-// Input 是三输入归一化的统一入口参数（架构设计 §3/§5）。
+// Input 是三种输入统一转换后的入口参数（架构设计 §3/§5）。
 type Input struct {
 	Kind     InputKind
 	String   string

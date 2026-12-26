@@ -48,13 +48,13 @@ func SetGroupAddRequest(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 	return sendActionResult(client, message, "", 0)
 }
 
-// 回执码口径（与 Rust 侧对齐）：1400 参数/协议错误（含 id 反查失败），1500 上游/内部失败。
-// 上游失败复用 message_parser.go 的 sendFailRetCode；历史 handler 仍沿用旧口径 100，新增分支请用这两个常量。
+// 回执码标准（与 Rust 侧对齐）：1400 参数/协议错误（含 id 反查失败），1500 上游/内部失败。
+// 上游失败复用 message_parser.go 的 sendFailRetCode；历史 handler 仍沿用旧标准 100，新增分支请用这两个常量。
 const sendParamRetCode = 1400
 
 // paramsID 安全读取 Params 里的 id 字段（user_id / group_id / message_id）：nil 与非 string 一律视为空串。
 //
-// JSON 入参路径本来就是安全的——ParamsContent.UnmarshalJSON 会把缺失字段归一为 ""（非 nil），
+// JSON 入参路径本来就是安全的——ParamsContent.UnmarshalJSON 会把缺失字段统一转为 ""（非 nil），
 // 所以解码出来的 id 一定是 string。但内部代码（CQ 解析、事件转 action、webhook 转发）会直接
 // 构造 callapi.ActionMessage，此时这些字段可能仍是 nil 或其他类型；旧写法
 // message.Params.UserID.(string) 在这种输入上直接 panic，RecoverPanic 只兜住不至于崩溃，

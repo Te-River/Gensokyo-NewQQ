@@ -9,7 +9,7 @@ import (
 // 这些用例锁住「放宽的边界」，避免放宽外溢成全局宽松或把 put_interaction 的兼容收回。
 
 // TestActionMessageUnmarshalPostTypePutInteractionAcceptsNumberAndString 断言两种写法
-// 都能通过解析（不再落到收包层的 1400），归一结果一致。
+// 都能通过解析（不再落到收包层的 1400），统一转换结果一致。
 func TestActionMessageUnmarshalPostTypePutInteractionAcceptsNumberAndString(t *testing.T) {
 	cases := []struct {
 		name     string

@@ -11,7 +11,7 @@ import (
 	"github.com/tencent-connect/botgo/dto/keyboard"
 )
 
-// kbWithPermission 构造只含一个按钮的 keyboard，便于断言 permission 归一结果。
+// kbWithPermission 构造只含一个按钮的 keyboard，便于断言 permission 统一转换结果。
 func kbWithPermission(pt keyboard.PermissionType, userIDs []string) *keyboard.MessageKeyboard {
 	return &keyboard.MessageKeyboard{
 		Content: &keyboard.CustomKeyboard{
@@ -84,7 +84,7 @@ func mdFoundItems(pt keyboard.PermissionType, userIDs []string) map[string][]str
 }
 
 // TestNormalizeC2CKeyboardPermissionAllTypes C2C 单聊只支持 permission.type=2：
-// 指定用户（0，含空名单）/仅管理者（1）/指定身份组（3）一律归一为 2，type=2 保持原样。
+// 指定用户（0，含空名单）/仅管理者（1）/指定身份组（3）一律统一转为 2，type=2 保持原样。
 func TestNormalizeC2CKeyboardPermissionAllTypes(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -127,7 +127,7 @@ func TestResolvePlaceholderUserIDsKeepsPermissionType(t *testing.T) {
 }
 
 // TestSendPrivateMsgEmbeddedKeyboardPermissionType3 私聊 markdown 段内嵌 keyboard 的 type=3
-// （指定身份组，仅频道可用）应归一为 type=2，specify_user_ids 保留。
+// （指定身份组，仅频道可用）应统一转为 type=2，specify_user_ids 保留。
 func TestSendPrivateMsgEmbeddedKeyboardPermissionType3(t *testing.T) {
 	mock := &mockMDSendOpenAPI{}
 	client := &mdGateTestClient{}
@@ -164,7 +164,7 @@ func TestSendPrivateMsgEmbeddedKeyboardPermissionType3(t *testing.T) {
 }
 
 // TestSendPrivateMsgStandaloneKeyboardPermissionType1 私聊独立 [CQ:keyboard] 的 type=1
-// （仅管理者）应归一为 type=2。
+// （仅管理者）应统一转为 type=2。
 func TestSendPrivateMsgStandaloneKeyboardPermissionType1(t *testing.T) {
 	mock := &mockMDSendOpenAPI{}
 	client := &mdGateTestClient{}
@@ -201,7 +201,7 @@ func TestSendPrivateMsgStandaloneKeyboardPermissionType1(t *testing.T) {
 }
 
 // TestGeneratePrivateMessageKeyboardPermissionType 覆盖 generatePrivateMessage 的 markdown 分支
-// （send_private_msg_wakeup 等路径共用）：type=0 带名单应归一为 type=2。
+// （send_private_msg_wakeup 等路径共用）：type=0 带名单应统一转为 type=2。
 func TestGeneratePrivateMessageKeyboardPermissionType(t *testing.T) {
 	mock := &mockMDSendOpenAPI{}
 	found := mdFoundItems(keyboard.PermissionTypeSpecifyUserIDs, []string{"openid-a"})
@@ -259,7 +259,7 @@ func TestSendGroupMsgEmbeddedKeyboardKeepsPermissionType(t *testing.T) {
 }
 
 // TestSendFoundItemsGroupKeepsKeyboardPermissionType 新链群聊（applyGroupMarkdownKeyboard）：
-// permission.type=0 保持不动，不做 C2C 归一化。
+// permission.type=0 保持不动，不做 C2C 统一转换。
 func TestSendFoundItemsGroupKeepsKeyboardPermissionType(t *testing.T) {
 	mock := &mockMDSendOpenAPI{}
 	found := mdFoundItems(keyboard.PermissionTypeSpecifyUserIDs, []string{"openid-a"})

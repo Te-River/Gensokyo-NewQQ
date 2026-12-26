@@ -54,7 +54,7 @@ var (
 )
 
 // selfFetchImageURL 还原 legacy foundItems 剥离 scheme 后的完整 URL：
-// url_image 消费点补 http、url_images 消费点补 https（与原直传分支口径一致）；
+// url_image 消费点补 http、url_images 消费点补 https（与原直传分支标准一致）；
 // 已带 scheme 的值（cqparse avatar 全 URL 透传形态）原样返回。
 func selfFetchImageURL(value, defaultScheme string) string {
 	if strings.HasPrefix(value, "http://") || strings.HasPrefix(value, "https://") {

@@ -213,7 +213,7 @@ func stubDeleteGroupMsgDependencies(t *testing.T) func() {
 }
 
 // TestDeleteGroupMsgStringOb11SkipsMessageIDLookup string_ob11 下 msg_id 就是真实 ID：
-// 不得按虚拟号反查（原来会因查不到映射而撤回失败），与 delete_msg 同口径。
+// 不得按虚拟号反查（原来会因查不到映射而撤回失败），与 delete_msg 同一标准。
 func TestDeleteGroupMsgStringOb11SkipsMessageIDLookup(t *testing.T) {
 	restore := stubDeleteGroupMsgDependencies(t)
 	defer restore()

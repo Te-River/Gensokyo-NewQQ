@@ -26,7 +26,7 @@
 
 官方 2026-12-18 下线 `GROUP_MSG_RECEIVE` / `GROUP_MSG_REJECT`，合并为 `GROUP_BOT_RECV_SCOPE_CHANGE`：payload 增 `bot_openid` 与 `recv_msg_setting` / `previous_recv_msg_setting`（三态 `all` / `only_mention` / `mention_and_context`，方向由前后值表达）：
 
-- **修改**：全链落地——`botgo/event/event.go` 事件常量 + intent 映射 → `botgo/dto`（`GroupBotRecvScopeChangeEvent`）→ `botgo/event/register.go` handler 类型与分发 → `Processor/ProcessGroupBotRecvScopeChange.go`（新增，存储 event_id + 观测日志）→ `main.go` 注册（`GroupBotRecvScopeChangeHandler`，经 `enabled_handlers` 开关）
+- **修改**：全链实现——`botgo/event/event.go` 事件常量 + intent 映射 → `botgo/dto`（`GroupBotRecvScopeChangeEvent`）→ `botgo/event/register.go` handler 类型与分发 → `Processor/ProcessGroupBotRecvScopeChange.go`（新增，存储 event_id + 观测日志）→ `main.go` 注册（`GroupBotRecvScopeChangeHandler`，经 `enabled_handlers` 开关）
 - **影响**：旧 `GroupMsgReceiveHandler` / `GroupMsgRejectHandler` 保留为兼容回退 + 观测日志（官方实际停推日未公布）；config 零新增字段（复用旧三字段语义，老 `config.yml` 零改动可跑）；新旧事件真实投递与双推观测待联调确认
 - **测试**：`Processor/zzzzz_recv_scope_change_test.go`、`botgo/dto/websocket_event_new_group_events_test.go`
 
@@ -44,14 +44,14 @@
 
 ### 群公告接口：`get_group_announces`（2026-12-25）
 
-- **修改**：fork 新增 `GetGroupAnnounces`（官方 `GET /v2/groups/{group_openid}/announces`，30QPS，`cursor` / `limit` 默认 10 上限 50，错误码 `11253` 仅白名单；`botgo/openapi/v2/group.go` + v1 stub `botgo/openapi/v1/group.go` / `botgo/openapi/iface.go`）；OneBot 新 action `get_group_announces`（`handlers/get_group_announces.go`：`group_id` 必选，响应 `announces[]` + `next_cursor`，nil 归一 `[]`）
+- **修改**：fork 新增 `GetGroupAnnounces`（官方 `GET /v2/groups/{group_openid}/announces`，30QPS，`cursor` / `limit` 默认 10 上限 50，错误码 `11253` 仅白名单；`botgo/openapi/v2/group.go` + v1 stub `botgo/openapi/v1/group.go` / `botgo/openapi/iface.go`）；OneBot 新 action `get_group_announces`（`handlers/get_group_announces.go`：`group_id` 必选，响应 `announces[]` + `next_cursor`，nil 统一转成 `[]`）
 - **影响**：`GroupAnnouncement` 8 字段——`content` / `publish_time`（RFC3339）/ `pinned` / `publisher_openid` / `publisher_name` / `read_count` / `images` / `type`（`announcement` 公告 / `instruction` 入群须知，入群须知仅首页返回且排在最前）；官方响应结构与 cursor 格式待联调确认
 - **文档**：新增 `docs/api/扩展api/扩展api-get_group_announces.md`
 
 ### `send_private_msg` 新可选参数 `suggest_prompt`（2026-12-25）
 
-- **修改**：字符串数组参数（`callapi/callapi.go` `Params.SuggestPrompts`，wire 名 `suggest_prompt` 单数，经官方核验）；校验 ≤3 条、每条 ≤20 Unicode 码点、非空白，违规回 `retcode:1400` 回执（`handlers/send_private_msg.go` 的 `mapSuggestPrompts`）；适用文本 / Markdown / 流式路径；流式仅终片（`InputState=20`）携带且不再发 10（官方口径「仅 20 可携带」）；新链（`arch_mode=new`）经 `internal/application/outbound/command.go` 的 `OutboundMessage.SuggestPrompts` 透传至 `adapter/qq/sender.go` → `SendFoundItemsPrivate`；`send_private_msg_wakeup` 路径不携带（范围外，Minor-1 清理后钉死）；文本 + `[CQ:card]` 转 `MsgType=8` 时不附（防官方 `40061001` 拒整条）
-- **影响**：流式 20 片形态待联调抓包确认；新链端到端真实建议下发待联调确认；官方口径「20 汉字」vs 仓库实现 Unicode 码点差异待联调确认
+- **修改**：字符串数组参数（`callapi/callapi.go` `Params.SuggestPrompts`，wire 名 `suggest_prompt` 单数，经官方核验）；校验 ≤3 条、每条 ≤20 Unicode 码点、非空白，违规回 `retcode:1400` 回执（`handlers/send_private_msg.go` 的 `mapSuggestPrompts`）；适用文本 / Markdown / 流式路径；流式仅终片（`InputState=20`）携带且不再发 10（官方说法「仅 20 可携带」）；新链（`arch_mode=new`）经 `internal/application/outbound/command.go` 的 `OutboundMessage.SuggestPrompts` 透传至 `adapter/qq/sender.go` → `SendFoundItemsPrivate`；`send_private_msg_wakeup` 路径不携带（范围外，Minor-1 清理后钉死）；文本 + `[CQ:card]` 转 `MsgType=8` 时不附（防官方 `40061001` 拒整条）
+- **影响**：流式 20 片形态待联调抓包确认；新链端到端真实建议下发待联调确认；官方说法「20 汉字」vs 仓库实现 Unicode 码点差异待联调确认
 - **测试**：`handlers/phase2_suggest_prompt_test.go`、`handlers/phase2_suggest_prompt_newchain_test.go`、`handlers/send_stream_finish_test.go`
 
 ### `[CQ:at,qq=all]` @全体渲染（官方 2026-12-11 新增，2026-12-25 接入）
@@ -63,14 +63,14 @@
 ### 单聊图文卡片（`msg_type=8`）支持（官方 2026-10-28，2026-12-25 接入）
 
 - **修改**：`send_private_msg` / `send_private_msg_wakeup` 支持 `msg_type=8` 图文卡片，`[CQ:card]` 内联转换、纯卡片、wakeup 卡三路（`send_private_msg_wakeup` 原「丢弃 + warn」现支持）；`tuwen` 字段 `title`（1-50）/ `description`（1-200）/ `url`、`pic_url`（https，≤1024）经官方文档核验与群聊逐字段一致
-- **影响**：卡片 `title` / `desc` 长度仓库不校验（与群聊既有口径一致，官方报错经回执可见）
+- **影响**：卡片 `title` / `desc` 长度仓库不校验（与群聊既有标准一致，官方报错经回执可见）
 - **测试**：`handlers/phase2_c2c_card_test.go`
 
 ---
 
 ## 🐛 修复
 
-### 主动消息频控日志口径修正（2026-12-11）
+### 主动消息频控日志的过期说法修正（2026-12-11）
 
 `lazymessage_id` 模式的主动消息日志仍写「群聊每月 4 次机会」，与 QQ 官方现行频控不符：
 
@@ -106,4 +106,10 @@
 
 ## ✅ 提交记录
 
-> 本轮变更尚未提交，待提交后回填（格式 `<hash>  <subject>`，新到旧）。
+```
+807d12a  feat: QQ 官方 API v2 2026-11~12 更新对接（P0 事件迁移 + P1 dto 补齐 + P2 新功能）
+b1d2fb6  test: 40034105 诊断测试隔离并补 bot_state 反查失败用例
+8e67208  refactor: 40034105 诊断按 review 收口（身份判断/反查/去重）
+148df27  chore: 新增 Issue 模板，要求设备类型与 Release 版本
+af523ad  fix: 群聊主动消息 40034105 自动诊断并修正过期频控口径
+```

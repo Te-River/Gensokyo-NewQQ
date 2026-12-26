@@ -2,6 +2,8 @@
 
 > 🚀 **已封版**：Release016 已封版（轻量 tag `Release016`），后续变更请记录到 [CHANGELOG_v017.md](./CHANGELOG_v017.md)。
 
+> 📝 2026-12-26：应维护者要求做过平实化改写（黑话换成白话），事实、数字与结论未变。
+
 > 自 Release015 以来的所有变更。
 
 ---
@@ -13,7 +15,7 @@
 生产主链接入 `internal/`（`application/`、`domain/`、`infrastructure/`）+ `adapter/`（`qq/`、`onebot/`、`media/`、`state/`、`identity/`）分层架构，与 legacy 两路同时装配，按 `arch_mode` 逐请求切换，legacy 保留回退：
 
 - **配置**：新增 `arch_mode`（`legacy|shadow|new`，默认 `new`）；逐请求读取、热重载即时生效，空值/非法值回退 `new`；`legacy` 一键回退，行为零变化
-- **六个接缝**：出站（`handlers/outbound_bridge.go`）、入站（`Processor/inbound_bridge.go`）、action（`callapi/dispatch_bridge.go`）、state（`handlers/state_bridge.go`）、config（`internal/infrastructure/config/bootstrap.go`）、media（`handlers/media_bridge.go`）；新链未注入/失败时自动落回 legacy
+- **六个衔接处**（新旧链路对接的位置）：出站（`handlers/outbound_bridge.go`）、入站（`Processor/inbound_bridge.go`）、action（`callapi/dispatch_bridge.go`）、state（`handlers/state_bridge.go`）、config（`internal/infrastructure/config/bootstrap.go`）、media（`handlers/media_bridge.go`）；新链未注入/失败时自动落回 legacy
 - **装配**：`main.go` 经 `configbootstrap.Bootstrap("config.yml")` 加载配置快照并注入新旧两路；bootstrap 失败时降级 legacy 语义（不 panic）
 
 ### 群管理三接口对齐官方现文档（2026-10-18）
@@ -39,7 +41,7 @@
 
 官方 `file_data` 二进制直传上限为 **5MB**，超过必须改走 URL 上传或分片上传：
 
-- **判据收敛**（`handlers/upload_helper.go` 的 `maxDirectFileDataBytes`，取值见下文「官方口径再对齐」）：`needsChunkedUpload` 判据只有一条——超过 5MB 即改走分片上传（`upload_prepare` → 预签名 PUT → `upload_part_finish` → 合并），群聊（`handlers/send_group_msg.go`）/ 单聊（`handlers/send_private_msg.go`）一致
+- **判据收敛**（`handlers/upload_helper.go` 的 `maxDirectFileDataBytes`，取值见下文「官方说法再对齐」）：`needsChunkedUpload` 判据只有一条——超过 5MB 即改走分片上传（`upload_prepare` → 预签名 PUT → `upload_part_finish` → 合并），群聊（`handlers/send_group_msg.go`）/ 单聊（`handlers/send_private_msg.go`）一致
 - **软限制降级为提示**：按类型软限制（图片 20MB / 视频 30MB / 语音 20MB / 文件 200MB）不再作为直传判据，仅打印"平台侧将降级为文件类型下发"日志；硬限制 200MB（`getHardLimit`）不变
 - **入口重构**：`images.CreateAndUploadMediaMessage` / `CreateAndUploadMediaMessagePrivate` 调用点统一换为 `handlers` 包内的 `createAndUploadMediaMessage` / `...Private` 包装（超限先分流，≤5MB 仍交 `images` 包走 `file_data` 直传）；`images/upload_api.go` 同步补充字段
 
@@ -77,7 +79,7 @@ QQ 官方 2026-11-16 起群消息事件的 `author` 新增 `member_nickname`（�
 QQ 官方 2026-11-16 新增 `GET /v2/users/{user_openid}/info`，返回用户昵称、是否允许主动推送与头像直链：
 
 - **新增**：`handlers/get_user_info.go` 注册 action `get_user_info`；`botgo` fork 增加 `dto.UserInfo` 与 `openapi.UserAPI.UserInfo`（v2 实现，v1 明确不支持）
-- **入参**：`{"user_id": <string|number>}`——虚拟号走 idmap 反查，32 位原生 openid 直接使用（与 `get_avatar` 同口径）
+- **入参**：`{"user_id": <string|number>}`——虚拟号走 idmap 反查，32 位原生 openid 直接使用（与 `get_avatar` 同一标准）
 - **回执**：成功 `{"retcode":0,"status":"ok","data":{"user_id"(原样回显),"username","allow_proactive_msg","avatar"},"message":""}`；上游失败 `retcode:1500` + `status:"failed"` + `data:null` + 上游错误文本；`user_id` 缺失/非法 `retcode:1400`
 - **测试**：`handlers/get_user_info_test.go` 覆盖缺参 1400 / 上游成功（`data` 四字段）/ 上游失败 1500
 
@@ -98,13 +100,13 @@ QQ 官方自 2026-11-17 起允许群消息事件的 `msg_id` 直接用于私聊�
 - **边界**：`message_id: "0"` 沿用主动推送约定（不设 `msg_id`，且不回落缓存）；`[CQ:active]` 仍强制清空 `msg_id` / `event_id`（优先级不变）；参数校验与回执形状不变
 - **测试**：`handlers/send_private_msg_msgid_reply_test.go`（显式 `message_id` 透传为 `MessageToCreate.MsgID`、`EventID` 为空）
 
-### 启动横幅品牌化与 WebUI 控制台地址口径（2026-11-08）
+### 启动横幅品牌化与 WebUI 控制台地址标准（2026-11-08）
 
-启动横幅品牌由 `Gensokyo ©` 改为 `Gensokyo-NewQQ - Te-River`，并把「控制台地址挂在哪个端口、什么条件下才有」落实成可核对的文档口径。
+启动横幅品牌由 `Gensokyo ©` 改为 `Gensokyo-NewQQ - Te-River`，并把「控制台地址挂在哪个端口、什么条件下才有」明确成可核对的文档标准。
 
 - **修改**：`main.go:668-672` 天蓝四行横幅——品牌行、`欢迎来到Gensokyo-NewQQ, 控制台地址: %s`、Logo、`欢迎来到Gensokyo-NewQQ, 公网控制台地址(需开放端口): %s`；首启未配置 `app_id`（仍为 `12345`）时另打印一行控制台地址 + `请完成机器人配置后重启框架。`（`:180-184`），随后照常打印四行横幅
 - **修改**：`template/config_template.go` 的 `title` 默认值同步改为 `Gensokyo-NewQQ - Te-River`（仅影响新生成配置，已有配置不动）；`sys/re.go` 的 `SetTitle` 注释样例同步
-- **口径**：`/webui` + `/webui/api/*` 挂在主 server（`0.0.0.0:<serverPort>`），端口取 `port`，`lotus: true` 时取 `backup_port`（`main.go:493-498`、`:606`）；仅当 `frp_port: "0"` 且 `disable_webui: false` 时注册，否则不注册并打印 `Either FRP port is set to '0' or WebUI is disabled.`（`:537-549`）；地址由 `config.ComposeWebUIURL` / `ComposeWebUIURLv2` 拼出，端口为 `443` 时自动用 `https`，公网那行取 `sys.GetPublicIP()`（`config/config.go:1226-1266`）
+- **标准**：`/webui` + `/webui/api/*` 挂在主 server（`0.0.0.0:<serverPort>`），端口取 `port`，`lotus: true` 时取 `backup_port`（`main.go:493-498`、`:606`）；仅当 `frp_port: "0"` 且 `disable_webui: false` 时注册，否则不注册并打印 `Either FRP port is set to '0' or WebUI is disabled.`（`:537-549`）；地址由 `config.ComposeWebUIURL` / `ComposeWebUIURLv2` 拼出，端口为 `443` 时自动用 `https`，公网那行取 `sys.GetPublicIP()`（`config/config.go:1226-1266`）
 - **影响**：控制台访问路径不变（仍为 `/webui`），仅品牌文案与首启提示可见
 
 ---
@@ -140,7 +142,7 @@ QQ 官方自 2026-11-17 起允许群消息事件的 `msg_id` 直接用于私聊�
 改前：`group_openids` / `group_ids` 原样上行，插件传虚拟群号（如 `499967395`）时该号被当群 OpenID 发出，官方侧匹配不到任何群。
 
 - **修改**：`handlers/join_approval_strategy.go` 新增 `resolveJoinApprovalGroupOpenIDs` / `resolveJoinApprovalGroupOpenID` —— `group_openids` 与 `group_ids` 的每个值统一按「32 位 openid（`identity.IsOpenID`）直通 / 否则 `idmap.RetrieveRowByIDv2` 反查」处理
-- **修改**：官方 dto 的 `group_ids` 是 `[]uint64`（真实群号），而 Gensokyo 的虚拟群号不是真实群号、bot API 也拿不到真实群号 —— 两个字段反查后的结果统一填进请求的 `group_openids` 上行（官方要求两字段二选一）；`create` 与 `update` 的 `group_action` 同口径
+- **修改**：官方 dto 的 `group_ids` 是 `[]uint64`（真实群号），而 Gensokyo 的虚拟群号不是真实群号、bot API 也拿不到真实群号 —— 两个字段反查后的结果统一填进请求的 `group_openids` 上行（官方要求两字段二选一）；`create` 与 `update` 的 `group_action` 同一标准
 - **修改**：任一值反查失败回 `1400`，`message` 指明字段与取值（如 `group_ids=499967395 无法反查群 OpenID`），不再把虚拟号打给官方
 - **影响**：策略关联群在官方侧即真实群 OpenID；`update` 增删关联群与创建时的标识形式一致（都是 `group_openids`）
 - **测试**：`handlers/join_approval_strategy_test.go` —— 虚拟群号进 `group_ids` / `group_openids` 时上游实参是 openid、32 位 openid 原样直通、查不到回 1400 且不调用上游、`update` 的 `group_action` 同样反查
@@ -149,7 +151,7 @@ QQ 官方自 2026-11-17 起允许群消息事件的 `msg_id` 直接用于私聊�
 
 改前：`user_id` 只走 `idmap.RetrieveRowByIDv2`（`idmap_pro` 下走 `RetrieveRowByIDv2Pro`）反查，插件手里的 32 位原生 openid 没有映射 → 恒回 `1400`「无法反查用户 OpenID」。
 
-- **修改**：`handlers/get_avatar.go` 反查前先判 `identity.IsOpenID`，32 位 openid 直通（与 `get_user_info` / `get_group_info` 同口径）；虚拟号仍按配置反查
+- **修改**：`handlers/get_avatar.go` 反查前先判 `identity.IsOpenID`，32 位 openid 直通（与 `get_user_info` / `get_group_info` 同一标准）；虚拟号仍按配置反查
 - **影响**：插件可直接用真实 openid 取头像 URL；虚拟号入参与未映射入参行为不变
 - **测试**：`handlers/get_avatar_test.go` —— 32 位 openid → `retcode:0` 且头像 URL 用该 openid 拼；虚拟号 → 仍反查出原 openid；未映射仍 1400（`handlers/query_action_receipt_test.go` 既有用例）
 
@@ -157,7 +159,7 @@ QQ 官方自 2026-11-17 起允许群消息事件的 `msg_id` 直接用于私聊�
 
 改前：`string_ob11` 模式下插件拿到的就是真实 `message_id`（数字串），`resolveDeleteGroupMessageID` 仍按虚拟号去 `RetrieveRowByCachev2` 反查 → 无映射 → `1400`，撤回失败；`delete_msg` 早已有该豁免。
 
-- **修改**：`handlers/delete_group_msg.go` 在反查前加 `string_ob11` 分支（`config.GetStringOb11`，经 `deleteGroupMsgGetStringOb11` 接缝便于测试）：`string_ob11` 下 `message_id` 原样使用，与 `handlers/delete_msg.go` 对齐
+- **修改**：`handlers/delete_group_msg.go` 在反查前加 `string_ob11` 分支（`config.GetStringOb11`，经 `deleteGroupMsgGetStringOb11` 衔接处便于测试）：`string_ob11` 下 `message_id` 原样使用，与 `handlers/delete_msg.go` 对齐
 - **影响**：`string_ob11` 下显式 `message_id` 可直接撤回；非 `string_ob11` 行为不变
 - **测试**：`handlers/delete_group_msg_test.go` —— `string_ob11` 下传数字 `message_id` 不反查、直接以该值调 `RetractGroupMessage`；非 `string_ob11` 仍反查为真实 ID
 
@@ -165,7 +167,7 @@ QQ 官方自 2026-11-17 起允许群消息事件的 `msg_id` 直接用于私聊�
 
 活体对照（同一群、同一条消息）：Rust 侧用反查后的 `group_openid` 调 `DELETE /v2/groups/31AB82CE7526BBFE4B1002C4B258FD0E/messages/ROBOT1.0_…` 得 `200 OK`；Go 侧把虚拟群号 `499967395` 直接当 `group_openid` 发出，上游回 `404 code:11001 不支持的调用`，而回执仍是 `{"retcode":0,"status":"ok"}`，`data` 里还带着 `get_status` 的 `app_enabled`/`stat` 字段。
 
-- **修改**：`handlers/delete_msg.go` —— 群聊路径改用反查后的 `group_openid` 调 `RetractGroupMessage`（原代码算出了 `originalGroupID` 却仍把虚拟号传给上游），C2C 路径同口径经 `resolveRetractOpenID` 还原 `user_openid`；入参本身已是 OpenID（`identity.IsOpenID`）时免反查直传
+- **修改**：`handlers/delete_msg.go` —— 群聊路径改用反查后的 `group_openid` 调 `RetractGroupMessage`（原代码算出了 `originalGroupID` 却仍把虚拟号传给上游），C2C 路径同一标准经 `resolveRetractOpenID` 还原 `user_openid`；入参本身已是 OpenID（`identity.IsOpenID`）时免反查直传
 - **修改**：`group_id` / `user_id` 反查失败回 `1400`（参数/映射问题），不再拿空 OpenID 去打上游
 - **修改**：`group_id` 与 `user_id` 都没有（或缺参/类型错）→ `1400` + `message:"delete_msg 需要 group_id 或 user_id"`，不再什么都不做却回 ok
 - **修改**：撤回失败 → `1500` + `status:"failed"`，`message` 带上游真实错误（复用 `sendFailRetCode`；不追加 `sendFailureMessage` 的「审核中可能已发出」提示——那是发送语义，与撤回无关）
@@ -185,11 +187,11 @@ QQ 官方自 2026-11-17 起允许群消息事件的 `msg_id` 直接用于私聊�
 
 ### `send_group_msg` 缺参导致无限递归 → `fatal error: stack overflow` 进程退出（1400 回执替代）
 
-直接向实例发 `{"action":"send_group_msg","params":{"message":"x"}}`（不带 `group_id`/`user_id`，或 `group_id` 传空串 / `0`）会让整个进程退出。`ParamsContent.UnmarshalJSON` 把缺失字段归一为空串 `""`，而参数守卫把空串判为「有效 id」（空串既不等于 `nil` 也不等于 `"0"`）→ 不返回 1400；随后递归分支在 `idInt64 == 0` 时无条件自调用，注入的 msgType 写入 echo 键 `appID_0`，探测读的却是 `appID_`，永远读不回 → 无限递归 → `fatal error: stack overflow`（Go 无法 recover）。实例日志表现为 `send_group_msg获取到信息类型:` 重复上万次后进程消失。
+直接向实例发 `{"action":"send_group_msg","params":{"message":"x"}}`（不带 `group_id`/`user_id`，或 `group_id` 传空串 / `0`）会让整个进程退出。`ParamsContent.UnmarshalJSON` 把缺失字段统一转为空串 `""`，而参数守卫把空串判为「有效 id」（空串既不等于 `nil` 也不等于 `"0"`）→ 不返回 1400；随后递归分支在 `idInt64 == 0` 时无条件自调用，注入的 msgType 写入 echo 键 `appID_0`，探测读的却是 `appID_`，永远读不回 → 无限递归 → `fatal error: stack overflow`（Go 无法 recover）。实例日志表现为 `send_group_msg获取到信息类型:` 重复上万次后进程消失。
 
 - **修改**：`handlers/send_group_msg.go` —— 入口统一用 `groupIDStr`/`userIDStr` 两个安全类型断言取值（缺省不再 panic），`hasUsableID`（非空且非 `"0"`）替代把空串判为有效的 `checkZeroGroupID`/`checkZeroUserID` 闭包；缺参与 `group_id:0` 由守卫回 1400
 - **修改**：递归前必须可推进——`err == nil`、`idInt64 > 0`、且该 id 尚未被探测过（`echo.GetMapping(idInt64) == 0`）；递归一次后仍无消息类型直接回 1400（`无法确定消息类型: group_id/user_id 无效`），结构上不可能二次递归
-- **修改**：`handlers/send_private_msg.go` 同构修复（原递归的返回值还被丢弃），`handlers/send_msg.go` 同一递归形态一并收口；`handlers/send_group_msg_raw.go` 的递归目标即 `send_group_msg`，随其收敛
+- **修改**：`handlers/send_private_msg.go` 同构修复（原递归的返回值还被丢弃），`handlers/send_msg.go` 同一递归形态一并统一处理；`handlers/send_group_msg_raw.go` 的递归目标即 `send_group_msg`，随其收敛
 - **影响**：可发送路径行为不变（探测成功时仍按 `group_private` → `group` 枚举）；缺参 action 由「打死进程」变为一条 `retcode=1400`、`status=failed`、`data=null` 回执
 - **测试**：`handlers/send_msg_missing_id_test.go` 覆盖 `send_group_msg` 无 id / `group_id:""` / `group_id:0` 与 `send_private_msg` 无 id / `user_id:""`，断言收到 1400 回执、handler 1s 内返回、且 id 0 上未写入递归计数
 
@@ -205,14 +207,14 @@ QQ 官方自 2026-11-17 起允许群消息事件的 `msg_id` 直接用于私聊�
 - **影响**：可发送路径行为不变；原先静默返回的分支现在都会下发一条 `{"status":"failed","retcode":1400|1500,"data":null,"echo":<原样>}`，HTTP 模式返回体同步带上 `data: null`
 - **测试**：`handlers/send_action_receipt_test.go` 覆盖「未映射 `user_id`」「未映射 `group_id`」两条路径——断言 mock client 至少收到一次 `SendMessage`（不静默无响应）、`retcode=1400`、`status=failed`、`echo` 原样、`data` 为 `null`；群聊用例额外断言未调用 `PostGroupMessage`
 
-### 查询类 action 未映射 id 时同样无回执（同一病根，一并收口）
+### 查询类 action 未映射 id 时同样无回执（同一病根，一并统一处理）
 
-`get_group_member_list` 传入未映射的 `group_id` 时，`idmap.ReadConfigv2` 失败分支直接 `return "", nil`——与上一节发送类 action 同一病根：实测客户端 20 秒无响应后断开。对 `handlers/`（含子目录）的 `return "", nil` / `return "", <err>` 逐处普查后，其余未回执分支一并收口。
+`get_group_member_list` 传入未映射的 `group_id` 时，`idmap.ReadConfigv2` 失败分支直接 `return "", nil`——与上一节发送类 action 同一病根：实测客户端 20 秒无响应后断开。对 `handlers/`（含子目录）的 `return "", nil` / `return "", <err>` 逐处普查后，其余未回执分支一并统一处理。
 
 - **修改**：`handlers/get_group_member_list.go` —— `group_id` 缺失、`ReadConfigv2` 失败（群号未映射）、私聊虚拟群场景、未知群类型四处改为 `sendActionResult` 回执（1400）；入口改为安全的类型断言，缺参不再 panic
 - **修改**：`handlers/get_avatar.go` —— `user_id` 反查失败此前仍回 `retcode 0` + 空 openid 拼出的无效头像 URL，改为 1400 失败回执
 - **修改**：`delete_msg`（`message_id` 缺失、`user_id` 反查失败）、`put_interaction`（`echo` 非字符串、`post_type` 非法、上游失败）、`get_robot_share_link`（上游失败 1500）、`set_group_ban` / `set_group_whole_ban`（群类型读取失败 / 非群聊场景）改走 `sendActionResult`
-- **修改**：`get_user_info` 反查失败口径由 1500 归一到 1400（参数 / id 反查失败），上游失败仍为 1500；历史 handler 的既有回执（如 `get_group_info` 的 `retcode 100`）按 `set_group_add_request.go` 常量注释保留旧口径
+- **修改**：`get_user_info` 反查失败标准由 1500 统一为 1400（参数 / id 反查失败），上游失败仍为 1500；历史 handler 的既有回执（如 `get_group_info` 的 `retcode 100`）按 `set_group_add_request.go` 常量注释保留旧标准
 - **已回执**：`get_status` / `get_login_info` / `get_online_clients` / `get_version_info` / `mark_msg_as_read` / `get_friend_list` / `get_group_info` / `get_group_list` / `get_group_member_info` / `get_group_member_list` / `delete_msg` / `put_interaction` 的序列化失败分支在 `SendMessage` 之后，保留并注明「已回执」
 - **修改**：分发层同病根——`callapi/callapi.go` 的 `callAPIFromDictLegacy` / `callAPIFromDictNew` 在**未知 action** 与 **handler 返回 error** 时此前只记日志 `return ""`（发不存在的 action 时客户端 20 秒超时），现统一经 `actionFailureReceipt` 回执：未知 action `retcode:1404` + `message:"未知 action: <name>"`，handler 异常 `retcode:1500` + `message:"<err>"`，均为 `status:"failed"`、`data:null`、`echo` 原样，返回值仍给出该 JSON 串供 HTTP 传输层使用；`shadow` 的 new 对比执行（dry-run）只构造不发送，避免与 legacy 双发
 - **测试**：`callapi/receipt_test.go` 覆盖 legacy/new 两链的未知 action（1404，mock client 恰收到一次 `SendMessage`）与 handler 异常（1500），并断言 dry-run 不下发
@@ -235,7 +237,7 @@ QQ 官方自 2026-11-17 起允许群消息事件的 `msg_id` 直接用于私聊�
 
 - **修改**：新增 `callapi/marshal.go` 的 `MarshalNoEscape`——`json.Encoder` + `SetEscapeHTML(false)`，裁掉尾随换行，输出与 `json.Marshal` 逐字节对齐，仅 `&`/`<`/`>` 不再被转义
 - **修改**：回执序列化全部改走该函数——`handlers/message_parser.go` 的 `SendResponse`/`SendResponseSB`/`SendGuildResponse`/`SendC2CResponse`/`SendGuildPrivateResponse` 与 `ConvertMapToJSONString`；`handlers/` 下 `get_user_info`/`get_avatar`/`get_group_info`/`get_group_list`/`get_friend_list`/`delete_msg`/`delete_group_msg`/`put_interaction`/`get_status`/`get_login_info`/`get_online_clients`/`get_version_info`/`mark_msg_as_read`/`set_group_add_request` 及 `outbound_bridge.go` 的回执
-- **修改**：回执还经 `Client.SendMessage` 走 WS 下发，底层序列化同口径——`wsclient/ws.go`、`server/wsserver.go` 的 `SendMessage` 一并关闭 HTML 转义（HTTP API 模式由 handler 返回的字节直接下发，无需二次处理）
+- **修改**：回执还经 `Client.SendMessage` 走 WS 下发，底层序列化同一标准——`wsclient/ws.go`、`server/wsserver.go` 的 `SendMessage` 一并关闭 HTML 转义（HTTP API 模式由 handler 返回的字节直接下发，无需二次处理）
 - **影响**：带签名的 URL 回执与 Rust 端逐字节一致；输出仍是合法 JSON，解析语义不变。**未改动**发往 QQ 上游的请求体（`cqcode_pipeline.go`/`handlers_content.go` 的 base64 编码、`normalize.go`）与内部存储/日志序列化
 - **测试**：`callapi/marshal_test.go` 断言 `https://example.com/a?x=1&y=2` 原样输出、不含 `\u0026`、无尾随换行且往返语义不变；`handlers/action_response_test.go` 经 `get_user_info` 全链路断言回执同样不转义
 
@@ -245,21 +247,21 @@ QQ 官方自 2026-11-17 起允许群消息事件的 `msg_id` 直接用于私聊�
 
 - **修改**：`Processor/nickname.go` 新增 `FilterAuthorFields(author)`，对 `username` 与 `member_nickname`（非空时）应用同一个 `acnode.CheckWordIN`；`main.go` 三条入站路径（`GROUP_AT_MESSAGE_CREATE`、`C2C_MESSAGE_CREATE`、`GROUP_MESSAGE_CREATE` 全量群消息）统一改调该函数
 - **修改**：`GROUP_AT_MESSAGE_CREATE` / `C2C_MESSAGE_CREATE` 的过滤块由「`runWithTimer` 之后」**前移到启动处理器之前**——此前过滤与 `Process*` 并发执行，`nickname` / `card` 可能已用未过滤的值合成；`GROUP_MESSAGE_CREATE` 原本就在处理器之前，仅替换调用
-- **影响**：`enable_change_word` 开启时 `sender.nickname` / `sender.card` 与 `username` 口径一致，群名片敏感词不再泄露；过滤关闭时两个字段行为不变
+- **影响**：`enable_change_word` 开启时 `sender.nickname` / `sender.card` 与 `username` 标准一致，群名片敏感词不再泄露；过滤关闭时两个字段行为不变
 - **测试**：`Processor/nickname_test.go` 新增四组用例——群消息两字段都含敏感词、仅群名片含敏感词、私聊群名片含敏感词、过滤关闭四场景，断言过滤后 `resolveNicknameAndCard` 取到的是替换值
 
-### 私聊 keyboard 按钮权限全类型归一化（`type=1`/`3` 与空名单同样是死按钮）+ 群聊合法 `permission.type` 不再误转
+### 私聊 keyboard 按钮权限全类型统一转换（`type=1`/`3` 与空名单同样是死按钮）+ 群聊合法 `permission.type` 不再误转
 
 C2C 单聊只支持按钮 `permission.type=2`（所有人）：此前的兜底只处理「`specify_user_ids` 非空且 `type=0`」，插件带 `type=1`（仅管理者）、`type=3`（指定身份组）或不带名单的 `type=0` 时按钮依旧点不动；且该兜底写在群聊、私聊共用的 `ResolvePlaceholderUserIDs` 内，群聊里合法的 `type=0` 名单也被误转成 `type=2`，破坏群权限控制：
 
 - **修改**：`handlers/message_parser.go` 拆分职责——`ResolvePlaceholderUserIDs` 只替换 `specify_user_ids` 中的 `__USER_ID__` 占位符（群聊、私聊共用，不再改动 `permission.type`）；新增 C2C 专用 `NormalizeC2CKeyboardPermission`，遍历全部按钮，`permission.type != 2` 一律置 2（`specify_user_ids` / `specify_role_ids` 原样保留）
-- **修改**：私聊每条构造路径都调用两者——`handlers/send_private_msg.go` 三处（markdown 内嵌、独立 `[CQ:keyboard]`、foundItems 循环）、`handlers/outbound_bridge.go` 两处（`applyPrivateMarkdownKeyboard`）、`handlers/send_group_msg.go` 中 `generatePrivateMessage` 的 markdown 分支（`send_private_msg_wakeup` 等私聊路径共用，此前漏归一）
-- **影响**：私聊任何非 2 类型按钮统一归一为 2，点击不再提示"无权限操作"；群聊保留插件原始 `permission.type`（`type=0` 指定用户名单照旧生效），群、私聊各自符合 QQ 能力边界
-- **测试**：新增 `handlers/keyboard_permission_test.go`——`type=0`（带名单 / 空名单）、`type=1`、`type=2`、`type=3` 归一表驱动；占位符解析不改 `permission.type`；私聊 markdown 内嵌（`type=3`）与独立 `[CQ:keyboard]`（`type=1`）出站断言 `type=2`；`generatePrivateMessage` 私聊分支；群聊 legacy（`HandleSendGroupMsg`）与新链（`SendFoundItemsGroup`）均断言 `type=0` + 名单保留
+- **修改**：私聊每条构造路径都调用两者——`handlers/send_private_msg.go` 三处（markdown 内嵌、独立 `[CQ:keyboard]`、foundItems 循环）、`handlers/outbound_bridge.go` 两处（`applyPrivateMarkdownKeyboard`）、`handlers/send_group_msg.go` 中 `generatePrivateMessage` 的 markdown 分支（`send_private_msg_wakeup` 等私聊路径共用，此前漏统一转换）
+- **影响**：私聊任何非 2 类型按钮统一转为 2，点击不再提示"无权限操作"；群聊保留插件原始 `permission.type`（`type=0` 指定用户名单照旧生效），群、私聊各自符合 QQ 能力边界
+- **测试**：新增 `handlers/keyboard_permission_test.go`——`type=0`（带名单 / 空名单）、`type=1`、`type=2`、`type=3` 统一转换表驱动；占位符解析不改 `permission.type`；私聊 markdown 内嵌（`type=3`）与独立 `[CQ:keyboard]`（`type=1`）出站断言 `type=2`；`generatePrivateMessage` 私聊分支；群聊 legacy（`HandleSendGroupMsg`）与新链（`SendFoundItemsGroup`）均断言 `type=0` + 名单保留
 
-### 官方口径再对齐（2026-10-19）
+### 官方说法再对齐（2026-10-19）
 
-按 QQ 官方现文档核对三处口径，均不影响对外契约：
+按 QQ 官方现文档核对三处标准，均不影响对外契约：
 
 - **修改**：`botgo/token/authtoken.go` 的 `getAppAccessToken` 地址由 `https://bots.qq.com/app/getAppAccessToken` 改为官方 access-token 页（2026-09-16 更新）的 `https://api.bot.qq.com/app/getAppAccessToken`；`develop_acdir` 覆盖逻辑不变
 - **修改**：`handlers/upload_helper.go` 的 `maxDirectFileDataBytes` 由 `5 * 1024 * 1024` 改为 `5 * 1000 * 1000`。官方 files 页（2026-10-09）只写"5M / 数据大小不能超过 5M"，未定义十进制/二进制；取保守十进制 5,000,000 字节，超过即自动走分片上传（`upload_prepare` → 预签名 PUT → `upload_part_finish` → 合并），结果仍正确；`defaultBlockSize = 5 * 1024 * 1024` 为分片块大小兜底，未改动
@@ -317,7 +319,7 @@ C2C 单聊只支持按钮 `permission.type=2`（所有人）：此前的兜底�
 
 实测即便把 ChatGLM 外链解析为 pfiles 直链、请求体里的 `&` 以原始形式发出，QQ 服务端转存仍然拉取失败。按官方文档「Markdown 消息 > 图片」改用素材管理：
 
-- **修改**：新增 `handlers/media_asset.go`，本地图片字节走 `POST /v2/media-images/prepare`（file_size/md5/sha1/content_type，≤10MB、png/jpeg/gif/webp）→ `PUT` 预签名（不带 Authorization）→ `POST /v2/media-images/complete`（md5 取 PUT 的 ETag，去引号并归一大小写），得到平台素材引用（滑动有效期 90 天，每次被消息引用自动顺延；可复用，发送后不删除） `qqbot-media://image/v1/<token>`
+- **修改**：新增 `handlers/media_asset.go`，本地图片字节走 `POST /v2/media-images/prepare`（file_size/md5/sha1/content_type，≤10MB、png/jpeg/gif/webp）→ `PUT` 预签名（不带 Authorization）→ `POST /v2/media-images/complete`（md5 取 PUT 的 ETag，去引号并统一大小写），得到平台素材引用（滑动有效期 90 天，每次被消息引用自动顺延；可复用，发送后不删除） `qqbot-media://image/v1/<token>`
 - **接线**：`oss_type=7`（ChatGLM）即「官方素材 API 模式」——Markdown/keyboard 本地图只走素材链，不再先传 ChatGLM 图床（双上传消除），图床仅作素材链失败后的兜底，两条链不并存；`qqbot-media://` 在后续图片解析中原样透传，且仅适用于 Markdown/keyboard（卡片 pic_url、`/uploadpic` 等必须公网 URL 的路径维持现状）；失败按「素材链 → 直链解析 → 外链上传」降级，不阻断发送
 - **配额**：单机器人 100 张，平时不删（素材引用滑动 90 天可复用）；仅当 prepare/complete 返回 40035007 时清理一次——`GET /v2/media-images` 拉全量列表，按 expires_at 升序删 20 张（最久未被引用的先删：图片为滑动过期，每次被消息成功引用后顺延至 90 天，刚发送过的图自然沉底不被优先删；官方说明删除只影响后续新引用、已发送消息不受影响），再重试一次；仍失败才降级外链。原实现按 created_at 最旧 + 跳过 24 小时内新建，100 张全部为 24 小时内新建时一张都删不掉、被迫降级外链导致图片不显示（2026-11-07 修复，移除时间保护窗；同日加固：并列按 created_at 升序、expires_at 缺失/为 0 视为「尚未被引用」排在最后、40035008 视为配额已释放并计入重试条件）。同日 #57：清理删除由串行改为 5 路有界并发执行（`mediaQuotaPurgeConcurrency`＝5，`sync.WaitGroup`＋信号量＋互斥计数，stdlib 零新依赖），候选集仍先按 expires_at 升序取最旧 20 张再并发派发、尊重 ctx 取消，40035008 计入重试与 `deleted==0` 错误文案语义逐字不变，20 张串行删除约 6 秒的发送尖峰压至约 1.2 秒。同日 DTO 修复：官方列表数值字段（total/created_at/expires_at）实发为字符串形态（线上日志 `json: cannot unmarshal string into Go struct field MediaImageList.total of type int`），导致拉列表失败、清理永不重试、白白降级外链；fork 的 `botgo/dto/media_image.go` 对 `MediaImage`/`MediaImageList`/`MediaImageCompleteResponse` 增加宽容解析（shadow struct + `flexInt64` 同收 number 与数字串、null/缺省回零值、其余非法形态仍报错），字段 Go 类型与调用点零改动，序列化仍输出 number（Issue #56）
 - **SDK**：`botgo` 增加素材管理 4 方法（`dto/media_image.go`、`openapi/v2/media_image.go`、v1 桩、`iface` 声明）；错误码 40035001~40035010 中文映射并保留 trace_id
@@ -326,11 +328,11 @@ C2C 单聊只支持按钮 `permission.type=2`（所有人）：此前的兜底�
 
 ### 内部构造的 action 缺 id 时类型断言 panic、无回执（统一安全取值 + 1400，2026-11-21）
 
-`handlers/send_private_msg.go`、`send_group_msg.go`、`send_msg.go`、`send_group_msg_raw.go` 等发送/撤回入口直接写 `message.Params.UserID.(string)` 取值。JSON 入参路径本是安全的（`callapi.ParamsContent.UnmarshalJSON` 把缺失字段归一为 `""`），但内部代码（CQ 解析、事件转 action、webhook 转发）直接构造 `callapi.ActionMessage` 时这些字段可能仍是 `nil`，断言即 panic；`RecoverPanic` 只兜住进程不崩，**不回执**，客户端只能等到超时：
+`handlers/send_private_msg.go`、`send_group_msg.go`、`send_msg.go`、`send_group_msg_raw.go` 等发送/撤回入口直接写 `message.Params.UserID.(string)` 取值。JSON 入参路径本是安全的（`callapi.ParamsContent.UnmarshalJSON` 把缺失字段统一转为 `""`），但内部代码（CQ 解析、事件转 action、webhook 转发）直接构造 `callapi.ActionMessage` 时这些字段可能仍是 `nil`，断言即 panic；`RecoverPanic` 只兜住进程不崩，**不回执**，客户端只能等到超时：
 
 - **修改**：`handlers/set_group_add_request.go` 新增共享助手 `paramsID(v interface{}) string`——`nil`/非 `string` 一律视为空串（严格语义：内部传入的 int 不会被串化后当成有效 id）
 - **修改**：发送/撤回类入口统一改用它——`send_private_msg`（含 `send_private_msg_sse`）、`send_group_msg`（含 lazy msg_id、idmap-pro 反查、群号反查、主动推送判断等分支）、`send_msg`、`send_group_msg_raw`（含 `Params.MessageID` 与 `group_private` 分支回填），以及回执 `SendResponseSB` 的 `group_id` 回显
-- **修改**：查询类同类断言一并收口——`get_avatar` 改安全取值（缺 `user_id` 走既有 1400），`get_group_info` / `get_group_bot_state` / `get_group_join_request_list` 缺 `group_id` 显式回 1400（此前是断言 panic，或落到「无法反查群 OpenID」的 100）
+- **修改**：查询类同类断言一并统一处理——`get_avatar` 改安全取值（缺 `user_id` 走既有 1400），`get_group_info` / `get_group_bot_state` / `get_group_join_request_list` 缺 `group_id` 显式回 1400（此前是断言 panic，或落到「无法反查群 OpenID」的 100）
 - **影响**：缺失 id 的 action 一律走既有 1400 参数错误路径并带回复执，不再 panic、不再让客户端空等；id 齐全时行为不变
 - **测试**：新增 `handlers/send_params_guard_test.go`——直接构造 `callapi.ActionMessage`（不经 JSON）：`UserID=nil` 调 `HandleSendPrivateMsg`、`GroupID=nil` 调 `HandleSendGroupMsg`、`Params` 零值调两个入口，均断言 `retcode:1400` + `status:"failed"` + 客户端收到同一回执且不 panic；另附 `paramsID` 对 nil/string/int/float64 的取值表
 
@@ -338,10 +340,10 @@ C2C 单聊只支持按钮 `permission.type=2`（所有人）：此前的兜底�
 
 `handlers/send_private_msg_wakeup.go` 的 `keyMap` 只覆盖媒体/markdown/music 键，独立 `[CQ:keyboard]`（以及 `[CQ:card]`、`[CQ:stream]`）落入「未命中」分支被静默丢弃；`generatePrivateMessage` 也不消费 `foundItems["keyboard"]`，因此带按钮的召回消息只剩正文：
 
-- **修改**：纯文本场景改为 `send_private_msg` 同款装配——触发条件扩展为「正文非空 或 有 markdown 或 有 keyboard」，消息构造后调用既有 `applyPrivateMarkdownKeyboard`（含 `__USER_ID__` 占位符替换、C2C `permission.type` 归一为 2、按钮本地图片解析），markdown 内嵌 keyboard 与独立 `[CQ:keyboard]` 一并附加并被消费，不再进媒体循环
+- **修改**：纯文本场景改为 `send_private_msg` 同款装配——触发条件扩展为「正文非空 或 有 markdown 或 有 keyboard」，消息构造后调用既有 `applyPrivateMarkdownKeyboard`（含 `__USER_ID__` 占位符替换、C2C `permission.type` 统一转为 2、按钮本地图片解析），markdown 内嵌 keyboard 与独立 `[CQ:keyboard]` 一并附加并被消费，不再进媒体循环
 - **修改**：`[CQ:stream]` 复用 `send_private_msg` 的 `sendStream`（同一套 `stream_msg_id` 分片缓存），处理完直接返回；`[CQ:card]` 为群聊专用（`msg_type=8`，`dto.GroupCard` 仅群聊可用），私聊召回**明确忽略并记 warn**，不再静默消失
 - **影响**：`is_wakeup=true`、`msg_id`/`event_id` 为空等召回参数不变；新增 `sentAny` 标记——键被前置装配消费后不再补发一条空的占位召回
-- **测试**：`handlers/p3_fix_g3_g6_g7_test.go`——`TestWakeupStandaloneKeyboardAttached`（独立 `[CQ:keyboard]` 出现在上游请求体、权限归一 type=2、唤醒语义保持）、`TestWakeupMarkdownEmbeddedKeyboard`（markdown 内嵌 keyboard 同样下发且 `msg_type=2`）
+- **测试**：`handlers/p3_fix_g3_g6_g7_test.go`——`TestWakeupStandaloneKeyboardAttached`（独立 `[CQ:keyboard]` 出现在上游请求体、权限统一转为 type=2、唤醒语义保持）、`TestWakeupMarkdownEmbeddedKeyboard`（markdown 内嵌 keyboard 同样下发且 `msg_type=2`）
 
 ### `send_group_forward_msg` 丢节点 `data.uin` / `name` 与节点内 keyboard（2026-11-21）
 
@@ -365,7 +367,7 @@ C2C 单聊只支持按钮 `permission.type=2`（所有人）：此前的兜底�
 
 `handlers/cqcode_pipeline.go` 的管道没有这四种码的分支，它们既不被转换也不被剥离，随正文原样下发。经核对官方能力，四者**均无出站结构**（`forward`：官方无合并转发接口；`poke`：官方无拍一拍接口；`contact`：名片仅入站 `ark_data` 可读，出站 ark 需模板 `template_id`+`kv`；`json`：小程序 JSON 原文无模板 id，官方群卡片只有 `[CQ:card]` 的 `msg_type=8` 图文卡片）：
 
-- **修改**：管道新增第 11 步 `ProcessCQUnsupportedCodes`（`handlers/cqcode.go`），按码整段剥离并记 warn（`[CQ:xxx] 官方出站无对应结构，已从正文剥离，不发送该码`）；新解析器同口径——`cqparse` 注册 `unsupportedHandler`（剥离 + `Outcome.Warn`），`kindForAction` 归为内容类
+- **修改**：管道新增第 11 步 `ProcessCQUnsupportedCodes`（`handlers/cqcode.go`），按码整段剥离并记 warn（`[CQ:xxx] 官方出站无对应结构，已从正文剥离，不发送该码`）；新解析器同一标准——`cqparse` 注册 `unsupportedHandler`（剥离 + `Outcome.Warn`），`kindForAction` 归为内容类
 - **影响**：不再硬造官方不具备的能力，也不再把码当字面量泄漏给群成员；`[CQ:face]`/`[CQ:at]` 等标准码与 `[CQ:reply,id=数字]` 语义不变
 - **测试**：`TestUnsupportedCQCodesStrippedPipeline` / `TestUnsupportedCQCodesStrippedCQParse`（四码×两条解析链，断言剥离、无 `foundItems`/`pending`、日志有 warn）、`TestUnsupportedCQCodesKeepKnownCodes`（相邻标准码不受影响）
 
@@ -394,16 +396,16 @@ C2C 单聊只支持按钮 `permission.type=2`（所有人）：此前的兜底�
 - **修改**：`echo` 从原始报文二次提取（解析成 `map[string]json.RawMessage` 取 `echo`）并以 `json.RawMessage` 原样回显，超大整数不被 `float64` 改写；取不到时 `echo` 为 `null`，回执照发
 - **修改**：`callapi.ActionMessage.UnmarshalJSON` 把 `post_type` 先按 raw 取出再落值——字符串照常写入；`action == "put_interaction"` 时数字转成等价字符串（`0` ≡ `"0"`，沿用 handler 既有 `case "0"` 分支）；其它类型（对象/布尔）仍返回解析错误（→ `1400`）。全局 `Alias` 的 `PostType string` 未改，其它 action 的 `post_type` 仍按字符串严格解析，其它 handler 的字符串用法不变
 - **影响**：任何 action 的解析失败都不再静默；NoneBot 生态常见的数字 `post_type` 对 `put_interaction` 直接可用；`1404` / `1500` / panic 回执路径不变
-- **测试**：`post_type` 传对象 `{}` → 收到 `1400/failed` / `data:null` 且 `echo` 原样带回（不是静默）；`post_type:0`（数字）与 `"0"`（字符串）都归一为 `"0"` 走同一 `case "0"` 分支；`echo` 为大整数（`1234567890123456789`）时回执逐字节保留
+- **测试**：`post_type` 传对象 `{}` → 收到 `1400/failed` / `data:null` 且 `echo` 原样带回（不是静默）；`post_type:0`（数字）与 `"0"`（字符串）都统一转为 `"0"` 走同一 `case "0"` 分支；`echo` 为大整数（`1234567890123456789`）时回执逐字节保留
 
 ### `send_private_msg_wakeup` 上游失败只推 notice、不回 action 回执（客户端超时，2026-11-22）
 
 实测真实实例上游返回 `40034122 召回消息已达区间上限` 时，`handlers/send_private_msg_wakeup.go` 只推了一条 `c2c_wakeup_resp` notice（`status:"failed"`），**没有 action 回执**，客户端只能等到超时；Rust 侧同场景同时回 `{"data":null,"message":"上游 API 错误: code=40034122 ...","retcode":1500,"status":"failed"}` 与同样的 notice：
 
-- **修改**：六个「只推 notice 不回执」的失败分支全部收口——场景 A 图文混合发送、场景 B 文本/markdown 发送、场景 C `keyMap` 分支发送、场景 C 富媒体最终发送、场景 C 媒体上传失败、末尾无内容兜底发送；各分支在 `sendWakeupNotice(...)` 之后由 `recordFailure(err)` 记下首个失败原因
-- **修改**：handler 收口处统一 `return sendActionResult(client, message, "召回消息发送失败: "+wakeupErr.Error(), sendFailRetCode)`——复用既有助手，回 `1500` / `status:"failed"` / `data:null` / `echo` 原样，`message` 带上游真实错误；一次请求**只回一条** action 回执（多场景失败也只回首个，不会与 notice 或自身双发）
+- **修改**：六个「只推 notice 不回执」的失败分支全部统一处理——场景 A 图文混合发送、场景 B 文本/markdown 发送、场景 C `keyMap` 分支发送、场景 C 富媒体最终发送、场景 C 媒体上传失败、末尾无内容兜底发送；各分支在 `sendWakeupNotice(...)` 之后由 `recordFailure(err)` 记下首个失败原因
+- **修改**：handler 统一处理出口处 `return sendActionResult(client, message, "召回消息发送失败: "+wakeupErr.Error(), sendFailRetCode)`——复用既有助手，回 `1500` / `status:"failed"` / `data:null` / `echo` 原样，`message` 带上游真实错误；一次请求**只回一条** action 回执（多场景失败也只回首个，不会与 notice 或自身双发）
 - **修改**：两处 `MessageToCreate` 类型断言失败（场景 B 正文装配、场景 C `keyMap` 分支）此前只打日志、仍回成功回执，现同样记入失败原因
-- **影响**：成功路径不动——仍返字面量 `{"status": "ok", "retcode": 0}`；`c2c_wakeup_resp` notice 在成功/失败时都照旧各推一次，字段口径未改
+- **影响**：成功路径不动——仍返字面量 `{"status": "ok", "retcode": 0}`；`c2c_wakeup_resp` notice 在成功/失败时都照旧各推一次，字段标准未改
 - **测试**：新增 `handlers/send_private_msg_wakeup_receipt_test.go`——上游 mock 返回 `40034122` 时断言 notice 恰好 1 条、action 回执恰好 1 条（`1500`/`failed`/`data:null`/`echo:"p3"`/`message` 含 `40034122`），返回体与回执一致；成功路径断言回执逐字节为 `{"status": "ok", "retcode": 0}`、notice 仍 1 条、不额外发 action 回执
 
 ### markdown 载荷解析失败仍按 markdown 语境转换正文 @：`<qqbot-at-user>` 以字面文本发进群（2026-11-22）
@@ -438,7 +440,7 @@ C2C 单聊只支持按钮 `permission.type=2`（所有人）：此前的兜底�
 
 ### 文档与 Go 代码对账（2026-11-29）
 
-按 Go 实现逐条核对 action 回执信封 / 收包 1400 / wakeup·share_link 回执 / 成员信息失败口径 / markdown 内嵌 keyboard / 出站降级 / CQ 字面量口径 / WebUI 地址八项，补齐过期与缺失描述（纯文档，零代码改动）：
+按 Go 实现逐条核对 action 回执信封 / 收包 1400 / wakeup·share_link 回执 / 成员信息失败标准 / markdown 内嵌 keyboard / 出站降级 / CQ 字面量标准 / WebUI 地址八项，补齐过期与缺失描述（纯文档，零代码改动）：
 
 - `docs/本版新增功能.md`：`get_group_member_info` 行删除「失败时回退中性值」旧表述，改为「反查失败 1400 / 上游失败如实 1500」；`mark_msg_as_read` 补 `data:null` 与 `msg`/`wording` 键；新增「action 回执信封：两档形状与 `data:null` 补齐」「出站降级：失败只丢该段」两节；`[CQ:reply]` / `[CQ:card]` / `[CQ:stream]` 补降级与接受面
 - `docs/Gensokyo语法参考.md`：回复 / 卡片消息 / 流式消息三行补「反查或字段非法时丢该段、正文照发」「任一参数非空即吞码」

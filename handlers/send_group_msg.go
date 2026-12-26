@@ -82,7 +82,7 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 		// 当 message.Echo 是字符串类型时执行此块
 		msgType = echo.GetMsgTypeByKey(echoStr)
 	}
-	// ParamsContent.UnmarshalJSON 会把缺失字段归一为 ""（非 nil），空串既不是 nil
+	// ParamsContent.UnmarshalJSON 会把缺失字段统一转为 ""（非 nil），空串既不是 nil
 	// 也不等于 "0"，所以「有效 id」必须显式排除空串，否则缺参 action 会绕过下面的守卫。
 	groupIDStr := paramsID(message.Params.GroupID)
 	userIDStr := paramsID(message.Params.UserID)
@@ -175,7 +175,7 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 			}
 			cqPreExecuted = true
 		}
-		// A 包出站接缝：arch_mode=new 走统一出站服务；shadow 执行并 diff；legacy 原逻辑。
+		// A 包出站衔接处：arch_mode=new 走统一出站服务；shadow 执行并 diff；legacy 原逻辑。
 		// C1：预执行的 realGroupID/eventID/eventIDSet 透传（跨群路由 + member add 被动回复）。
 		if handled, ret := TryOutboundWithCQ(client, api, apiv2, message, messageText, foundItems, identity.TargetGroup, false, realGroupID, eventID, eventIDSet); handled {
 			return ret, nil
@@ -2241,7 +2241,7 @@ if isPrivateOrLoopback("https://" + recordURLs[0]) {
 		}
 
 		// 替换 keyboard 中 __USER_ID__ 占位符为实际用户 OpenID；
-		// 本函数只构造 C2C 单聊消息，按钮权限同步归一为 type=2（所有人）
+		// 本函数只构造 C2C 单聊消息，按钮权限同步统一转为 type=2（所有人）
 		if keyboard != nil {
 			userOpenID := idmap.ResolveOriginalID(userid)
 			ResolvePlaceholderUserIDs(keyboard, userOpenID)

@@ -937,7 +937,7 @@ func TestListMediaImagesByExpiresAtParsesStringNumbers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("解析后的列表进入排序链失败: %v", err)
 	}
-	// 既有口径：expires_at>0 组在前、组内 expires_at 升序、并列按 created_at 升序；=0 组垫底
+	// 既有标准：expires_at>0 组在前、组内 expires_at 升序、并列按 created_at 升序；=0 组垫底
 	wantOrder := []string{"d", "b", "a", "c"}
 	if len(got) != len(wantOrder) {
 		t.Fatalf("len(got) = %d, want %d", len(got), len(wantOrder))

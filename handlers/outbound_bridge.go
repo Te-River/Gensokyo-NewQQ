@@ -19,7 +19,7 @@ import (
 	"github.com/tencent-connect/botgo/openapi"
 )
 
-// 本文件是 A 包（出站接缝）的桥：把 legacy 产物（messageText + foundItems）
+// 本文件是 A 包（出站衔接处）的桥：把 legacy 产物（messageText + foundItems）
 // 反向组装为 outbound.OutboundCommand，并按 arch_mode 在 handler 内分支。
 // legacy 一行不删；new 走统一出站服务；shadow 执行 new 并 diff 上报。
 
@@ -680,7 +680,7 @@ func SendFoundItemsPrivate(ctx context.Context, userOpenID, messageText string, 
 			delete(foundItems, imageType)
 			messageText = ""
 		} else if gm, ok := reply.(*dto.MessageToCreate); ok {
-			// 同群聊口径：自取转传返回的已是 msg_type=7 的完整消息，
+			// 同群聊标准：自取转传返回的已是 msg_type=7 的完整消息，
 			// 并入文本发出并删除媒体键，避免媒体循环二次自取 + 二次上传、一条图文混合拆成两条。
 			gm.Content = resolvePlainTextAtMentions(messageText)
 			gm.Timestamp = time.Now().Unix()

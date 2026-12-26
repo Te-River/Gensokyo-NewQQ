@@ -221,7 +221,7 @@ func sendFailureMessage(err error) string {
 	return err.Error() + sendFailReviewTip
 }
 
-// receiptVirtualID 把 action 入参归一为回执里的虚拟号。
+// receiptVirtualID 把 action 入参统一转为回执里的虚拟号。
 //
 // 入参已是纯数字虚拟号时原样返回，绝不再走 StoreIDv2：虚拟号是入站时分配的映射结果，
 // 再存一次会把它当成新的 OpenID 另分配一个号——回执回错号，idmap 还凭空多一行脏映射。
@@ -265,7 +265,7 @@ var storeVirtualMessageID = func(realID string) (int64, error) {
 	return idmap.StoreCachev2(realID)
 }
 
-// cacheMessageIDForReceipt 写缓存失败时的回执口径：消息已发出，必须回成功（retcode 0 / status ok），
+// cacheMessageIDForReceipt 写缓存失败时的回执标准：消息已发出，必须回成功（retcode 0 / status ok），
 // data.message_id 以 0 兜底——回 failed 会让插件误判未发出而重发。
 func cacheMessageIDForReceipt(realID string) int64 {
 	id, err := storeVirtualMessageID(realID)
@@ -701,7 +701,7 @@ func parseMessageContent(paramsMessage callapi.ParamsContent, message callapi.Ac
 	}
 }
 
-// buildCQParseInput 将 ParamsContent 归一为 cqparse.Input（字符串/段数组/TRSS 三形态）。
+// buildCQParseInput 将 ParamsContent 统一转为 cqparse.Input（字符串/段数组/TRSS 三形态）。
 // enableChangeWord 的敏感词过滤在 cqparse 之外应用（cqparse 不依赖业务包）。
 func buildCQParseInput(paramsMessage callapi.ParamsContent) (cqparse.Input, bool) {
 	in := cqparse.Input{}
@@ -2806,7 +2806,7 @@ func ResolveKeyboardVirtualIDs(kb *keyboard.MessageKeyboard) {
 
 // ResolvePlaceholderUserIDs 将 keyboard 中 specify_user_ids 的 __USER_ID__
 // 占位符替换为实际的用户 OpenID，确保 QQ API 能正确识别权限用户。
-// 群聊/私聊共用，只替换占位符，不改动 permission.type（私聊归一化见 NormalizeC2CKeyboardPermission）。
+// 群聊/私聊共用，只替换占位符，不改动 permission.type（私聊统一转换见 NormalizeC2CKeyboardPermission）。
 func ResolvePlaceholderUserIDs(kb *keyboard.MessageKeyboard, realUserOpenID string) {
 	if kb == nil || kb.Content == nil || realUserOpenID == "" {
 		return
@@ -2828,7 +2828,7 @@ func ResolvePlaceholderUserIDs(kb *keyboard.MessageKeyboard, realUserOpenID stri
 	}
 }
 
-// NormalizeC2CKeyboardPermission 将 C2C 单聊 keyboard 的按钮权限统一归一为 type=2（所有人）。
+// NormalizeC2CKeyboardPermission 将 C2C 单聊 keyboard 的按钮权限统一转为 type=2（所有人）。
 // QQ 官方 C2C 场景只支持 type=2：type=0（指定用户）/1（仅管理者）/3（指定身份组）下点击都会被服务端拒绝；
 // 单聊只有对话双方，权限限制没有意义。specify_user_ids / specify_role_ids 原样保留，不影响 C2C 下发。
 func NormalizeC2CKeyboardPermission(kb *keyboard.MessageKeyboard) {
@@ -2970,7 +2970,7 @@ func ResolveMarkdownImages(content string, apiv2 openapi.OpenAPI) string {
 
 // ResolveKeyboardImages 遍历 keyboard 中的所有按钮，将 render_data.label 和
 // render_data.visited_label 中的本地图片路径上传到 CDN 并替换为 URL。
-// 短签名域（ChatGLM 图床等）外链同样自取转传，口径与 ResolveMarkdownImages 一致。
+// 短签名域（ChatGLM 图床等）外链同样自取转传，标准与 ResolveMarkdownImages 一致。
 func ResolveKeyboardImages(kb *keyboard.MessageKeyboard, apiv2 openapi.OpenAPI) {
 	if kb == nil || kb.Content == nil {
 		return
@@ -2986,7 +2986,7 @@ func ResolveKeyboardImages(kb *keyboard.MessageKeyboard, apiv2 openapi.OpenAPI) 
 			if btn.RenderData.Label != "" {
 				btn.RenderData.Label = resolveMarkdownMediaReferences(btn.RenderData.Label, func(mediaPath string) (string, bool) {
 					if strings.HasPrefix(mediaPath, "http://") || strings.HasPrefix(mediaPath, "https://") {
-						// 短签名外链（ChatGLM 图床等）：同 Markdown 口径，自取字节后走本地图片那条既有上传流程
+						// 短签名外链（ChatGLM 图床等）：同 Markdown 标准，自取字节后走本地图片那条既有上传流程
 						if stableURL, ok := selfFetchToStableImageURL(apiv2, mediaPath); ok {
 							return stableURL, true
 						}
@@ -2995,7 +2995,7 @@ func ResolveKeyboardImages(kb *keyboard.MessageKeyboard, apiv2 openapi.OpenAPI) 
 					if strings.HasPrefix(mediaPath, "data:") {
 						return "", false
 					}
-					// 素材管理引用由平台托管，原样透传（同 Markdown 口径）
+					// 素材管理引用由平台托管，原样透传（同 Markdown 标准）
 					if strings.HasPrefix(mediaPath, "qqbot-media://") {
 						return "", false
 					}
@@ -3020,7 +3020,7 @@ func ResolveKeyboardImages(kb *keyboard.MessageKeyboard, apiv2 openapi.OpenAPI) 
 			if btn.RenderData.VisitedLabel != "" {
 				btn.RenderData.VisitedLabel = resolveMarkdownMediaReferences(btn.RenderData.VisitedLabel, func(mediaPath string) (string, bool) {
 					if strings.HasPrefix(mediaPath, "http://") || strings.HasPrefix(mediaPath, "https://") {
-						// 短签名外链（ChatGLM 图床等）：同 Markdown 口径，自取字节后走本地图片那条既有上传流程
+						// 短签名外链（ChatGLM 图床等）：同 Markdown 标准，自取字节后走本地图片那条既有上传流程
 						if stableURL, ok := selfFetchToStableImageURL(apiv2, mediaPath); ok {
 							return stableURL, true
 						}
@@ -3029,7 +3029,7 @@ func ResolveKeyboardImages(kb *keyboard.MessageKeyboard, apiv2 openapi.OpenAPI) 
 					if strings.HasPrefix(mediaPath, "data:") {
 						return "", false
 					}
-					// 素材管理引用由平台托管，原样透传（同 Markdown 口径）
+					// 素材管理引用由平台托管，原样透传（同 Markdown 标准）
 					if strings.HasPrefix(mediaPath, "qqbot-media://") {
 						return "", false
 					}

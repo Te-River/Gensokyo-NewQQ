@@ -5,7 +5,7 @@ package handlers
 // .git/opencode-team/.../cq-unified-parse/05-architect-cqparse-design.md §3）
 // 按 §9 清单（O*/N*/I* 三系）写目标行为测试。
 //
-// 构建标签 cqparse_pending 已移除：cqparse 包落地并转正，本文件参与常规编译，
+// 构建标签 cqparse_pending 已移除：cqparse 包实现并转正，本文件参与常规编译，
 // 作为切换验收基线（状态保持类证明等价、修复类证明根治）。
 //
 // 断言标记约定：
@@ -29,7 +29,7 @@ import (
 
 // fakeGroupInfoFetcher 按设计 §3 Deps.GroupInfo（GroupInfoFetcher）构造的最小假实现。
 // 方法签名对齐 get_group_info.go:51 的 apiv2.GroupInfo 同源取数（ctx, groupOpenID）；
-// 实现落地时按其头部注释授权调整为本包 cqparse.GroupInfoData 投影
+// 实现完成时按其头部注释授权调整为本包 cqparse.GroupInfoData 投影
 // （cqparse 零 botgo import 红线，经 Deps 接口注入）。
 type fakeGroupInfoFetcher struct {
 	calls  int
@@ -75,7 +75,7 @@ func regDeps(gi *fakeGroupInfoFetcher, ra *runActionRecorder) *cqparse.Deps {
 
 // regGroupID 测试群上下文：32 位原生 OpenID 形态（resolveGroupOpenID 直通）。
 // 省略 group_id 的 group_info 路径统一经 resolveGroupOpenID 反查（Minor 修复：
-// 去重键归一为 OpenID），虚拟 ID 形态在测试空 idmap 库中会反查失败走 fallback，
+// 去重键统一转为 OpenID），虚拟 ID 形态在测试空 idmap 库中会反查失败走 fallback，
 // 故群上下文统一用 32 位直通形态，与生产入站已转换 OpenID 的实际形态一致。
 const regGroupID = "g0123456789abcdef0123456789abcde"
 
@@ -491,7 +491,7 @@ func TestCQParseRegress_NE2_MemberNumericParams(t *testing.T) {
 
 // TestCQParseRegress_NE4_NoGroupEquivalence N-E4（M7 修复）— 期望=迁移后行为
 // GroupID 缺省（零值）与显式空串两种 Input 必须产生完全相同的解析结果
-// （均视为私聊）；JSON 层 nil/"" → HasGroup=false 的归一由接入层钉死。
+// （均视为私聊）；JSON 层 nil/"" → HasGroup=false 的统一转换由接入层钉死。
 func TestCQParseRegress_NE4_NoGroupEquivalence(t *testing.T) {
 	segments := []map[string]interface{}{
 		{"type": "text", "data": map[string]interface{}{"text": "私聊消息"}},
@@ -678,7 +678,7 @@ func TestCQParseRegress_NG_GroupInfo(t *testing.T) {
 	})
 }
 
-// ---------- 终审修复轮（2026-09-05）：C-fix voice 键归一 / M-fix last-wins / Minor 裸码 ----------
+// ---------- 终审修复轮（2026-09-05）：C-fix voice 键统一转换 / M-fix last-wins / Minor 裸码 ----------
 
 // TestCQParseRegress_VoiceKeyNormalizedRecord C-fix：[CQ:voice] 三输入形态
 // （字符串 CQ 码 / 消息段数组 / TRSS map）统一产出 *_record 键——与 legacy
@@ -807,7 +807,7 @@ func TestCQParseRegress_NestedDataWrapper_Markdown(t *testing.T) {
 	if text != "" {
 		t.Errorf("md 段不应留痕: got %q", text)
 	}
-	// legacy 同款 payload：b64(marshal(map))，json.Marshal 键序确定 → 逐字节可对拍
+	// legacy 同款 payload：b64(marshal(map))，json.Marshal 键序确定 → 逐字节可交叉核对
 	wantPayload, err := json.Marshal(map[string]interface{}{
 		"markdown": map[string]interface{}{"content": content},
 	})

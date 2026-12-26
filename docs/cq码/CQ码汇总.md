@@ -15,7 +15,7 @@ OneBot V11 协议定义的标准消息类型。
 | `[CQ:text]` | `全场景` | 纯文本消息段，最基本的消息类型。 | [查看](./标准CQ码/标准cq码-cq-text.md) |
 | `[CQ:face]` | `全场景` | QQ 表情。⚠️ 暂不可用：入站不产出该段、出站按文本透传。 | [查看](./标准CQ码/标准cq码-cq-face.md) |
 | `[CQ:image]` | `q群 (Group Chat)` / `C2C (私聊)` | 图片消息，支持 URL / base64 / 本地路径。 | [查看](./标准CQ码/标准cq码-cq-image.md) |
-| `[CQ:record]` | `q群 (Group Chat)` / `C2C (私聊)` | 语音消息，支持 URL / base64 / 本地路径，自动转码 silk。`[CQ:voice]` 是其同义别名（键归一为 `*_record`）。 | [查看](./标准CQ码/标准cq码-cq-record.md) |
+| `[CQ:record]` | `q群 (Group Chat)` / `C2C (私聊)` | 语音消息，支持 URL / base64 / 本地路径，自动转码 silk。`[CQ:voice]` 是其同义别名（键统一转成 `*_record`）。 | [查看](./标准CQ码/标准cq码-cq-record.md) |
 | `[CQ:video]` | `q群 (Group Chat)` / `C2C (私聊)` | 视频消息，支持 URL / 本地路径。 | [查看](./标准CQ码/标准cq码-cq-video.md) |
 | `[CQ:at]` | `q群 (Group Chat)` | @ 标签，用于提及群成员或机器人。 | [查看](./标准CQ码/标准cq码-cq-at.md) |
 | `[CQ:share]` | `-` | 分享链接（QQ Bot API 暂不支持发送）。 | [查看](./标准CQ码/标准cq码-cq-share.md) |
@@ -41,7 +41,7 @@ Gensokyo 为适配 QQ Bot API 特有能力而扩展的 CQ 码类型。
 | `[CQ:input_notify]` | `私聊 (C2C)` | 输入状态通知，正文发送前先展示"正在输入"。 | [查看](./扩展CQ码/扩展cq码-cq-input_notify.md) |
 | `[CQ:stream]` | `私聊 (C2C)` | 流式消息，逐片展示实现打字机效果（start→mid→finish）。 | [查看](./扩展CQ码/扩展cq码-cq-stream.md) |
 | `[CQ:keyboard]` | `q群 (Group Chat)` / `C2C (私聊)` | 文本消息附加内嵌键盘（按钮消息）。⚠️ 按钮仅在 Markdown 消息下渲染，建议与 `[CQ:markdown]` 配合。 | [查看](./扩展CQ码/扩展cq码-cq-keyboard.md) |
-| `[CQ:set_group]` | `q群 (Group Chat)` | 出站动作统一码：成员禁言/解禁（`action=ban`）、⚠️ 全员禁言（`action=whole_ban` **固定失败**：官方 POST 无全员禁言写入字段）、入群申请审批（`action=add_request`）、审批策略执行/删除（`action=strategy_execute`/`strategy_delete`）、成员踢出（`action=kick`，批量≤20可同步拉黑）、黑名单增删（`action=blacklist_add`/`blacklist_del`）。 | [查看](./扩展CQ码/扩展cq码-cq-set_group.md) |
+| `[CQ:set_group]` | `q群 (Group Chat)` | 出站动作统一码：成员禁言/解禁（`action=ban`）、⚠️ 全员禁言（`action=whole_ban` **固定失败**：官方 POST 无全员禁言写入字段）、入群申请审批（`action=add_request`）、审批策略执行/删除（`action=strategy_execute`/`strategy_delete`）、成员踢出（`action=kick`，批量≤20）、黑名单增删（`action=blacklist_add`/`blacklist_del`）。 | [查看](./扩展CQ码/扩展cq码-cq-set_group.md) |
 | `[CQ:group_info]` | `q群 (Group Chat)` / `C2C (私聊)` | 群信息内容展开码：正文展开群名/群简报/成员数或三字段 JSON，支持指定群与失败 fallback，同群多码合并一次取数。⚠️ 需 `cq_parse_mode: new`；legacy/shadow 下该码不被识别会原文发出。 | [查看](./扩展CQ码/扩展cq码-cq-group_info.md) |
 
 ---
@@ -62,7 +62,7 @@ Gensokyo 为适配 QQ Bot API 特有能力而扩展的 CQ 码类型。
 
 ## CQ 码解析模式（cq_parse_mode）
 
-消息解析统一为 cqparse 架构（字符串 / 消息段数组 / TRSS map 三输入归一 Token 流），由配置 `cq_parse_mode` 控制：
+消息解析统一为 cqparse 架构（字符串 / 消息段数组 / TRSS map 三输入统一转换为 Token 流），由配置 `cq_parse_mode` 控制：
 
 | 模式 | 行为 |
 |------|------|
@@ -85,7 +85,7 @@ Gensokyo 为适配 QQ Bot API 特有能力而扩展的 CQ 码类型。
 | `[CQ:card]`（无任何参数） | 码被移除、无产物（`handlers/cqparse/handlers_content.go:122-124`） |
 | 控制类裸码（`[CQ:active]` 等） | 不适用本表：控制码识别后从正文移除并写入 `foundItems` 控制字段 |
 
-锚点：`handlers/cqparse/handlers_media.go:56-59`（媒体族 `file`/`url` 皆空 → `Replacement: tok.Raw`）与 `:87-91`（`file` 码只看 `file`）；legacy 与新解析器口径一致（代码注释「裸码 legacy 保留字面，new 对齐不静默移除」）。
+锚点：`handlers/cqparse/handlers_media.go:56-59`（媒体族 `file`/`url` 皆空 → `Replacement: tok.Raw`）与 `:87-91`（`file` 码只看 `file`）；legacy 与新解析器标准一致（代码注释「裸码 legacy 保留字面，new 对齐不静默移除」）。
 
 > 💡 若上游插件发来空参媒体段，现在的表现是「正文里原样留着这串 `[CQ:...]`」，不会带出内容为空的媒体，需要插件自己补齐参数。
 

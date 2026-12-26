@@ -1,6 +1,6 @@
 package handlers
 
-// 回执序列化口径测试：OneBot 客户端的 action 回执必须与 Rust 端逐字节一致——
+// 回执序列化标准测试：OneBot 客户端的 action 回执必须与 Rust 端逐字节一致——
 // 带签名的 URL 中 & 原样输出，不转义成 \u0026。
 
 import (

@@ -40,7 +40,7 @@ func GetAvatar(client callapi.Client, api openapi.OpenAPI, apiv2 openapi.OpenAPI
 	userIDStr := paramsID(message.Params.UserID)
 
 	if identity.IsOpenID(userIDStr) {
-		// 32 位原生 openid 直通，不反查（与 get_user_info / get_group_info 同口径）
+		// 32 位原生 openid 直通，不反查（与 get_user_info / get_group_info 同一标准）
 		originalUserID = userIDStr
 	} else if config.GetIdmapPro() {
 		// 如果user_id可用且配置为使用Pro版本，则调用RetrieveRowByIDv2Pro
