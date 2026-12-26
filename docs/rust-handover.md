@@ -12,7 +12,7 @@
 | 仓 | 路径 | 分支 | 定位 |
 |----|------|------|------|
 | 主仓 | `D:\Github\Gensokyo-NewQQ` | `main` | Go 生产链，当前线上发布来源；`arch_mode`（`legacy`/`shadow`/`new`）+ 六衔接处的并存/回退机制都在这里（主仓 `AGENTS.md`「分层架构」节） |
-| **重构仓（本仓）** | `D:\Github\Gensokyo-NewQQ-Refactor` | `Refactor` | Rust 重写，**与主仓并联**：不替换、不接管主仓发布，也不要求主仓先下线 |
+| **重构仓（本仓）** | `D:\Github\Gensokyo-NewQQ-Refactor` | `Rust` | Rust 重写，**与主仓并联**：不替换、不接管主仓发布，也不要求主仓先下线 |
 | 官网仓 | 文档站（另一线/另有其人） | — | 对外文档站；`docs/rust/actions.md` 只存在于官网仓，本仓 grep 不到属正常（见 §6 ⑨） |
 
 > [!IMPORTANT]
@@ -29,7 +29,7 @@
 
 | 指标 | 现值 | 来源 / 取数命令 |
 |------|------|-----------------|
-| 发布名 | **Release 016 Rust**（Rust 重构分支首个 Release；GitHub Release 标题用此名，tag 建议 `Release016Rust`） | 本文件随 `Refactor` 分支维护；Go 主线仍为 `Release016`；见 `release_log/CHANGELOG_v016.md` 首部 |
+| 发布名 | **Release 017 Rust**（进行中；上一版 Release 016 Rust 已封版——GitHub Pre-release 用 tag `Release016-Rust`，本地封版 tag `Release016Rust`） | 本文件随 `Rust` 分支维护；Go 主线 v016 已封版、v017 进行中；见 `release_log/CHANGELOG_v016.md`、`CHANGELOG_v017.md` 首部 |
 | parity 覆盖面 | A/B/C 三表逐项标注状态，主干/功能/边角项均为「已对齐 / 关闭」；B6 是**历史 severity 汇总**，个别行只写估量、未逐条回写状态 | `reports/refactor/17-go-rust-parity.md`：**按节定位**（A 表 / C 表 / B1-3 / B4 CQ 码进出站 / B5 / B6 缺口汇总 / D / E），该文件行号随每次 parity 回写浮动，不再钉死数字区间 |
 | 测试基线 | **45 suites / 1478 passed / 1 ignored / 0 failed**（2026-11-18，HEAD `59510ca`，含 P83 三码真执行 / P86d-2 回执 / member_list 翻页 / db-location；suite 数 = 36 个测试二进制 + 9 个 doc-test，doc-test 均 0 用例；`ignored` 恒为 storage 的那 1 例） | `cargo test --workspace --no-fail-fast`（计数随新增用例变化，取数见 §9） |
 | clippy | `-D warnings` **零告警** | `cargo clippy --workspace --all-targets -- -D warnings` |
@@ -148,6 +148,7 @@
 | ㉝ | 出站**降级吞错**已按 Go 收敛修复（媒体失败 / reply / card / input_notify）——看到「媒体发失败却回 ok」不是 bug | **2026-11-25 重写（原 P77-1/P77-2「card 硬拒」结论作废）**：媒体段（image/video/record/file/`msg_type=7`，群聊 / 私聊 / `send_msg` 三径）准备或发送失败、silk 转码不可用（本机无 `ffmpeg`/`pts`）、`[CQ:reply]` 目标不可解析或归属会话不一致、卡片字段非法——四类一律按 Go **记录日志后照常回执**：`retcode 0` / `status "ok"` / `data.message_id 0`（前两类）或正文那条的 message_id（后两类），媒体与 reply 的错误文本进 `message` 字段。`[CQ:input_notify]` 与正文混发改为 Go 的**双发**（先 `msg_type=6` 通知、再正文，回执取正文条）。**仍保留的差异**：① 召回（`plan.wakeup`）媒体失败不降级（Go `send_private_msg_wakeup.go:145-150` 也回失败码）；② 卡片四字段本地校验比 Go 严（Go 只看 pic/url），只是失败形态从整条 1400 变成丢卡片；③ 群聊目标带 `[CQ:input_notify]` 仍 `1400`（Go 群链根本不调 `sendInputNotify`）。证据见 parity §F 的 P77-1/P77-2/P77-7/P77-8/P77-9 | `crates/gensokyo-runtime/src/deferred.rs`（`execute_report` / `SendOutcome` / `compose_media_extras` / `resolve_reply_for_send` / `compose_card` 调用点）、`crates/gensokyo-runtime/src/dispatcher.rs`（`run_deferred` 的降级 `message`）；Go `handlers/send_group_msg.go:888-991`、`outbound_bridge.go:941-944`、`send_private_msg.go:787-802`/`:473-477`；`release_log/CHANGELOG_v016.md`「出站降级语义对齐 Go」 |
 | ㉜ | `delete_group_msg` 的「撤指定成员最新消息」分支如实拒绝 + blacklist 空参首报错文案 | **D39（2026-11-22）**：① Go 空 `message_id` 撤回「机器人最后一条」的能力 Rust 已补齐（latest 表 NUL 哨兵键 + deferred 写侧），但 `user_id` 非空正数时 Go 撤**该成员**最后一条、Rust 无此上游能力 ⇒ 1400 如实拒绝，不是回归；② `set_group_member_blacklist` 空参两侧档位同 100、首报错不同（Go 报 op、Rust 报 group_id）——校验顺序差，属 a 类前缀族既有登记的延伸，不修 | parity §F D39；`crates/gensokyo-actions/src/interaction.rs`（DeleteGroupMsgHandler）、`crates/gensokyo-storage/src/idmap/mod.rs`（LATEST_BOT_MESSAGE_USER_KEY） |
 | ㉞ | 三条「CQ 字面量泄漏」已按 Go **默认链**（`arch_mode=new`）收敛修复（P77-10/11/12，2026-11-27） | ① `[CQ:set_group,action=kick]` 这类**已知 action 缺必填参数**的码，与 Go 一致：码从正文移除、动作不执行、只记 WARN；正文因此变空 ⇒ 零上游调用 + `retcode 0` / `data.message_id 0`（未知 / 缺失 action 仍留字面——Go `knownSetGroupActions` 表外才回填原文）；`[CQ:remove]` 缺参同样吞码。② `[CQ:group_info]` 真展开（`name`/`memo`/`member_count`/`all`），展开点在**判空之前**；取数失败替换 `fallback`（默认空串）、无效 `field` 保留原文。③ `[CQ:stream]` 接受面对齐 `resolveStream`：`type` 或 `qq` 任一非空就**吞码**——真机泄漏的 `[CQ:stream,type=start,data={…}]` 与「缺 `qq` 的 `type=start`」「非数字 `qq`」都按流式首片发（`msg_type=2` + `stream.state=1`，正文进 `markdown.content`）；未知阶段（`type` 缺省 / 非 start、mid、finish）与 `mid`/`finish` 缺 `stream_msg_id` 都是 WARN + `message_id 0` 空回执。**群聊目标带 `[CQ:stream]` 按 Go 群链静默忽略**：码消失、正文照发、`retcode 0`（纯码消息回 `message_id 0`），不再 1400。**仍保留的差异（别当回归）**：裸 `[CQ:member]` Rust 吞码（Go 回填原文，只更严不更松）；`[CQ:stream]` 未知阶段 / 缺 id 时 Go 连回执都不发（`return ret, nil` 且 `ret` 为空），Rust 回 ok/0 帧（不响应会让客户端超时）；Go 群链会把 stream 这个未知 key 兜底成一条空正文消息（`send_group_msg.go:1787-1796`），Rust 不发；流式与 markdown / 卡片 / 媒体同条 Rust 仍 `1400`（Go 发完流式就 `return`、其余内容哑掉） | `crates/gensokyo-protocol/src/outbound.rs`（`set_group_action_known` / `group_info` 臂 / `stream_from_segment` / `stream_is_canonical`）、`crates/gensokyo-runtime/src/deferred.rs`（`resolve_group_info` / `resolve_group_stream` / stream 闸门）；Go `handlers/cqparse/handlers_action.go:19-40`、`handlers/cqparse/handlers_content.go:157-176`、`handlers/cqparse/registry.go:62-71`、`handlers/cqparse/handlers_groupinfo.go`、`handlers/send_private_msg.go:124-175`/`:141-142`/`:159-160`、`handlers/outbound_bridge.go:484-630`；parity §B4 P77-10/11/12 与 §F D41；`release_log/CHANGELOG_v016.md`「三条 CQ 字面量泄漏收敛修复」 |
+| ㉟ | `get_group_announces`：Go 已注册、Rust 未注册 | Go v017 已注册该 action（PR #77/#78 线），Rust 未注册（全仓 grep 零命中）——已知差异，待 Rust 侧补实现；补实现需 cargo 验证，登记时未改代码 | Go 主仓 `main` 分支 `handlers/get_group_announces.go:12-14`（2026-12-26 复核）；本仓 grep `get_group_announces` 零命中 |
 
 ## 7. 未完成项与下一步
 

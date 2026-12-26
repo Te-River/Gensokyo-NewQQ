@@ -16,9 +16,9 @@ This file provides guidance to AI coding assistants working with code in this re
 
 Gensokyo-NewQQ 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 标准的 QQ 机器人服务端，将 QQ 官方 API 与 WebSocket 事件转换为 OneBot V11 协议。
 
-**当前分支（`Refactor`）是纯 Rust 工程**：Go 源码树已于 2026-11-18 移除（提交 `63cd9b0`），仓库里只有 `crates/`（10 个 gensokyo crate）+ `xtask/`。Go 主线在 `main` 分支与兄弟目录 `../Gensokyo-NewQQ`，**只作 parity 参照**——需要 Go 构建、Go 测试或 Go 侧取证时，去 `main` 分支做，不要在本分支找 Go 文件。
+**当前分支（`Rust`）是纯 Rust 工程**：Go 源码树已于 2026-11-18 移除（提交 `63cd9b0`），仓库里只有 `crates/`（10 个 gensokyo crate）+ `xtask/`。Go 主线在 `main` 分支与兄弟目录 `../Gensokyo-NewQQ`，**只作 parity 参照**——需要 Go 构建、Go 测试或 Go 侧取证时，去 `main` 分支做，不要在本分支找 Go 文件。
 
-- **仓库主页（网页站）**：<https://github.com/Te-River/Gensokyo-NewQQ>（远端 `origin` = `git@github.com:Te-River/Gensokyo-NewQQ.git`；重构主线分支 `Refactor`，大更改分支 `Pr-Edit`）
+- **仓库主页（网页站）**：<https://github.com/Te-River/Gensokyo-NewQQ>（远端 `origin` = `git@github.com:Te-River/Gensokyo-NewQQ.git`；重构主线分支 `Rust`，大更改分支 `Pr-Edit`）
 - **QQ 官方文档站**：<https://bot.q.qq.com/wiki/develop/api-v2/>（接口页 `/autogen/api/*`、事件页 `/autogen/event/*`、变更记录 `/changelog.html`；对照维护时以该站现文档为准）
 
 ## 🌐 语言
@@ -103,7 +103,7 @@ Co-Authored-By: Agent <noreply@example.com>
 - 新增/修改了 action 实现或 CQ 码进出站行为（`gensokyo-actions`、`gensokyo-protocol`）
 - 改动可能影响与 Go 版的 parity（见「parity 规范」）
 
-**小改动**（单文件、1-2 行修复、纯文档更新）仍可直接在 `Refactor` 提交。
+**小改动**（单文件、1-2 行修复、纯文档更新）仍可直接在 `Rust` 提交。
 
 ## 📦 发版与 CHANGELOG 惯例
 
@@ -115,7 +115,7 @@ Co-Authored-By: Agent <noreply@example.com>
   - 每个条目一个 `###` 子节：先一两句概述，再用 **修改**/**影响**/**测试** 等粗体引导 bullet 展开；技术细节（配置名/错误码/数值上限/文件路径）零删减
   - `✅ 提交记录` 为 fenced code block：`<hash>  <subject>`（hash 后两个空格），新到旧；只收录有实质信息的提交（排除 merge、网页端 readme 微调、仓库卫生提交）
 - **封版流程**：changelog 定稿 → 顶部加 `> 🚀 **已封版**：ReleaseNNN 已封版，后续变更请记录到 [CHANGELOG_vNNN+1.md](./CHANGELOG_vNNN+1.md)。` → 新建下一版 stub（标题 + `> 自 ReleaseNNN 以来的所有变更。` + `---`）→ 打轻量 tag 并推送 → `cargo xtask build`（版本串经 `GENSOKYO_BUILD_VERSION` 注入，见 `docs/rust-build.md`）。
-- **当前状态**：版本线为 `Release 016 Rust`，**尚未发布**——不要提前写"已封版"。
+- **当前状态**：版本线为 `Release 017 Rust`（进行中，台账 `CHANGELOG_v017.md`）；上一版 `Release 016 Rust` 已封版（横幅见 `CHANGELOG_v016.md` 顶部）——未封版的版本线不要提前写"已封版"。
 - 历史 `CHANGELOG_v0NN.md` 是既有发布记录，**不要改写历史条目**；Go 时代的 `build.ps1`、`handlers/` 等路径在其中属正常记载。
 
 ### docs/ 与代码对齐

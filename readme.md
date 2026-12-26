@@ -2,7 +2,7 @@
 
 > Gensokyo-NewQQ 的 **Rust 重写**。目标是 parity：**对外输入输出与 Go 版一致**——同一份 `config.yml`、同一套 OneBot V11 action 与事件、同一套扩展 CQ 码与扩展 API 行为，内部实现全部用 Rust。
 
-`Refactor` 分支**已是纯 Rust 工程**：Go 源码树于 2026-11-18 移除（提交 `63cd9b0`）。Go 主线在 `main` 分支（同远端仓）与兄弟目录 `../Gensokyo-NewQQ`，仅作 parity 参照。
+`Rust` 分支**已是纯 Rust 工程**：Go 源码树于 2026-11-18 移除（提交 `63cd9b0`）。Go 主线在 `main` 分支（同远端仓）与兄弟目录 `../Gensokyo-NewQQ`，仅作 parity 参照。
 
 ## 项目定位
 
@@ -58,7 +58,7 @@
 | [`docs/rust-build.md`](./docs/rust-build.md) | 构建链：`--all` 矩阵、zig 自动引导、产物命名、版本串注入、CI 用法 |
 | [`docs/rust-migrate.md`](./docs/rust-migrate.md) | 换机迁移：带什么、新机装什么、按什么顺序验证 |
 | [`reports/refactor/17-go-rust-parity.md`](./reports/refactor/17-go-rust-parity.md) | Go↔Rust 逐项 parity 审计（§F 为刻意差异登记） |
-| [`release_log/CHANGELOG_v016.md`](./release_log/CHANGELOG_v016.md) | 当前版本线 `Release 016 Rust` 的完整变更 |
+| [`release_log/CHANGELOG_v016.md`](./release_log/CHANGELOG_v016.md) | 已封版 `Release 016 Rust` 的完整变更（当前版本线 `Release 017 Rust` 见 [`CHANGELOG_v017.md`](./release_log/CHANGELOG_v017.md)） |
 
 产品行为文档（[`docs/api/`](./docs/api/)、[`docs/cq码/`](./docs/cq码/)、[`docs/本版新增功能.md`](./docs/本版新增功能.md)）沿用 Go 版标准；其中出现的 `handlers/*.go`、`Processor/*.go` 等路径属 Go 主仓，Rust 侧对应实现见 `crates/`。
 
@@ -71,7 +71,7 @@
 
 ## Release 命名
 
-当前版本线为 **`Release 016 Rust`**（见 [`release_log/CHANGELOG_v016.md`](./release_log/CHANGELOG_v016.md)，**尚未发布**）。GitHub Release 标题用 `Release 016 Rust`，与 Go 主线的 `Release016` 区分。
+当前版本线为 **`Release 017 Rust`**（进行中，见 [`release_log/CHANGELOG_v017.md`](./release_log/CHANGELOG_v017.md)）。上一版 **`Release 016 Rust` 已封版**（见 [`release_log/CHANGELOG_v016.md`](./release_log/CHANGELOG_v016.md)；GitHub 上已有 Pre-release「Releases 016 Rust」，tag 为 `Release016-Rust`）。GitHub Release 标题用 `Release 0NN Rust`，与 Go 主线的 `ReleaseNNN` 区分。
 
 ## 许可
 

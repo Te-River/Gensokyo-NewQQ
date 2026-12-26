@@ -164,7 +164,7 @@ gcc --version                                                     # 确认链接
 | `cargo clippy --workspace --all-targets -- -D warnings` | **零告警** |
 | `cargo fmt --all -- --check` | **退出码 0** |
 
-CI 侧 `rust.yml` 在 push 到 `Refactor` / `main` 时跑：**fmt + clippy + msrv(1.90) + test(ubuntu/windows/macos) + audit + deny + tls-floors**，
+CI 侧 `rust.yml` 在 push 到 `Rust` / `main` 时跑：**fmt + clippy + msrv(1.90) + test(ubuntu/windows/macos) + audit + deny + tls-floors**，
 本地四条门禁通过后再 push，CI 应当全绿。
 
 **判定方式**：若新机的数字**低于**该基线（suite 数变少、出现 failed、clippy 有告警），先按**环境或迁移问题**处理，
@@ -219,7 +219,7 @@ Get-Content $env:TEMP\pre-copy-status.txt
 | 路径 | 做法 | 带走什么 | 适用 |
 |------|------|----------|------|
 | ① 整包拷贝（**主路径**） | §1 的 robocopy：仓库根目录整体，排除枚举出来的 `target*`、`release`、`.tools` | 工作树 **5.1 MB** + `.git/` **116.3 MB**；未提交改动、`git blame`、全部分支与历史都跟着走；**不需要远端仓库权限** | 现状迁移：工作树有未提交内容，或新机拿不到远端权限 |
-| ② `git clone`（备选，保留） | 旧机先 `git add <确切文件>` → `git commit -F <UTF-8 临时文件>` → `git push`，新机 `git clone -b Refactor` | 约 **122 MB**，只含**已入库**内容，**不含未提交工作** | 只想干净重来：确认工作树没有需要保留的游离改动，或已全部入库 |
+| ② `git clone`（备选，保留） | 旧机先 `git add <确切文件>` → `git commit -F <UTF-8 临时文件>` → `git push`，新机 `git clone -b Rust` | 约 **122 MB**，只含**已入库**内容，**不含未提交工作** | 只想干净重来：确认工作树没有需要保留的游离改动，或已全部入库 |
 
 > 路径 ② 的前置条件就是 §1 末尾那两条游离文件检查命令输出为空；一旦有输出，走 ①，别指望 clone 带上未提交内容。
 

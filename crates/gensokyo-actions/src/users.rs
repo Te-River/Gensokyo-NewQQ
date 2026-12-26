@@ -17,8 +17,9 @@
 //! `remark`、`user_id` 输出。空表 / 未装配 / 枚举出错时 Go 是 `append(nil, …)` 得 nil 切片
 //! ⇒ `"data":null`（不是 `[]`），且恒 `retcode=0 status="ok"`、错误只记日志
 //! （`get_friend_list.go:30-32,45-47`）——不套 [`crate::group_admin`] 的失败分支。
-//! **写侧（Go `StoreUserInfo`，入站 C2C 时写 `ProcessC2CMessage.go:231-241`）尚未移植
-//! （P64b）**：本表当前只有 M1e 导入器的数据，全新 Rust 部署在导入前恒回 `data: null`。
+//! **写侧（Go `StoreUserInfo`，入站 C2C 时写 `ProcessC2CMessage.go:231-241`）已移植
+//! （P64b）**：入站 C2C 私信经 `record_user_info`（`gensokyo-runtime` 的 `inbound.rs`）写本表
+//! （[`gensokyo_storage::IdMapStore::store_user_info`]），全新部署无需先跑导入器也能随入站流量出数据。
 //!
 //! `get_stranger_info` / `send_like` 是 OneBot v11 标准 action，Go 未注册；参数形状按 OneBot
 //! 约定，端点缺失时同样回 `1500`。
@@ -279,7 +280,7 @@ mod tests {
 
     const MEMBER: &str = "fedcba9876543210fedcba9876543210";
 
-    /// `user_info` 播种 dump：写侧 `StoreUserInfo` 属 P64b，公共写入路径目前只有 M1e 导入器。
+    /// `user_info` 播种 dump：测试经 M1e 导入器播种；生产写侧 `store_user_info`（P64b）由入站 C2C 私信调用。
     /// `end.sha256` 是前 4 行原始字节（含各行行尾 `\n`，共 371 字节，LF、无 BOM）的 SHA-256
     /// 小写十六进制；改动上面 4 行必须同步重算，否则导入直接以格式错失败（不会静默半库）。
     const USER_INFO_DUMP: &str = concat!(
