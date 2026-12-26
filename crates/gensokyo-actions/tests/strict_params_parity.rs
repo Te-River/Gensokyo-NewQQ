@@ -7,7 +7,7 @@
 //! 1. **契约表单测**——每个 action 的已声明字段传错类型都给出 Go 同款定位文案；
 //! 2. **无上游副作用证明**——用记录一切调用的 `RecordingApi` 走真实 handler：校验通过
 //!    时上游确实被调用（对照组），而 handler 层的既有拒绝（如 `approve:"yes"`）零调用。
-//!    wire 级「1400 + 零上游」的整串断言在 runtime 的 `tests/deferred.rs`（同 mock 口径）。
+//!    wire 级「1400 + 零上游」的整串断言在 runtime 的 `tests/deferred.rs`（同 mock 标准）。
 
 use std::sync::{Arc, Mutex};
 

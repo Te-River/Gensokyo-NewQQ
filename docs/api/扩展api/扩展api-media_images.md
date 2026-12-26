@@ -129,7 +129,7 @@
 | `data.images[].created_at` | int64 | 创建时间（Unix 秒）。 |
 | `data.images[].expires_at` | int64 | 失效时间（Unix 秒，每次被消息引用后顺延 90 天）。 |
 | `data.next_cursor` | string | 下一页游标，空串表示没有更多。 |
-| `data.total` | int | 当前机器人素材总数（与 100 张上限同口径）。 |
+| `data.total` | int | 当前机器人素材总数（与 100 张上限同标准）。 |
 | `data.next` | bool | `next_cursor` 非空时为 `true`。 |
 
 ## delete_media_image

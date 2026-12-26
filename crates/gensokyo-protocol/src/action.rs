@@ -221,7 +221,7 @@ impl<T: Serialize> Serialize for ActionResponse<T> {
                 // E01/E11/E17/E21/E33/E43 六次复现的 Go 成功帧即
                 // `{"data":null,"echo":…,"message":"","retcode":0,"status":"ok"}`。
                 // 失败一律 `null`（ad721dc/D-a 已修）；成功路径里 `Omit` 与 `Null` 同形
-                // （本单 D-a 口径修正：Go 的 nil Data 在线上就是 `null`），只有
+                // （本单 D-a 标准修正：Go 的 nil Data 在线上就是 `null`），只有
                 // `AsIs` / `EmptyObject` 两档改变值。
                 if self.status == Status::Failed {
                     map.serialize_entry("data", &Value::Null)?;
@@ -243,7 +243,7 @@ impl<T: Serialize> Serialize for ActionResponse<T> {
             }
             EnvelopeKind::GoMapOk => {
                 // Go 的 map 直出（`buildResponseForSingleMember` / `buildResponse`）：四键、
-                // 无 `message`。echo 恒写（Full 口径），`data` 取 handler 返回值。
+                // 无 `message`。echo 恒写（Full 标准），`data` 取 handler 返回值。
                 map.serialize_entry("data", &self.data)?;
                 map.serialize_entry("echo", &self.echo)?;
                 map.serialize_entry("retcode", &self.retcode)?;
@@ -620,13 +620,13 @@ pub struct GroupMemberInfo {
     /// 群名片。
     #[serde(default)]
     pub card: String,
-    /// 性别：API 路径恒 `unknown`，本地回退恒 `"0"`（Go 同口径）。
+    /// 性别：API 路径恒 `unknown`，本地回退恒 `"0"`（Go 同标准）。
     #[serde(default)]
     pub sex: String,
     /// 年龄；官方无该字段，恒为 Go 的零值。
     #[serde(default)]
     pub age: i64,
-    /// 地区：API 路径恒空串，本地回退恒 `"0"`（Go 同口径）。
+    /// 地区：API 路径恒空串，本地回退恒 `"0"`（Go 同标准）。
     #[serde(default)]
     pub area: String,
     /// 入群时间（`joined_at` 解析出的 Unix 秒；解析失败置 0）。
@@ -635,7 +635,7 @@ pub struct GroupMemberInfo {
     /// 最后发言时间；官方无该字段，恒为 Go 的零值。
     #[serde(default)]
     pub last_sent_time: i64,
-    /// 等级：API 路径恒空串，本地回退恒 `"0"`（Go 同口径）。
+    /// 等级：API 路径恒空串，本地回退恒 `"0"`（Go 同标准）。
     #[serde(default)]
     pub level: String,
     /// 角色：`owner` / `admin` / `member`。
@@ -644,7 +644,7 @@ pub struct GroupMemberInfo {
     /// 是否不良记录成员；官方无该字段，恒为 Go 的零值。
     #[serde(default)]
     pub unfriendly: bool,
-    /// 群头衔：API 路径恒空串，本地回退恒 `"0"`（Go 同口径）。
+    /// 群头衔：API 路径恒空串，本地回退恒 `"0"`（Go 同标准）。
     #[serde(default)]
     pub title: String,
     /// 头衔过期时间；官方无该字段，恒为 Go 的零值。
@@ -784,7 +784,7 @@ mod tests {
 
     /// `Omit` 子形态的成功回执：线上仍是 `data:null`（Go `sendActionResult` 的 nil Data
     /// 经 `structToMap` → map marshal 剥不掉，活体 E01/E11/E17/E21/E33/E43 六次复现；D-a
-    /// 口径修正）。只有 `echo` 带 omitempty：无请求回执时整个键消失。
+    /// 标准修正）。只有 `echo` 带 omitempty：无请求回执时整个键消失。
     #[test]
     fn compact_success_writes_null_data_and_omits_empty_echo() {
         let echo: ActionResponse<serde_json::Value> = compact(

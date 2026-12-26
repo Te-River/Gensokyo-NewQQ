@@ -44,14 +44,14 @@
 //!
 //! # 仍然回 1500 的项
 //!
-//! 官方根本没有对应端点的两项（群荣誉、匿名成员禁言）：按 [`crate::unsupported`] 的口径回
+//! 官方根本没有对应端点的两项（群荣誉、匿名成员禁言）：按 [`crate::unsupported`] 的标准回
 //! `1500` + 说明；参数仍照 Go 的 `callapi.ParamsContent` 校验，缺失或类型不对回 `1400`。
 //! 合并转发 / 原始直发 / SSE / `IsWakeup` 四条发送路径已接入 deferred 发送链
 //! （规划在 [`crate::send`]，执行在 runtime 的 `deferred` 模块）。
 //!
 //! # 分享链接
 //!
-//! `get_robot_share_link` 与 Go 同口径：handler 产出 `share_link_generated` notice 载荷
+//! `get_robot_share_link` 与 Go 同标准：handler 产出 `share_link_generated` notice 载荷
 //! （`self_id` 取配置 `app_id`），分发器把它发到事件总线、再把回执换成字面量 `{}`
 //! （无 `retcode` / `echo`，`handlers/get_robot_share_link.go:36`）。载荷经 `data` 交接的
 //! 原因见 [`GetRobotShareLinkHandler`] 的 `execute`。上游没给 url 时按 Go 的 err 分支早退：
@@ -65,7 +65,7 @@
 //!   丢弃；这里保留 node 的完整出站计划（媒体走同一条 deferred 发送链），单条 node 组合非法
 //!   （如 markdown 与图片同条）只让该条进失败清单，不回滚已发送的条——失败清单按**原 node
 //!   序号**上报（坏 / 空 node 被跳过后计划下标≠node 位置），段解析失败的 node 也计入回执，
-//!   不静默消失。节点署名（`uin` / `name`）与节点内 `[CQ:keyboard]` 与 Go 同口径保留，
+//!   不静默消失。节点署名（`uin` / `name`）与节点内 `[CQ:keyboard]` 与 Go 同标准保留，
 //!   细节见 [`crate::send`] 模块文档。
 //! - **合并转发的空 `messages` 数组**：Go 循环零轮后照发**整体成功回执**（`retcode = 0`、
 //!   一条未发）；这里在规划层直接 `1400` 拒绝——**刻意收紧**，retcode 对客户端可见，
@@ -75,7 +75,7 @@
 //!   → `params.post_type`（旧写法）取值；interaction_id 仍先看 `params.interaction_id`，
 //!   缺省回退 `echo`。
 //! - **黑名单 / 审批的 ID 反查**：Go 逐个反查、失败跳过该条；这里任一反查失败整体回 `1400`，
-//!   与 [`crate::group_admin`] 的 `set_group_kick` 同口径——`add` 少一个成员比多一个更安全。
+//!   与 [`crate::group_admin`] 的 `set_group_kick` 同标准——`add` 少一个成员比多一个更安全。
 
 use std::sync::Arc;
 
@@ -391,7 +391,7 @@ impl Handler for GetAvatarHandler {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct UserInfoData {
     /// 请求里的用户 ID：**恒 JSON 字符串原样回显**——Go `get_user_info.go:19,55` 的
-    /// `UserID string` 装的是 `params.user_id` 归一后的文本（数字入参经
+    /// `UserID string` 装的是 `params.user_id` 统一转成后的文本（数字入参经
     /// `ParamsContent.UnmarshalJSON` 变十进制字符串），不跟 `string_ob11` 分叉（审计 D-i）。
     pub user_id: String,
     /// 用户昵称。
@@ -553,7 +553,7 @@ impl GetRobotShareLinkHandler {
             .await?;
         // Go 把这几个字段包成一条伪造的 `share_link_generated` notice 推给客户端，action 本身
         // 回字面量 `{}`。本 crate 拿不到事件总线（在 runtime，依赖方向向下），所以 notice 载荷
-        // 经 `data` 交给分发器——与 deferred 计划同一握手口径：发到总线后由分发器把回执换成 `{}`。
+        // 经 `data` 交给分发器——与 deferred 计划同一握手标准：发到总线后由分发器把回执换成 `{}`。
         ok_data(
             request,
             &json!({
@@ -643,7 +643,7 @@ impl DeleteGroupMsgHandler {
     async fn execute(&self, request: &ActionRequest<Value>) -> Result<ActionResponse<Value>> {
         let object = params_object(request)?;
         let group = resolve_group(&self.context, object)?;
-        // Go `delete_group_msg.go:79-87`：`user_id` 归一后非空且不是非正数字 ⇒ 「撤回该成员
+        // Go `delete_group_msg.go:79-87`：`user_id` 统一转成后非空且不是非正数字 ⇒ 「撤回该成员
         // 最新消息」分支——本仓没有「按成员定位最新消息」的上游能力，如实拒绝（§F D39a）。
         // 其余形态（缺失 / null / 空串 / 非正数）与 Go 一样落「机器人自己发的消息」模式。
         if !is_absent_or_non_positive(&go_action_id_text(object.get("user_id"))) {
@@ -790,7 +790,7 @@ impl GetGroupMemberBlacklistHandler {
     }
 }
 
-/// 黑名单条目（`user_id` 是虚拟号，与入站上报口径一致，可直接回传增删接口）。
+/// 黑名单条目（`user_id` 是虚拟号，与入站上报标准一致，可直接回传增删接口）。
 #[derive(Debug, Clone, Serialize)]
 struct BlacklistEntry {
     /// 成员虚拟号（未装配 idmap 时跳过该条）。
@@ -913,7 +913,7 @@ impl Handler for SetGroupMemberBlacklistHandler {
     }
 }
 
-/// `send_group_forward_msg`：逐 node 重发为普通群消息（Go `send_group_forward_msg.go` 口径）。
+/// `send_group_forward_msg`：逐 node 重发为普通群消息（Go `send_group_forward_msg.go` 标准）。
 #[derive(Debug, Clone)]
 pub struct SendGroupForwardMsgHandler {
     context: Arc<ActionContext>,
@@ -1279,7 +1279,7 @@ mod tests {
 
     /// 官方 2026-11-16 的 `get_user_info`：回显请求 ID + 上游三个字段。
     ///
-    /// Go `UserInfoData.UserID` 是 `string`（`get_user_info.go:19,55`），装的是归一后的
+    /// Go `UserInfoData.UserID` 是 `string`（`get_user_info.go:19,55`），装的是统一转成后的
     /// 入参文本 ⇒ **恒 JSON 字符串原样回显**，数字 / 字符串入参同形（审计 D-i）。
     #[test]
     fn user_info_echoes_request_id_and_maps_three_fields() {
@@ -1430,7 +1430,7 @@ mod tests {
         );
     }
 
-    /// Go 口径：先推一条伪造的 `share_link_generated` notice，action 回执是字面量 `{}`。
+    /// Go 标准：先推一条伪造的 `share_link_generated` notice，action 回执是字面量 `{}`。
     /// handler 只产出 notice 载荷（事件总线在 runtime），分发器负责发布与 `{}` 回执。
     #[test]
     fn share_link_yields_the_fake_notice_payload() {
@@ -1536,7 +1536,7 @@ mod tests {
             vec![Call::Interaction("inter-1".to_owned(), 3)]
         );
 
-        // Go 口径：echo 就是 interaction_id，结果码走顶层 post_type（Go 侧是字符串形态）
+        // Go 标准：echo 就是 interaction_id，结果码走顶层 post_type（Go 侧是字符串形态）
         let mut by_echo = request("put_interaction", json!({}));
         by_echo.echo = Some(json!("inter-2"));
         by_echo.post_type = Some(json!("0"));
@@ -1717,7 +1717,7 @@ mod tests {
         }
         assert!(api.calls().is_empty(), "拒绝路径不得触达上游");
         // 非正数 user_id 与 Go 一样落「机器人消息」模式（botMessage=true）：不报文案错，
-        // 走 latest-bot 定位——无 idmap 时按 Go 口径回「未找到…」
+        // 走 latest-bot 定位——无 idmap 时按 Go 标准回「未找到…」
         let response = block_on(handler.handle(&request(
             "delete_group_msg",
             json!({"group_id": GROUP, "user_id": -1}),

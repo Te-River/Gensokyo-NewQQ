@@ -12,7 +12,7 @@
 //! 个别失败出口写 `sendParamRetCode`（`1400`），其余管理类的参数错与上游失败同样落到
 //! `sendActionResult(msg, 100)`。Compact 的 `data` 键成功与失败都恒在，非 `AsIs` /
 //! `EmptyObject` 形态线上是 `data:null`（Go `sendActionResult.Data` 无 `omitempty`；D-a
-//! 口径修正——活体 Go 的 `set_group_ban` 成功帧即带 `"data":null`）。
+//! 标准修正——活体 Go 的 `set_group_ban` 成功帧即带 `"data":null`）。
 //!
 //! `get_robot_share_link`（[`EnvelopeKind::GoEmptyObject`]）成功时先推伪造的
 //! `share_link_generated` notice（载荷由 actions 侧产出），再回字面量 `{}`。
@@ -38,7 +38,7 @@
 //! 每条消息不再额外经一次 `spawn_blocking` 线程池调度；handler 需要上游 I/O 时自己 await。
 //! panic 隔离用 `futures::FutureExt::catch_unwind`，并把 `handle` 的**调用本身**一起包进被
 //! 捕获的 future——在构造 future 时 panic 与在 poll 时 panic 同样回 1500。
-//! 注意：release 构建是 `panic = "abort"`，`catch_unwind` 在 abort 口径下不生效，这里的隔离
+//! 注意：release 构建是 `panic = "abort"`，`catch_unwind` 在 abort 标准下不生效，这里的隔离
 //! 退化为**进程退出**（含 SSM / echo / 延迟队列的内存态）；运维后果见 `docs/rust-build.md`。
 
 use std::panic::AssertUnwindSafe;
@@ -82,7 +82,7 @@ const PARAM_PARSE_PREFIX: &str = "参数解析失败: ";
 /// Compact（B 类）里参数错误（`1400`）仍原样放行的 action。
 ///
 /// 判据：**Go 源码里该 action 有没有 `Compact` 失败出口用 `sendParamRetCode`**
-/// （`handlers/set_group_add_request.go:53` 注释：历史 handler 沿用旧口径 `100`，新增分支
+/// （`handlers/set_group_add_request.go:53` 注释：历史 handler 沿用旧标准 `100`，新增分支
 /// 才用 `1400`）。逐条对照 `handlers/` 全部 `sendActionResult(..., sendParamRetCode)`
 /// 调用点后的完整清单（活体回执对照 `reports/refactor/20261122-action-receipt-parity.md` D-b）：
 ///
@@ -124,7 +124,7 @@ const PARAM_ERROR_KEEPS_1400: &[&str] = &[
 /// 不在本表内，缺参照旧改写 `100`，与 Go 一致）。
 ///
 /// 依据 Go `join_approval_strategy.go:34,73` / `get_group_bot_state.go:52` /
-/// `get_group_join_request_list.go:82` 的实测口径：这三处的 `sendParamRetCode` 只挂在特定失败
+/// `get_group_join_request_list.go:82` 的实测标准：这三处的 `sendParamRetCode` 只挂在特定失败
 /// 出口上，同一 action 的其他出口仍是 `100`，所以放行必须落到**分支**粒度而不是 action 粒度。
 const BRANCH_PARAM_ERROR_KEEPS_1400: &[(&str, &[&str])] = &[
     ("get_group_bot_state", &["协议错误: 缺少 group_id"]),
@@ -206,7 +206,7 @@ impl Dispatcher {
     }
 
     /// 挂上事件总线：wakeup 发送到达终局后经它回推 `c2c_wakeup_resp` notice（对齐 Go
-    /// `sendWakeupNotice`）。传 `None` 或未挂时静默跳过，发送与回执口径不变。
+    /// `sendWakeupNotice`）。传 `None` 或未挂时静默跳过，发送与回执标准不变。
     #[must_use]
     pub fn with_hub(mut self, hub: Option<EventHub>) -> Self {
         self.hub = hub;
@@ -275,7 +275,7 @@ impl Dispatcher {
     /// 把 `get_robot_share_link` 的伪造 `share_link_generated` notice 发到事件总线
     /// （Go `client.SendMessage(outputMap)`）。
     ///
-    /// 与 deferred 计划的握手口径一致：actions 侧只产出载荷，runtime 侧发布。总线未装配时
+    /// 与 deferred 计划的握手标准一致：actions 侧只产出载荷，runtime 侧发布。总线未装配时
     /// 静默跳过（Go 无 client 时同样发不出去）；载荷不是合法 notice 时只记 error——Go 的
     /// `SendMessage` 失败也只是 log，不影响 `{}` 回执。
     fn publish_share_link_notice(&self, payload: Value) {
@@ -292,7 +292,7 @@ impl Dispatcher {
         }
     }
 
-    /// 分派本体：只产出响应内容；信封与 B 类失败码由 [`Self::dispatch`] 统一收口。
+    /// 分派本体：只产出响应内容；信封与 B 类失败码由 [`Self::dispatch`] 统一收敛修复。
     async fn route(&self, request: &ActionRequest<Value>) -> ActionResponse<Value> {
         let Some(handler) = self.registry.get(&request.action) else {
             tracing::debug!(action = %request.action, "未知 action");
@@ -416,7 +416,7 @@ impl Dispatcher {
                 .map(|item| json!({ "index": item.index, "error": item.error }))
                 .collect();
             // `message_ids` / `failed` 是 Rust 独有增强（Go 只有 `message_id: 0`），元素按
-            // 回执口径渲染：空回执恒数字 `0`、string 模式回原串、numeric 模式派生虚拟号。
+            // 回执标准渲染：空回执恒数字 `0`、string 模式回原串、numeric 模式派生虚拟号。
             let message_ids: Vec<Value> = outcome
                 .message_ids
                 .iter()
@@ -480,7 +480,7 @@ impl Dispatcher {
     ///
     /// 内存指标与 botstats 一起递增；统计库打不开 / 未装配时只丢掉落盘部分，发送不受影响。
     /// 合并转发按**一条计划**记 1 次（Go 在 `message_parser` 里逐条解析时记账，转发分支会记
-    /// 多次），这是与 Go 唯一的口径差异。
+    /// 多次），这是与 Go 唯一的标准差异。
     fn record_message_sent(&self) {
         metrics::MESSAGES_SENT.inc();
         let Some(stats) = self.botstats.as_deref() else {
@@ -891,7 +891,7 @@ mod tests {
         assert_eq!(response.status, gensokyo_protocol::action::Status::Failed);
     }
 
-    // 本用例跑在 dev/test（unwind）口径；release 的 panic=abort 下 catch_unwind 不生效，
+    // 本用例跑在 dev/test（unwind）标准；release 的 panic=abort 下 catch_unwind 不生效，
     // handler panic 会直接退出进程（含 SSM / echo / 延迟队列的内存态，见 docs/rust-build.md）。
     #[tokio::test]
     async fn handler_panic_is_isolated_as_1500() {
@@ -943,7 +943,7 @@ mod tests {
     // ---- P86c：B 管理类走 Go 的 Compact 信封 ----
 
     /// Compact 成功回执：`data:null` 恒在（Go `sendActionResult.Data` 无 `omitempty`，
-    /// 活体 `set_group_ban` 成功帧即此形状；D-a 口径修正）。`echo` 有请求回执则带，没有则
+    /// 活体 `set_group_ban` 成功帧即此形状；D-a 标准修正）。`echo` 有请求回执则带，没有则
     /// 整个键消失（Go `echo,omitempty`）。
     #[tokio::test]
     async fn management_success_uses_the_compact_envelope() {
@@ -1098,7 +1098,7 @@ mod tests {
             r#"{"data":null,"echo":"e1","message":"上游 API 错误: code=304005 message=无权限","retcode":100,"status":"failed"}"#
         );
 
-        // Compact 100：其余管理类缺参与 Go 的历史口径一致
+        // Compact 100：其余管理类缺参与 Go 的历史标准一致
         for action in ["set_group_kick", "set_custom_menu", "create_panel"] {
             let body = param_error_wire(action).await;
             assert_eq!(
@@ -1418,7 +1418,7 @@ mod tests {
         );
     }
 
-    // ---- P86a：回执 message_id 的类型与空回执（Go `SendResponse` 口径） ----
+    // ---- P86a：回执 message_id 的类型与空回执（Go `SendResponse` 标准） ----
 
     /// numeric 模式（`string_ob11=false`，默认）：真实 ID 经 echo 派生成虚拟行号，回执是数字。
     #[test]

@@ -32,7 +32,7 @@
 //!   未知 type 返回 **200 空响应体**，此处照抄。
 //! - `getid` 18/19（Go `ForceUnbindID` / `ListAllIdentities`）：18 按 `normalize_identity` 删正表
 //!   条目，因此解绑后正反查都查不到（Go 删的是 `uin:<raw>`，命中不了真实 key，正表会残留）；
-//!   19 的 `real_id` 取反表里的原始身份串（Go 取归一化 key），空库回 `[]`（Go 的 nil 切片是
+//!   19 的 `real_id` 取反表里的原始身份串（Go 取统一转换 key），空库回 `[]`（Go 的 nil 切片是
 //!   `null`）。18 的错误按 Go 一律回 500（Go 该分支没有 404）。
 //! - `getid` 的挂载与 gRPC 接管联动：Go 在 lotus gRPC 接管 idmap 时不注册该路由
 //!   （`main.go:507`）。是否接管由 [`crate::boot`] 按「服务端是否真的起来」决定——起不来时
@@ -43,7 +43,7 @@
 //!   这里逐行照抄（语音地址也**不**套 `frp_port` / `stun`，见 [`record_url`]）。
 //! - `/uploadpicv2` 的宽高：Go 对 0~3 按 URL 再下载一次取尺寸；这里统一读内存里的文件头
 //!   （`gensokyo_media::image_size`），少一次网络往返，结果对同一张图一致。
-//! - 图床短签名外链的 302→直链解析属 P7 的口径（`gensokyo_media::hosting` 未做），v2 复用
+//! - 图床短签名外链的 302→直链解析属 P7 的标准（`gensokyo_media::hosting` 未做），v2 复用
 //!   同一条上传链，因此同样不做二次解析。
 
 use std::collections::{BTreeMap, HashMap};
@@ -150,7 +150,7 @@ fn decode_image(encoded: &str) -> Result<(Vec<u8>, &'static str), DecodeImageErr
         .decode(cleaned.as_bytes())
         .map_err(|_| DecodeImageError::Base64)?;
     let extension = sniff_image(&bytes).and_then(go_extension);
-    // Go `image.DecodeConfig` 要能读到完整头部；`image_size` 是同一口径的文件头校验
+    // Go `image.DecodeConfig` 要能读到完整头部；`image_size` 是同一标准的文件头校验
     match (extension, image_size(&bytes)) {
         (Some(extension), Some(_)) => Ok((bytes, extension)),
         _ => Err(DecodeImageError::Format),
@@ -895,7 +895,7 @@ enum FormFieldError {
     TooLarge,
 }
 
-/// 提取器拒绝时的统一口径：413 走显式错误，其余按 Gin 的老行为吞成空字段。
+/// 提取器拒绝时的统一标准：413 走显式错误，其余按 Gin 的老行为吞成空字段。
 fn ignore_unless_too_large(status: StatusCode) -> Result<String, FormFieldError> {
     if status == StatusCode::PAYLOAD_TOO_LARGE {
         Err(FormFieldError::TooLarge)

@@ -1,6 +1,7 @@
 # Changelog — Release015
 
 > 🚀 **已封版**：Release015 已封版，后续变更请记录到 [CHANGELOG_v016.md](./CHANGELOG_v016.md)。
+> 📝 2026-12-26：应维护者要求做过平实化改写（黑话换成白话），事实、数字与结论未变。
 
 > 自 Release014 以来的所有变更。
 
@@ -76,7 +77,7 @@ Markdown 消息新增配置项 `force_verify_image_resource`（默认 false）�
 
 新增 `handlers/cqparse` 统一解析包，根治"修一个漏一片"：
 
-- **统一解析包**：字符串 CQ 码 / 消息段数组 / TRSS map 三输入归一为 Token 流，转义编解码唯一实现，替换值单遍拼接永不回炉重扫；22 个既有码全部迁入，新增码只需注册一次
+- **统一解析包**：字符串 CQ 码 / 消息段数组 / TRSS map 三输入统一转成 Token 流，转义编解码唯一实现，替换值单遍拼接永不回炉重扫；22 个既有码全部迁入，新增码只需注册一次
 - **新扩展码 `[CQ:group_info]`**：`[CQ:group_info,field=name/memo/member_count/all,group_id=...,fallback=...]`，正文展开群名/群简报/成员数或三字段 JSON；同消息同群多码合并一次取数（30 QPM 保护）；失败分级（参数错保留原文，取数失败替换 fallback 默认空串）；详见 [扩展 CQ:group_info](../docs/cq码/扩展CQ码/扩展cq码-cq-group_info.md)
 - **新配置项 `cq_parse_mode`**：`cq_parse_mode: legacy|shadow|new`（默认 `legacy`，合并后零行为变化）；`shadow` 并行跑新旧解析、差异仅日志上报（`[cqparse-shadow]`）行为仍走 legacy；`new` 全走统一解析器；可随时改回 `legacy` 回滚。**建议先 shadow 观察一版无意外 diff 再切 new**
 - **`cq_parse_mode: new` 下的行为修复**（legacy 模式维持旧行为）：

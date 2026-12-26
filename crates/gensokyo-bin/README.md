@@ -73,7 +73,7 @@ Ctrl-C，并打一条 `warn`。
 | RSS | 43.4 MB | **10.8 MB** | ≈4.0× 更低 |
 | 二进制 | 43.81 MB | **8.12 MB** | ≈5.4× 更小 |
 
-口径与复现见仓库根 [readme.md](../../readme.md#性能) 与 [docs/rust-perf.md](../../docs/rust-perf.md)；这是 loopback 管线对比，不代表公网延迟。注意 Go 的 INFO 每请求日志会把吞吐压到 ~2.9k。
+标准与复现见仓库根 [readme.md](../../readme.md#性能) 与 [docs/rust-perf.md](../../docs/rust-perf.md)；这是 loopback 管线对比，不代表公网延迟。注意 Go 的 INFO 每请求日志会把吞吐压到 ~2.9k。
 
 ## 尚未接线
 
@@ -124,7 +124,7 @@ Go 侧保留一版二进制做导出（`legacy-export` → `idmap.jsonl`），Ru
 - `--dry-run` 只解析+校验（含只读的冲突检测），库不动。
 - 库路径与 AppID 取自工作目录的 `config.yml`（`idmap` 两个 `*.redb` 的默认位置）。
 - **启动期自动导入**：库为空且工作目录存在 `idmap.jsonl` 时，`serve` 会在 `Runtime::start`
-  之前先导入一次；失败只 `warn`、不阻断启动（与 idmap 打开失败同口径）。`--no-auto-import`
+  之前先导入一次；失败只 `warn`、不阻断启动（与 idmap 打开失败同标准）。`--no-auto-import`
   关闭该行为。
 
 ### 退出码

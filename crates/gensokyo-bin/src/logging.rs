@@ -11,7 +11,7 @@
 //! 同一份已过滤事件还会推进 [`gensokyo_webui::logs::hub`]（环形缓冲 + 广播），供 WebUI 的
 //! 日志 WS（`/api/logs`、`/api/{uin}/process/logs`）回放与实时推送——等价 Go `mylog.emitLog`
 //! 往包级 `logChannel` 投递。两条出口共用同一个级别过滤，因此 WebUI 看到的行与 stderr 一致；
-//! WebUI 里的 `time` / `level` 字段保持原有口径，不跟着 stderr 格式变。
+//! WebUI 里的 `time` / `level` 字段保持原有标准，不跟着 stderr 格式变。
 //!
 //! 过滤规则（Go 版第三方库不往日志里写 DEBUG，用户反馈「太繁琐」就出在这里）：
 //! - 配置级别与 `RUST_LOG` 的裸级别只作用于本仓 crate（`gensokyo`、`gensokyo_*`）；

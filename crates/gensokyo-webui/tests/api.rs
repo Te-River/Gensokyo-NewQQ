@@ -366,7 +366,7 @@ async fn webui_prefix_api_shares_the_root_api_routes() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(json_body(&payload)["isLoggedIn"], true, "body={payload}");
 
-    // 未注册的管理路径：404 且不是 HTML（与根路径 `/api/does-not-exist` 同口径）。
+    // 未注册的管理路径：404 且不是 HTML（与根路径 `/api/does-not-exist` 同标准）。
     let (status, headers_unknown, _) = send(&app.router, get("/webui/api/unknown")).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let content_type = headers_unknown
@@ -471,7 +471,7 @@ async fn login_rejects_malformed_body_with_400() {
 async fn cookie_status_and_logout() {
     let app = TestApp::new(None);
 
-    // Go 口径：未登录也是 200 + `isLoggedIn:false`，前端只读这个布尔值。
+    // Go 标准：未登录也是 200 + `isLoggedIn:false`，前端只读这个布尔值。
     let (status, _, payload) = send(&app.router, get("/api/checkLoginStatus")).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(json_body(&payload)["isLoggedIn"], false);
@@ -681,7 +681,7 @@ async fn account_config_patch_writes_file_and_applies_hot_fields() {
     );
 }
 
-/// 重启项（Go `restartRequiredFields`）只落盘不生效——与 Go"改完要重启"同口径。
+/// 重启项（Go `restartRequiredFields`）只落盘不生效——与 Go"改完要重启"同标准。
 #[tokio::test]
 async fn account_config_patch_defers_restart_fields() {
     let app = TestApp::new(None);

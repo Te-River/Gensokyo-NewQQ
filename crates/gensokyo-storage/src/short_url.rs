@@ -36,12 +36,12 @@
 //! - **Lotus 远程模式**：`lotus: true` 时 Go 把创建/查询转发给另一台 gensokyo（HTTP POST +
 //!   表单 + HMAC token）。本层不做网络调用，本地库路径始终生效；远程模式需要在 HTTP 层另接。
 //! - **token 校验**：Go `isValidToken`（`shorturl.go:303-324`）对 **token 本身**做
-//!   HMAC-SHA256 再与 token 比较（自指），密码非空时永远失败——属 Go 侧缺陷。按 P36 口径
+//!   HMAC-SHA256 再与 token 比较（自指），密码非空时永远失败——属 Go 侧缺陷。按 P36 标准
 //!   **照抄实际行为**（实现在 `gensokyo_runtime::http_api::is_valid_token`：`ring::hmac` +
 //!   常量时间比较）：只要 `lotus_password` 非空，创建短链一律 400。
 //!   这不是 "忘了对长链做 HMAC"，而是 Go 发布版就是如此，改了会让接同一实例的 Go 客户端
 //!   行为分叉；要放行就把密码留空。修复需两端一起改，登记在 parity §E。
-//! - **Base64 入参归一**：Go `decodeBase64IfNeeded` 在 HTTP handler 里做（`shorturl.go:331`），
+//! - **Base64 入参统一转成**：Go `decodeBase64IfNeeded` 在 HTTP handler 里做（`shorturl.go:331`），
 //!   属入口层职责，本层不收；`gensokyo_runtime::http_api` 的 handler 已补。
 //!   解出的字节不是 UTF-8 时保留原串（Go 的 string 是字节串，这里收窄，不影响合法 URL）。
 //! - **随机源**：Go 用 `crypto/rand`，失败回退时间戳；本实现用 SHA-256 扩散
@@ -52,7 +52,7 @@
 //!   `192.168/16` 三段私有 IPv4，**不解析域名**（DNS rebinding 是 Go 既有缺口，
 //!   这里不改语义，登记在案）；`127.0.0.2` 等其它回环地址同样放行（Go 原行为）。
 //!   私网判定复用 [`gensokyo_core::net::is_rfc1918`]（同一条规则只有一处实现）；它有意
-//!   不含回环 / 链路本地——更严的 SSRF 口径只在 `gensokyo-media::redirect` 使用。
+//!   不含回环 / 链路本地——更严的 SSRF 标准只在 `gensokyo-media::redirect` 使用。
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};

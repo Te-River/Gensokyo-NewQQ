@@ -22,7 +22,7 @@
 | P8 | inbound event application service | Processor 变薄；publisher port；广播结果可观测 |
 | P9 | callapi/HTTP/WS adapters | typed action decode；注册表显式组装 |
 | P10 | idmap/echo repositories | 存储、清理、过期、owner 语义集中 |
-| P11 | 配置和运行时依赖收口 | 删除业务层全局 getter 依赖 |
+| P11 | 配置和运行时依赖收敛修复 | 删除业务层全局 getter 依赖 |
 | P12 | 生成代码和第三方 SDK 隔离 | 目录与构建边界稳定，不重写生成文件 |
 | P13 | 删除兼容层与全量回归 | `foundItems`、旧 handler、旧 ID heuristic 清理 |
 

@@ -52,7 +52,7 @@ pub struct Segment {
 }
 
 /// 语义相等只看 `kind` + `params`：`raw` 是字节保真载体、`json_keys` 是序列化形态标记，
-/// 都不参与比较——同一段码「parse 而来」与「代码构造」必须判等（码表往返与计划比对的既有口径）。
+/// 都不参与比较——同一段码「parse 而来」与「代码构造」必须判等（码表往返与计划比对的既有标准）。
 /// params 语义上是 map：P53 之后键序只是序列化细节，判等与顺序无关（P54）；
 /// 重复键按多重集比较——每个 (key, value) 的重数须一致，不做 last-wins 去重。
 impl PartialEq for Segment {
@@ -403,7 +403,7 @@ impl Serialize for ParamsRef<'_> {
 }
 
 /// `data` 反序列化结果（顺序由反序列化器给出；JSON 对象按书写顺序）；
-/// 第二元是值为对象的键（raw JSON 候选，P52；数组不标记，P53；是否生效由 `Segment::deserialize` 按段类型收口）。
+/// 第二元是值为对象的键（raw JSON 候选，P52；数组不标记，P53；是否生效由 `Segment::deserialize` 按段类型收敛修复）。
 #[derive(Debug)]
 struct Params(Vec<(String, String)>, Vec<String>);
 
@@ -466,7 +466,7 @@ impl Scalar {
             Self::Uint(value) => value.to_string(),
             Self::Float(value) => value.to_string(),
             Self::Bool(value) => value.to_string(),
-            // 归一为紧凑 JSON 文本（键序由 serde_json 决定，与 Go `json.Marshal` 的排序一致）
+            // 统一转成紧凑 JSON 文本（键序由 serde_json 决定，与 Go `json.Marshal` 的排序一致）
             Self::Json(value) => value.to_string(),
         }
     }
@@ -494,7 +494,7 @@ pub enum MediaRef {
 }
 
 impl MediaRef {
-    /// 按 Go 的前缀口径解析 CQ `file=` 值。
+    /// 按 Go 的前缀标准解析 CQ `file=` 值。
     ///
     /// `file:///C:/x` 在 Go 的 Windows 正则里捕获为 `C:/x`，`file:///tmp/x` 在 Unix 正则里
     /// 捕获为 `/tmp/x`；两者都设计成"去掉 `file://` 后只多一个前导 `/`"。

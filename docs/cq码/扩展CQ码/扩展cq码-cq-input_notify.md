@@ -16,7 +16,7 @@
 
 | 参数 | 必填 | 说明 |
 |------|------|------|
-| `type` | 是 | 输入类型，本仓按官方口径透传数字；常用值 `1` |
+| `type` | 是 | 输入类型，本仓按官方标准透传数字；常用值 `1` |
 | `second` | 否 | 状态持续时间（秒），缺省 `60` |
 
 ## 解析行为
@@ -25,9 +25,9 @@
 - 数组消息段的 `"type":"input_notify"` 同样支持（段 JSON 载荷须为合法 JSON 且带数字 `type`）。
 - `type` 缺失或非数字时不命中，整码按字面留在正文（不报错、也不产生通知）。
 
-## 发送行为（本仓 Rust 实现口径）
+## 发送行为（本仓 Rust 实现标准）
 
-当 `[CQ:input_notify]` 出现在 `send_private_msg` 的出站消息中时，本仓**先发一条 `msg_type=6` 通知、再照常发正文**（与 Go 主线同口径）：
+当 `[CQ:input_notify]` 出现在 `send_private_msg` 的出站消息中时，本仓**先发一条 `msg_type=6` 通知、再照常发正文**（与 Go 主线同标准）：
 
 1. CQ 码从消息文本中移除。
 2. 通知条：`msg_type=6` + `input_notify{input_type, input_second}`，`second` 缺省补 `60`（对齐 Go `sendInputNotify` 的默认值）。
@@ -46,11 +46,11 @@
 
 ## 与 Go 主线的对照
 
-> Go 主线（`handlers/send_private_msg.go:473-477`）收到带 `[CQ:input_notify]` 的消息后**先**单独发一条 `msg_type=6` 通知、**再**照常发送正文，插件 `"[CQ:input_notify] 正文..."` 一条消息即可搞定。**本仓 2026-11-25 起已对齐这个双发口径**（此前是「混发一律 `1400` 硬拒」）；登记见 `reports/refactor/17-go-rust-parity.md` §F 的 P77-9。
+> Go 主线（`handlers/send_private_msg.go:473-477`）收到带 `[CQ:input_notify]` 的消息后**先**单独发一条 `msg_type=6` 通知、**再**照常发送正文，插件 `"[CQ:input_notify] 正文..."` 一条消息即可搞定。**本仓 2026-11-25 起已对齐这个双发标准**（此前是「混发一律 `1400` 硬拒」）；登记见 `reports/refactor/17-go-rust-parity.md` §F 的 P77-9。
 
 ## 使用示例
 
-一条消息搞定（通知 + 正文，本仓与 Go 同口径）：
+一条消息搞定（通知 + 正文，本仓与 Go 同标准）：
 
 ```python
 from nonebot.adapters.onebot.v11 import Message

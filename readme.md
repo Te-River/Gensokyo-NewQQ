@@ -10,7 +10,7 @@
 - 四种连接方式可组合：反向 WS、正向 WS、HTTP API、HTTP POST（webhook）。
 - 覆盖范围：入站事件转换、出站 action 与 CQ 码、媒体（下载/上传/压缩/silk/QR）、idmap 与 echo、短链、idmap gRPC、WebUI 管理 API。
 - 数据文件与 Go 不同：redb（`openid-map.redb` / `short-urls.redb` / `cookie.redb`）vs Go bbolt `gensokyo.db`；idmap 与 echo 靠 JSONL 导入迁移。
-- parity 口径：主干/功能/边角项逐项标注在 [`reports/refactor/17-go-rust-parity.md`](./reports/refactor/17-go-rust-parity.md)，刻意差异登记在该文件 §F 与 [`docs/rust-handover.md`](./docs/rust-handover.md) §6。
+- parity 标准：主干/功能/边角项逐项标注在 [`reports/refactor/17-go-rust-parity.md`](./reports/refactor/17-go-rust-parity.md)，刻意差异登记在该文件 §F 与 [`docs/rust-handover.md`](./docs/rust-handover.md) §6。
 
 ## 快速开始
 
@@ -60,7 +60,7 @@
 | [`reports/refactor/17-go-rust-parity.md`](./reports/refactor/17-go-rust-parity.md) | Go↔Rust 逐项 parity 审计（§F 为刻意差异登记） |
 | [`release_log/CHANGELOG_v016.md`](./release_log/CHANGELOG_v016.md) | 当前版本线 `Release 016 Rust` 的完整变更 |
 
-产品行为文档（[`docs/api/`](./docs/api/)、[`docs/cq码/`](./docs/cq码/)、[`docs/本版新增功能.md`](./docs/本版新增功能.md)）沿用 Go 版口径；其中出现的 `handlers/*.go`、`Processor/*.go` 等路径属 Go 主仓，Rust 侧对应实现见 `crates/`。
+产品行为文档（[`docs/api/`](./docs/api/)、[`docs/cq码/`](./docs/cq码/)、[`docs/本版新增功能.md`](./docs/本版新增功能.md)）沿用 Go 版标准；其中出现的 `handlers/*.go`、`Processor/*.go` 等路径属 Go 主仓，Rust 侧对应实现见 `crates/`。
 
 ## 与 Go 主线的关系
 

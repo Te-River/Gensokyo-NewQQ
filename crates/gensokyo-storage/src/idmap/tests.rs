@@ -28,7 +28,7 @@ fn write_reverse_entry(store: &IdMapStore, vuin: i64, identity_key: &str, raw: &
             .expect("写反表");
     }
     txn.commit().expect("提交");
-    // 绕过 store 的写路径，读缓存必须整片失效（导入器同口径）
+    // 绕过 store 的写路径，读缓存必须整片失效（导入器同标准）
     store.invalidate_lookup_cache();
 }
 
@@ -92,7 +92,7 @@ fn identity_normalization_matches_go() {
     let other = normalize_identity("rUIN-qq-0-GE", "10001", None);
     assert_eq!(other.key, "ruin:qq:0:GE");
 
-    // uin 隔离前缀在归一化前剥离
+    // uin 隔离前缀在统一转换前剥离
     let isolated = normalize_identity("12345:alice", "10001", Some("12345"));
     assert_eq!(isolated.key, "raw:alice");
     assert_eq!(isolated.raw, "alice");
@@ -490,7 +490,7 @@ fn list_identities_enumerates_forward_table_in_key_order() {
 }
 
 /// 直接写 `user_info` 表：写侧 `StoreUserInfo` 属 P64b（无公共写入口），读侧用例走裸表写入，
-/// 与上面几个 helper 同口径（绕过 store 写路径也要失效读缓存）。
+/// 与上面几个 helper 同标准（绕过 store 写路径也要失效读缓存）。
 fn write_user_info(store: &IdMapStore, key: &str, json: &str) {
     let txn = store.identity_db.begin_write().expect("写事务");
     {

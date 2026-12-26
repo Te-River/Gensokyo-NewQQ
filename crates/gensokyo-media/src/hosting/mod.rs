@@ -121,7 +121,7 @@ impl HostingKind {
         }
     }
 
-    /// 反向映射，便于日志与测试对拍 [`Self::from_oss_type`]。
+    /// 反向映射，便于日志与测试交叉核对 [`Self::from_oss_type`]。
     #[must_use]
     pub const fn oss_type(self) -> i64 {
         match self {

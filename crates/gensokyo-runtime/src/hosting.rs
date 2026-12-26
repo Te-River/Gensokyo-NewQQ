@@ -12,7 +12,7 @@
 //!
 //! # 与 Go 的差异
 //!
-//! 重试只覆盖网络 / 超时 / 5xx（`gensokyo_media::hosting::retry` 的口径），Go 对任何错误都会
+//! 重试只覆盖网络 / 超时 / 5xx（`gensokyo_media::hosting::retry` 的标准），Go 对任何错误都会
 //! 重打三次；缺凭据时后端在**发请求前**返回 `HostingConfig`，调用方据此保留原引用。
 
 use std::sync::{Arc, LazyLock, OnceLock};
@@ -64,7 +64,7 @@ impl HostingRuntime {
 
     /// 按 `oss_type` 1~3 上传一份图片字节，返回可直接写进 Markdown 的 URL。
     ///
-    /// 与图床不同，内置云 OSS **不重试**（Go `oss` 包同口径）：失败原样上抛，调用方保留原引用。
+    /// 与图床不同，内置云 OSS **不重试**（Go `oss` 包同标准）：失败原样上抛，调用方保留原引用。
     ///
     /// # Errors
     /// 缺凭据 / 审核开关打开（[`gensokyo_media::Error::HostingConfig`]，不发请求）、传输失败、

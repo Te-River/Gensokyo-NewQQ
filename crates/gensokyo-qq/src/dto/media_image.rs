@@ -9,8 +9,8 @@ use serde_json::Value;
 
 /// 单张图片大小上限（字节）。
 ///
-/// 官方「限制说明」写 10MB；这里取**十进制** 10_000_000（与 5MB 直传政策同口径的保守取法）。
-/// 上游若按二进制口径或更宽，十进制只会多拒 4.8% 的边缘文件，不会误放。
+/// 官方「限制说明」写 10MB；这里取**十进制** 10_000_000（与 5MB 直传政策同标准的保守取法）。
+/// 上游若按二进制标准或更宽，十进制只会多拒 4.8% 的边缘文件，不会误放。
 pub const MAX_MEDIA_IMAGE_BYTES: u64 = 10_000_000;
 
 /// 官方支持的 `content_type` 全集。
@@ -98,7 +98,7 @@ pub struct MediaImageList {
     pub images: Vec<MediaImage>,
     /// 下一页游标；空串表示已到末页。
     pub next_cursor: String,
-    /// 当前机器人已上传的素材总数（与 100 张配额同口径）。
+    /// 当前机器人已上传的素材总数（与 100 张配额同标准）。
     #[serde(deserialize_with = "deserialize_lenient_int")]
     pub total: u32,
 }

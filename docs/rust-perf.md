@@ -22,7 +22,7 @@
 | 正式迭代 | 默认 100 000，`--iters` 可改 | 单用例 0.1–2 s，够稳又快 |
 | 防优化 | `std::hint::black_box` 包住输入与返回值 | 否则 LTO 会把整个循环消掉，测出 0 ns |
 | 哨兵值 | 闭包返回 `len()` / `bool` | 计时区间内不做额外分配，避免把测量开销算进去 |
-| 编译口径 | `profile.release`（`xtask bench` 走 `cargo run --release`，被测代码编进释放档二进制） | 基准必须测发布口径，debug 数字没有意义；仓内当前**没有 `cargo bench` 消费者**，`[profile.bench]` 只是同口径保留，见 §5 |
+| 编译标准 | `profile.release`（`xtask bench` 走 `cargo run --release`，被测代码编进释放档二进制） | 基准必须测发布标准，debug 数字没有意义；仓内当前**没有 `cargo bench` 消费者**，`[profile.bench]` 只是同标准保留，见 §5 |
 | 不引入 criterion | — | 本机是共享环境（并行构建、后台任务），置信区间只会制造「精确的错觉」；固定迭代 + 多次取中位数足够判断量级 |
 
 **样本坏掉要在计时前炸**：事件 JSON 与 `send_group_msg` 参数在开始计时前各解析/规划一次，
@@ -44,7 +44,7 @@ cargo run --release -p xtask -- bench --iters 20000
 ### 本机环境注意（2026-10-25 实测）
 
 该机器没装 MSVC 工具链（`link.exe` 缺失），默认的 msvc host 构建会直接失败在链接阶段。
-可用的构建口径是已安装的 GNU host 工具链 + mingw `dlltool`（rustc 的 `raw-dylib` 路径需要它）：
+可用的构建标准是已安装的 GNU host 工具链 + mingw `dlltool`（rustc 的 `raw-dylib` 路径需要它）：
 
 ```powershell
 $env:RUSTUP_TOOLCHAIN = '1.99.1-x86_64-pc-windows-gnu'
@@ -58,7 +58,7 @@ cargo run --release -p xtask -- bench
 
 ## 4. 当前基线
 
-测量时间 2026-10-25，`windows-x86_64`，rustc 1.99.1（GNU host），release 口径见 §2。
+测量时间 2026-10-25，`windows-x86_64`，rustc 1.99.1（GNU host），release 标准见 §2。
 三次独立运行各 100 000 次迭代，取中位数（括号内为三次区间）：
 
 | 用例 | iters | 中位 ns/op | 三次区间（ns/op） | 单次总耗时 |
@@ -74,7 +74,7 @@ cargo run --release -p xtask -- bench
 
 ### 4.1 优化后（2026-10-25）
 
-| 用例 | 优化前 | 优化后 | 提升 | 口径 |
+| 用例 | 优化前 | 优化后 | 提升 | 标准 |
 |------|--------|--------|------|------|
 | `cqcode::parse` | 14.7 µs | ≈ 7.3 µs | ≈ 2.0× | 同进程 A/B，交替 20 轮取 min |
 | `Event::deserialize` | 6.92 µs | 4.15 µs | −40% | 同进程 A/B，10 次中位 |
@@ -85,9 +85,9 @@ cargo run --release -p xtask -- bench
 
 ### 4.2 同负载端到端对比（Rust vs Go，2026-10-25）
 
-> **历史口径**（`lto=thin`、无 mimalloc、`oha` 压测）：最新一次同机复测见 **§4.4**（2026-11-10，最终 release + 最新 Go）。
+> **历史标准**（`lto=thin`、无 mimalloc、`oha` 压测）：最新一次同机复测见 **§4.4**（2026-11-10，最终 release + 最新 Go）。
 
-**环境**：AMD Ryzen 5 5600U（6C/12T）、13.8 GB、Windows 11 26300、Go 1.26.4、rustc 1.99.1（release，**LTO=thin**——历史数字，当前口径已改为 `lto=fat`，见 §5）、oha 1.16.0。
+**环境**：AMD Ryzen 5 5600U（6C/12T）、13.8 GB、Windows 11 26300、Go 1.26.4、rustc 1.99.1（release，**LTO=thin**——历史数字，当前标准已改为 `lto=fat`，见 §5）、oha 1.16.0。
 
 **场景**：本地 `get_login_info`（无 QQ 网络 I/O）；Go 走 HTTP API 路径 `/get_login_info`，Rust 走统一 action 入口 `POST /action`；两边均 `disable_webui: true`、`log_level: 3`（error）、无反向 WS，请求体相同。64 并发、50,000 请求/轮，Go/Rust 交替跑 **10 轮**，取均值 ± 标准差（括号内为 10 轮区间），预热 3,000。
 
@@ -120,14 +120,14 @@ cargo run --release -p xtask -- bench
 `malloc` 符号、`secure` 加元数据校验，都不是本仓要的语义）。依赖声明在根 `Cargo.toml` 的
 `[workspace.dependencies]`，由 `crates/gensokyo-bin` 引用，`#[global_allocator] static GLOBAL: MiMalloc`
 落在 `crates/gensokyo-bin/src/main.rs` —— **只有最终二进制会装**，库 crate 与 `xtask` 不受影响
-（所以 `xtask bench` 的默认口径仍是系统分配器，与 §4 同口径；但两次测量的机器状态不同，
+（所以 `xtask bench` 的默认标准仍是系统分配器，与 §4 同标准；但两次测量的机器状态不同，
 绝对值仍以本节复测为准）。
 
 **工具链细节**：本机 rustc 1.99.1 里 `global_allocator` **不是** unsafe 属性，写成
 `#[unsafe(global_allocator)]` 会报 `error: 'global_allocator' is not an unsafe attribute`；普通写法也不会
 触发 workspace 的 `unsafe_code = "forbid"`。构建需要 C 工具链（本机 mingw gcc 16.1.0）。
 
-**度量口径**：生产分配器在 `gensokyo-bin` 里，`xtask` 是独立二进制、量不到它，因此 A/B 时把同一
+**度量标准**：生产分配器在 `gensokyo-bin` 里，`xtask` 是独立二进制、量不到它，因此 A/B 时把同一
 `#[global_allocator]` **临时**挂到 `xtask/src/main.rs`（取完数已移除，最终树里没有这段）。同一机器、
 同一 `--iters 100000`、独立 `CARGO_TARGET_DIR`，系统档 n=8（首轮 3 + 复测 5）、mimalloc 档 n=3。
 
@@ -141,7 +141,7 @@ cargo run --release -p xtask -- bench
 都是分配密集路径（`cqcode` 一轮约 169 次分配），Windows CRT 堆的跨线程争用被 mimalloc 的每线程堆吃掉。
 注意本次系统档实测 10.5 µs 与 §4 记录的 15.8 µs 不同，说明 §4 的数字还叠加了当时的机器状态差异；
 **跨会话比较仍然只能自己重测**，别把 §4 的历史值直接当对照。§6 第 1 条那类"把分配降到 0"的改动，
-收益上限会随本节落地而收窄，复测必须带同一分配器口径。
+收益上限会随本节落地而收窄，复测必须带同一分配器标准。
 
 **度量陷阱（本轮实测踩到）**：bench 期间并行跑 `cargo clippy` / `cargo test`，系统档立刻从 10.5 µs
 飙到 23.9–33.7 µs —— **同一档位能差 3×**。任何 A/B 都必须独占机器，否则会把编译争用读成分配器收益。
@@ -155,7 +155,7 @@ RSS 收益本节未测（§8 已列"内存峰值 / 分配次数未覆盖"）。
 
 **环境**：同一台本机（AMD Ryzen 5 5600U 6C/12T、Windows 11）、Go 1.26.10（`main` 仓 `0c151b6`，`go build` 产物 44.82 MiB）、Rust `Refactor` 仓 `2805da2`（release：`lto=fat` + `panic=abort` + mimalloc，产物 10.31 MiB）。
 
-**口径**：本地 `get_login_info`（无 QQ 网络 I/O）；Go 走 `/get_login_info`，Rust 走 `POST /action`；两边 `app_id: 12345`、`disable_webui: true`、`log_level: 3`、无 ws/webhook，请求体相同。64 并发、每轮 49,984 请求（`50000/64` 向下取整 × 64）、keep-alive、预热 3,000（c=8）、各跑 10 轮；**先 Go 全程单独跑完并关停，再 Rust 单独跑**（期间无并行编译/子代理，满足独占口径）。压测器为 Go stdlib 自写（`loadgen`，`oha` 本机不可用），两侧用同一二进制。
+**标准**：本地 `get_login_info`（无 QQ 网络 I/O）；Go 走 `/get_login_info`，Rust 走 `POST /action`；两边 `app_id: 12345`、`disable_webui: true`、`log_level: 3`、无 ws/webhook，请求体相同。64 并发、每轮 49,984 请求（`50000/64` 向下取整 × 64）、keep-alive、预热 3,000（c=8）、各跑 10 轮；**先 Go 全程单独跑完并关停，再 Rust 单独跑**（期间无并行编译/子代理，满足独占标准）。压测器为 Go stdlib 自写（`loadgen`，`oha` 本机不可用），两侧用同一二进制。
 
 | 指标 | Go（main@0c151b6） | Rust（@2805da2） | 对比 |
 |---|---|---|---|
@@ -169,7 +169,7 @@ RSS 收益本节未测（§8 已列"内存峰值 / 分配次数未覆盖"）。
 
 **读法**：吞吐与均值基本打平（区间高度重叠，不能宣称 Rust 显著领先）；稳定差异在**尾部延迟（P99 ≈ −9%）、内存（≈2.3× 更低）与体积（≈4.3× 更小）**，Go 的 P50 略低（≈2%）。与 §4.2（2026-10-25）相比绝对值整体下移（该轮 Rust 50.6k / Go 49.1k）——**不同会话的压测器与机器状态不同，跨会话绝对值不可比**，只用于本次同机同轮次的横向对照。
 
-**与 §4.2 的口径差异**：①压测器由 `oha` 换成本仓自写 Go 工具（stdlib，同 body、同并发、同 keep-alive）；②Rust 编译口径由 `lto=thin` 改为 `lto=fat` + `panic=abort` + mimalloc（§4.3）；③Go 用官方 `-faststart`（跳过 `InitBase` 的安全启动弹窗与控制台标题，不影响 HTTP 链路）；④每轮请求数 49,984（按并发数整除）。
+**与 §4.2 的标准差异**：①压测器由 `oha` 换成本仓自写 Go 工具（stdlib，同 body、同并发、同 keep-alive）；②Rust 编译标准由 `lto=thin` 改为 `lto=fat` + `panic=abort` + mimalloc（§4.3）；③Go 用官方 `-faststart`（跳过 `InitBase` 的安全启动弹窗与控制台标题，不影响 HTTP 链路）；④每轮请求数 49,984（按并发数整除）。
 
 **复现要点**：
 
@@ -205,7 +205,7 @@ strip = "symbols"
   Go 侧在 action 汇聚点 `callapi.go:271-272` 用 `defer mylog.RecoverPanic(...)` 兜住 handler
   panic，只丢当前请求；Rust release 在 P31 后没有这一层兜底——这是刻意的性能取舍，不是 parity 缺口。
 - `[profile.bench]` 当前**没有 `cargo bench` 消费者**：本仓基准统一由 `xtask bench` 以
-  `--release` 跑，测的是 `profile.release`；该段只保留 lto/cgu/opt 同口径，将来直接启用
+  `--release` 跑，测的是 `profile.release`；该段只保留 lto/cgu/opt 同标准，将来直接启用
   `cargo bench` 时不用另调。
 - `panic` 对 `[profile.bench]` 被 cargo 忽略（`warning: panic setting is ignored for bench profile`），
   因此 bench 段不写该字段；将来若启用 `cargo bench`，其展开语义由 cargo 固定为 unwind。
@@ -220,7 +220,7 @@ strip = "symbols"
 | 3 | **缓冲复用**：入站 WS 帧解析与出站 JSON 序列化每次新建 `Vec<u8>` / `String` | `gensokyo-runtime` 传输层、`gensokyo-qq` | 减少高频小分配；`bytes::BytesMut` 已在 workspace 依赖中 | 基线 c + 分配计数（后续可加 `#[global_allocator]` 计数版临时 bench） |
 | 4 | **连接池**：出站 HTTP 复用 `reqwest::Client` 与 keep-alive，禁止每 action 新建 | `gensokyo-qq` | 省掉每次 TLS 握手，长尾延迟收益远大于热点路径 | 网络路径 bench 覆盖不到，需集成测量（本地 mock server 跑 P50/P99） |
 | 5 | **分配器对照**：`mimalloc` 已落地（§4.3：a −51% / b −21% / c −47%）；jemalloc 在 Windows 需要完整 MSVC 工具链，本机不可评估 | `gensokyo-bin` 入口 | mimalloc 的时间收益已兑现；剩余缺口是 RSS 与分配次数的对照 | 系统档 / mimalloc 档各跑 3 次基线 a/b/c（数字见 §4.3）+ 常驻 RSS；**必须独占机器**，并行编译会让同一档位差 3× |
-| 6 | **共享 HTTP 传输（P41 已落地）**：`gensokyo_runtime::boot::shared_transport()` 用 `OnceLock` 缓存首个**成功**构建的 `Arc<ReqwestTransport>`，QQ 网关 / action 客户端 / post_url 上报 / union_webhook 扇出四处共用同一个 `reqwest::Client`；构建失败不入缓存（下次重试，各调用点降级语义不变）。边界：四条链路共用**同一个**连接池上限，一条链路占满空闲连接时其他链路要排队；URL / 超时 / 头 / 重试 / 代理 / 证书口径均未改 | `crates/gensokyo-runtime/src/boot.rs`（+ `reporter` / `webhook` / `gensokyo-bin/src/startup.rs` 三个调用点） | 启动期 Client 构建 4 次 → 1 次；运行期 webhook 每条回调不再新建 Client，keep-alive 才真正复用（省 TLS 握手，长尾收益大于热点路径） | §4 微基准覆盖不到（走网络）；实例等价性用 `Arc::ptr_eq`（`gensokyo-bin` 的 `shared_transport_returns_same_instance` 用例）证明 |
+| 6 | **共享 HTTP 传输（P41 已落地）**：`gensokyo_runtime::boot::shared_transport()` 用 `OnceLock` 缓存首个**成功**构建的 `Arc<ReqwestTransport>`，QQ 网关 / action 客户端 / post_url 上报 / union_webhook 扇出四处共用同一个 `reqwest::Client`；构建失败不入缓存（下次重试，各调用点降级语义不变）。边界：四条链路共用**同一个**连接池上限，一条链路占满空闲连接时其他链路要排队；URL / 超时 / 头 / 重试 / 代理 / 证书标准均未改 | `crates/gensokyo-runtime/src/boot.rs`（+ `reporter` / `webhook` / `gensokyo-bin/src/startup.rs` 三个调用点） | 启动期 Client 构建 4 次 → 1 次；运行期 webhook 每条回调不再新建 Client，keep-alive 才真正复用（省 TLS 握手，长尾收益大于热点路径） | §4 微基准覆盖不到（走网络）；实例等价性用 `Arc::ptr_eq`（`gensokyo-bin` 的 `shared_transport_returns_same_instance` 用例）证明 |
 
 **通用要求**：任何一项落地前先记录「改前」中位数，落地后用同一 `--iters`、同一机器重跑，
 数字写回 §4（保留历史行，别覆盖），否则优化无从复核。
@@ -238,7 +238,7 @@ strip = "symbols"
 
 | 步 | 命令 | 作用 |
 |----|------|------|
-| 0 基线 | `cargo run --release -p xtask -- bench --iters N` | 未优化口径的 ns/op，作为对比起点 |
+| 0 基线 | `cargo run --release -p xtask -- bench --iters N` | 未优化标准的 ns/op，作为对比起点 |
 | 1 插桩构建 | `RUSTFLAGS="-Cprofile-generate=<dir>" cargo build --release -p gensokyo-bin` | 每个函数入口插计数 |
 | 2 跑负载 | 默认同上 bench（带同一条 `RUSTFLAGS`），或 `--workload <cmd>` | 产出 `<dir>/*.profraw` |
 | 3 合并 | `llvm-profdata merge -o <dir>/merged.profdata <dir>` | 多份 profraw → 一份 profile |
@@ -269,7 +269,7 @@ cargo run --release -p xtask -- pgo --profile-dir D:\pgo
 - 每轮负载前清空插桩目录里的 `.profraw`：混入上一轮的 profile 会让 merge 失败，或把旧负载算进来。
 - 负载跑完没有 `.profraw` 直接报错：说明负载执行的不是插桩产物（自定义 `--workload` 绕过 cargo 时最常见）。
 
-### 7.2 测量口径与边界
+### 7.2 测量标准与边界
 
 - 对比必须**同一 `--iters`、同一机器、同一次运行内的两个进程**；本机噪声约 ±10%（共享环境冷启动时可达 ~30%），
   单轮差异落在噪声内不算收益，看 3 轮中位数。报告文件里的数字是单轮的，只用于判断量级。
@@ -285,7 +285,7 @@ host `x86_64-pc-windows-gnu`、`cargo run --release -p xtask -- pgo --iters 200`
 
 | 步 | 结果 |
 |----|------|
-| 0 基线 bench | `cqcode::parse` **10 023.5** / `Event::deserialize` **3 410.0** / `plan_send_group_msg` **6 623.5** ns/op（`--iters 200`，与 §4 的 100 000 次口径不可直接比；同机复跑波动可达 ~10–28%，只看量级） |
+| 0 基线 bench | `cqcode::parse` **10 023.5** / `Event::deserialize` **3 410.0** / `plan_send_group_msg` **6 623.5** ns/op（`--iters 200`，与 §4 的 100 000 次标准不可直接比；同机复跑波动可达 ~10–28%，只看量级） |
 | 探测 llvm-profdata | **失败**（预期）：`未找到 llvm-profdata：先执行 rustup component add llvm-tools-preview …`；命令在此退出，**基线数字已经产出** |
 | 1 插桩构建（手工分步） | **失败**：`error[E0463]: can't find crate for 'profiler_builtins'` / `the compiler may have been built without the profiler runtime`（连 `cfg-if` 这类依赖都编译不过） |
 
@@ -308,7 +308,7 @@ cargo xtask pgo --iters 20000          # 等价 cargo run --release -p xtask -- 
 ```
 
 PGO 产物**尚未接入 `cargo xtask build`**：发布链仍是 plain release + UPX。要在发布物里用
-PGO，需手工以 profile-use 口径构建，或把接线作为独立事项排期。
+PGO，需手工以 profile-use 标准构建，或把接线作为独立事项排期。
 
 Windows 侧只能换 msvc 宿主（本机缺 `link.exe`，见 §3），或等 rustc 给 gnu 宿主补上 profiler runtime。
 

@@ -24,7 +24,7 @@
 //!    数组段没有原文切片时用规范化 CQ 文本补回，交给 runtime 展开）：
 //!    写回 [`OutboundPlan::text`]，跟着正文一起发出去。
 //!    - 无消费点的码：`face` / `node` / 未知码——Go 的 `cqparse`
-//!      没有 handler 时回填 `tok.Raw`（`handlers/cqparse/walk.go:61-72`，金样
+//!      没有 handler 时回填 `tok.Raw`（`handlers/cqparse/walk.go:61-72`，标准答案样例
 //!      `cq_legacy_semantics_test.go:173-174`）；`group_info` 同样先按原文写回正文，但它是
 //!      **内容展开码**——值由 runtime 在判空之前原地替换（[`OutboundPlan::from_segments`]）；
 //!    - 形态不命中的码：`music` 非 `type=qq,id=<数字>`（`handlers/cqcode.go:38`）、
@@ -55,7 +55,7 @@
 //!    的 `knownSetGroupActions`）。`member` 例外：Go `cqcode.go:331` 对它无条件吞码，
 //!    见 [`OutboundPlan::from_segments`]；`extra` 只留作下游未知段的防御桶。
 //!
-//! `avatar` 走 Go「段路径 / `cqparse`」口径：带 `qq` 的段进 [`OutboundPlan::avatars`]，由 runtime
+//! `avatar` 走 Go「段路径 / `cqparse`」标准：带 `qq` 的段进 [`OutboundPlan::avatars`]，由 runtime
 //! 反查 openid 后拼接 `q.qlogo.cn` 地址发真图（`handlers/message_parser.go:991-1016`、
 //! `handlers/cqparse/handlers_media.go:118-138`）。协议层拿不到 idmap / app_id，所以只搬 `qq`
 //! 原值；无 `qq`（或 `qq=` 为空）的形态按 Go 的 `Replacement: tok.Raw` 留原文
@@ -70,7 +70,7 @@
 //! |------|----|----------|
 //! | markdown | 只搬 base64(JSON) 字节串（`handlers/message_parser.go:1048-1097`） | 原样承载，另提供 [`MarkdownPayload::decode`] / `content` / `custom_template_id` / `keyboard` 类型化视图（对齐 `dto.Markdown`） |
 //! | keyboard | 对象 → JSON 串；`base64://` → 解码；其余原样（同文件 `1103-1134`） | 同左（[`KeyboardPayload`]） |
-//! | card | 段路径只认 `title`/`desc`/`pic`/`url`（`handlers/message_parser.go:988-1010`），CQ 文本路径收全部 `k=v`（`handlers/cqcode_pipeline.go:114-132`） | 收全部 `k=v`（CQ 路径口径），另提供 [`CardPayload::fields`] 取四个官方字段 |
+//! | card | 段路径只认 `title`/`desc`/`pic`/`url`（`handlers/message_parser.go:988-1010`），CQ 文本路径收全部 `k=v`（`handlers/cqcode_pipeline.go:114-132`） | 收全部 `k=v`（CQ 路径标准），另提供 [`CardPayload::fields`] 取四个官方字段 |
 //! | stream | `foundItems` 只写 `type`/`qq`；`stream_msg_id`/`index`/`msg_seq` 由 `handlers/send_private_msg.go:51-55` 的进程内 `streamCache` 维护，不落 `foundItems` | 升为 [`StreamPayload`] 的可选字段 `id`/`index`/`seq`，只在有值时附加进 JSON（解析时也认 Go 的 `stream_msg_id`/`msg_seq` 键名） |
 //! | input_notify | `type` 恒写、`second` 可缺，值均为字符串 | [`InputNotifyPayload::kind`] 为 `i64`（`type` 缺失 / 非数字的段按字面写回正文），`second` 为 `Option<i64>` |
 //! | wakeup | 独立 key `wakeup` | 归到 [`ActiveKind::wakeup`]（分组不同，值相同） |
@@ -408,7 +408,7 @@ pub enum SetGroupOp {
         raw_approve: Option<String>,
         /// `reason`（拒绝理由）。
         reason: String,
-        /// `add_to_member_blacklist`（非布尔按 Go 口径忽略，`cqcode.go:542-545`）。
+        /// `add_to_member_blacklist`（非布尔按 Go 标准忽略，`cqcode.go:542-545`）。
         add_to_blacklist: Option<bool>,
     },
     /// `action=strategy_execute`（`execute=true`）/ `strategy_delete`（`false`）。
@@ -424,7 +424,7 @@ pub enum SetGroupOp {
         group_id: Option<String>,
         /// `user_id` + `user_ids` 合并去重保序、超 20 截断后的集合（必非空，L1）。
         user_ids: Vec<String>,
-        /// `add_blacklist`（非布尔按 Go 口径当 `false`，`cqcode.go:603-611`）。
+        /// `add_blacklist`（非布尔按 Go 标准当 `false`，`cqcode.go:603-611`）。
         add_blacklist: bool,
     },
     /// `action=blacklist_add` / `blacklist_del`（群黑名单增删，单批 ≤ 20）。
@@ -573,7 +573,7 @@ impl AdminOp {
         segment.with_raw(&raw)
     }
 
-    /// 规范化 CQ 字面（审计日志 `raw_cq` 与私聊留字面共用；参数值按 Go 口径转义）。
+    /// 规范化 CQ 字面（审计日志 `raw_cq` 与私聊留字面共用；参数值按 Go 标准转义）。
     #[must_use]
     pub fn to_cq_literal(&self) -> String {
         self.to_segment().to_cq()
@@ -749,7 +749,7 @@ impl OutboundPlan {
         Ok(plan)
     }
 
-    /// 还原成 `foundItems`（供 M2 与 Go 语义对拍，以及旧桥接层复用）。
+    /// 还原成 `foundItems`（供 M2 与 Go 语义交叉核对，以及旧桥接层复用）。
     #[must_use]
     pub fn to_found_items(&self) -> FoundItems {
         let mut items = FoundItems::new();
@@ -885,10 +885,10 @@ impl OutboundPlan {
         let mut active = ActiveKind::default();
 
         for segment in segments {
-            // P59 裸媒体码：按 media_wire_value 的臂口径取值为空时 Go 保留 `tok.Raw`
+            // P59 裸媒体码：按 media_wire_value 的臂标准取值为空时 Go 保留 `tok.Raw`
             // 字面、不进 foundItems（resolveMediaValue handlers_media.go:51-59、
             // resolveFileValue :87-91——file 臂只读 file，故 `[CQ:file,url=…]` 同样算裸码）；
-            // 在归一点统一把原文放回 text，不产出 `Unknown("")` 空 file_info。
+            // 在统一转成点统一把原文放回 text，不产出 `Unknown("")` 空 file_info。
             if is_bare_media_segment(segment) {
                 push_literal(&mut plan, segment);
                 continue;
@@ -909,12 +909,12 @@ impl OutboundPlan {
                 }
                 "image" => plan.images.push(media_from_segment(segment)),
                 // voice 与 record 同义：Go legacy `case "voice","record"` 同分支
-                // （message_parser.go:909/1318），cqparse 键归一 *_record
+                // （message_parser.go:909/1318），cqparse 键统一转成 *_record
                 // （cqparse/handlers_media.go:48-50）
                 "record" | "voice" => plan.records.push(media_from_segment(segment)),
                 "video" => plan.videos.push(media_from_segment(segment)),
                 "file" => plan.files.push(FileRef {
-                    // 取值走 media_wire_value 单一口径：file 臂只读 file（Go
+                    // 取值走 media_wire_value 单一标准：file 臂只读 file（Go
                     // resolveFileValue handlers_media.go:87-91），url 从不参与取值；
                     // 取值为空的形态（含 [CQ:file,url=…]）已被裸码判定拦在上面
                     media: media_from_segment(segment),
@@ -950,7 +950,7 @@ impl OutboundPlan {
                         plan.card.push(CardPayload { raw });
                     }
                 }
-                // avatar：Go「段路径 / cqparse」口径——带 qq 的段由其反查 openid 后进
+                // avatar：Go「段路径 / cqparse」标准——带 qq 的段由其反查 openid 后进
                 // `url_images` 发真图（handlers/message_parser.go:991-1016、
                 // handlers/cqparse/handlers_media.go:118-138）。本仓协议层没有 idmap / app_id，
                 // 只搬 `qq` 原值进 `avatars`，拼接与反查交给 runtime 合成阶段。
@@ -1013,7 +1013,7 @@ impl OutboundPlan {
                 // contact / poke / json / forward：官方出站没有对应结构（名片 / 拍一拍 /
                 // 小程序卡片 / 合并转发），硬造会被上游拒绝或把码当字面量发给群成员——整段
                 // 剥离 + warn（Go `ProcessCQUnsupportedCodes`，handlers/cqcode.go:208-238；
-                // new 链 cqparse/handlers_control.go:23 同口径）
+                // new 链 cqparse/handlers_control.go:23 同标准）
                 "contact" | "poke" | "json" | "forward" => {
                     tracing::warn!(
                         segment_type = %segment.kind,
@@ -1067,7 +1067,7 @@ impl OutboundPlan {
                 // 文本补回，展开失败的无效 field 仍按原文发（Go `Replacement: tok.Raw`）。
                 "group_info" => push_literal(&mut plan, segment),
                 // face / node / 未知码：字符串路径按 Go 的 cqparse
-                // 回填 `tok.Raw`（cqparse/walk.go:61-72；金样 cq_legacy_semantics_test.go:173-174）
+                // 回填 `tok.Raw`（cqparse/walk.go:61-72；标准答案样例 cq_legacy_semantics_test.go:173-174）
                 // ⇒ 逐字节留在正文；数组路径没有可回填的原文，Go 的段分发也落 `default:` 只打
                 // 日志（message_parser.go:1252-1254）⇒ 丢弃，不把官方 API 不认的字面发进群。
                 _ => {
@@ -1189,7 +1189,7 @@ impl OutboundPlan {
 /// 段的「字面保留」出口：把原文写回 [`OutboundPlan::text`]。
 ///
 /// Go legacy 对没有消费点 / 形态不命中的码保留 `tok.Raw`（`handlers/cqparse/walk.go:61-72`，
-/// 金样 `cq_legacy_semantics_test.go:173-174`），段既不出站成富媒体、也不整条拒发。
+/// 标准答案样例 `cq_legacy_semantics_test.go:173-174`），段既不出站成富媒体、也不整条拒发。
 ///
 /// 只回写 [`Segment::raw_or_cq`]：parse 而来的段逐字节还原原文，[`OutboundPlan::to_segments`]
 /// 重分词时得到同一段，两个方向互为逆运算（不自造序列化，自产段才退回 `to_cq`）。
@@ -1269,7 +1269,7 @@ fn set_group_action_known(segment: &Segment) -> bool {
 /// `[CQ:member]` / `[CQ:set_group]` / `[CQ:remove]` 段 → [`AdminOp`]（P83）。
 ///
 /// `None` = L1 解析期缺陷（缺必填 / 未知 action / `type` 非法 / `user_ids` 空）；调用方按
-/// Go 默认链口径处理——已知 action 与 `remove` 吞码、未知 action 留字面，`member` 一律吞码
+/// Go 默认链标准处理——已知 action 与 `remove` 吞码、未知 action 留字面，`member` 一律吞码
 /// （见 [`OutboundPlan::from_segments`]）。remove 只认**字符串路径**（`raw` 存在）：Go 的消息段
 /// 分发没有 `case "remove"`（`message_parser.go:1630-1631` 落 default），段形态一律不执行。
 fn admin_op_from_segment(segment: &Segment) -> Option<AdminOp> {
@@ -1436,10 +1436,10 @@ fn push_media<'a>(bucket: &mut Vec<MediaRef>, key: &str, values: impl Iterator<I
     }
 }
 
-/// 媒体段族的**单一取值点**：按 Go 的臂口径从段参数解析出最终参与发送的 wire 值。
+/// 媒体段族的**单一取值点**：按 Go 的臂标准从段参数解析出最终参与发送的 wire 值。
 ///
 /// - Go `resolveMediaValue`（`handlers/cqparse/handlers_media.go:51-55`）：`image` /
-///   `record` / `voice` / `video` 的 `file` 为空则兜 `url`（另见 legacy 同口径
+///   `record` / `voice` / `video` 的 `file` 为空则兜 `url`（另见 legacy 同标准
 ///   `message_parser.go:870-874/914-918/1218-1222`）；
 /// - Go `resolveFileValue`（`:87-91`）：`file` 只读 `file`，`url` **从不参与取值**。
 ///
@@ -1466,20 +1466,20 @@ fn media_wire_value(segment: &Segment) -> Option<&str> {
 }
 
 fn media_from_segment(segment: &Segment) -> MediaRef {
-    // 取值口径（含按臂差异）见 media_wire_value，本函数只做 wire → MediaRef 的形态映射
+    // 取值标准（含按臂差异）见 media_wire_value，本函数只做 wire → MediaRef 的形态映射
     MediaRef::from_wire(media_wire_value(segment).unwrap_or_default())
 }
 
 /// 裸媒体码：媒体段族（`image` / `record` / `voice` / `video` / `file`）按
-/// [`media_wire_value`] 的**臂口径**解析出的取值为空——对 `image` / `record` /
+/// [`media_wire_value`] 的**臂标准**解析出的取值为空——对 `image` / `record` /
 /// `voice` / `video` 是 `file` 与 `url` 皆空，对 `file` 是 `file` 空（`url` 有无都算）。
 ///
 /// Go 的 `resolveMediaValue` / `resolveFileValue` 对该形态返回 `Replacement: tok.Raw`
 /// （`handlers/cqparse/handlers_media.go:56-59`、`:88-91`）——保留字面、不产任何
 /// foundItems 键；若在 Rust 侧放行会产出 `MediaRef::Unknown("")`，向上游发出空
-/// `file_info`。`from_segments` 的媒体归一点按本判定把原始字面放回 `plan.text`。
+/// `file_info`。`from_segments` 的媒体统一转成点按本判定把原始字面放回 `plan.text`。
 ///
-/// 取值非空的形态各臂行为不变（`file` 臂不兜 `url` 的钉死口径见
+/// 取值非空的形态各臂行为不变（`file` 臂不兜 `url` 的钉死标准见
 /// `file_arm_does_not_fall_back_to_url`）。
 fn is_bare_media_segment(segment: &Segment) -> bool {
     media_wire_value(segment).is_some_and(|wire| wire.is_empty())
@@ -1953,13 +1953,13 @@ mod tests {
     }
 
     /// P57-②：`voice` 与 `record` 同义（Go legacy `case "voice","record"` 同分支
-    /// `message_parser.go:909/1318`，cqparse 键归一 `cqparse/handlers_media.go:48-50`）。
+    /// `message_parser.go:909/1318`，cqparse 键统一转成 `cqparse/handlers_media.go:48-50`）。
     /// 运行级钉死：各参数形态下 voice 码与同参 record 码逐字段等价，不落 extra、
-    /// 不产出 `*_voice` 键（对拍 Go `cq_parse_regression_test.go:688-717`、
+    /// 不产出 `*_voice` 键（交叉核对 Go `cq_parse_regression_test.go:688-717`、
     /// `cq_threepath_matrix_test.go:181-203`）。
     ///
     /// 第二列是**形态标记**：`true` = P59 裸码（取值空、按 Go `tok.Raw` 保留字面），
-    /// 口径见 `media_wire_value`。裸与否随数据一起维护，新增 `[CQ:voice,file=,url=]`
+    /// 标准见 `media_wire_value`。裸与否随数据一起维护，新增 `[CQ:voice,file=,url=]`
     /// 这类裸形态只需加一行，不会误落非裸分支。
     #[test]
     fn from_segments_voice_alias_matches_record_every_shape() {
@@ -1972,7 +1972,7 @@ mod tests {
             // Go resolveMediaValue：file 空时兼容 url（handlers_media.go:52-55）
             ("[CQ:voice,url=https://x.com/c.mp3]", false),
             ("[CQ:voice,file=,url=https://x.com/d.mp3]", false),
-            // 附加参数（asr）与 record 同口径：出站不读取，不影响归一
+            // 附加参数（asr）与 record 同标准：出站不读取，不影响统一转成
             ("[CQ:voice,file=abc.silk,asr=1]", false),
             ("[CQ:VOICE,file=https://x.com/e.mp3]", false),
             // 裸码与裸 record 行为一致（两路都不应有 voice 特判）
@@ -2062,7 +2062,7 @@ mod tests {
         );
     }
 
-    /// P57-② 评审钉死（1），P59b 修正口径：`file` 臂**没有** url 兜底，逐字对齐 Go
+    /// P57-② 评审钉死（1），P59b 修正标准：`file` 臂**没有** url 兜底，逐字对齐 Go
     /// `resolveFileValue`（`handlers/cqparse/handlers_media.go:87-91` 只读 `file`，
     /// `file` 空即 `Replacement: tok.Raw`）。所以带 `url` 而 `file` 空的形态既不兜 url
     /// （不产 `url_file`），也不产 `Unknown("")` 的空 `file_info`——原位保留字面，
@@ -2103,7 +2103,7 @@ mod tests {
 
     /// P57-② 评审钉死（2）：`video` 臂**有** url 兜底（Go
     /// `handlers/message_parser.go:1218-1222` 的 `resolveMediaValue`），
-    /// 与 image / record 同口径。
+    /// 与 image / record 同标准。
     #[test]
     fn video_arm_falls_back_to_url_when_file_is_empty() {
         let missing_plan =
@@ -2160,7 +2160,7 @@ mod tests {
         );
     }
 
-    /// P57-② 评审钉死（4）：url 兜底与 voice 归一两条不变式合在一处——同参
+    /// P57-② 评审钉死（4）：url 兜底与 voice 统一转成两条不变式合在一处——同参
     /// `record` 与 `voice` 都经 `media_from_segment` 落语音通道与 `url_record` 键
     /// （Go `cqparse/handlers_media.go:48-55`）。
     #[test]
@@ -2310,7 +2310,7 @@ mod tests {
 
     /// 出站不可消费的 `[CQ:music]` 按原文留在正文（不再整条 1400）。
     ///
-    /// music 与 Go legacy 字符串路径同口径：只认 `[CQ:music,type=qq,id=<数字>]`
+    /// music 与 Go legacy 字符串路径同标准：只认 `[CQ:music,type=qq,id=<数字>]`
     /// （`handlers/cqcode.go:38`，消费点 `handlers/cqcode_pipeline.go:170-178`）。
     /// 若落进 `extra`，`deferred::unsupported_segment` 会把整条消息变成 1400。
     #[test]
@@ -2331,7 +2331,7 @@ mod tests {
 
     /// P80：带 `qq` 的 `[CQ:avatar]` 进 `avatars`（qq 原值），段从正文摘除。
     ///
-    /// 口径 = Go 段路径 / `cqparse`（`handlers/message_parser.go:991-1016`、
+    /// 标准 = Go 段路径 / `cqparse`（`handlers/message_parser.go:991-1016`、
     /// `handlers/cqparse/handlers_media.go:118-138`）：反查 openid 与发真图在 runtime 做，
     /// 协议层只搬 `qq`。非数字 qq 也收（cqparse 会先尝试反查再失败，`handlers_media.go:128-132`）。
     #[test]
@@ -2831,7 +2831,7 @@ mod tests {
         assert_eq!(stream.id.as_deref(), Some("abc"));
         assert_eq!(stream.index, Some(1));
         assert_eq!(stream.seq, Some(4));
-        // 回写时统一成 CQ 参数口径（id / index / seq）
+        // 回写时统一成 CQ 参数标准（id / index / seq）
         assert_eq!(
             plan.to_found_items()["stream"][0],
             r#"{"id":"abc","index":"1","qq":"7","seq":"4","type":"mid"}"#
@@ -3025,7 +3025,7 @@ mod tests {
             })]
         );
 
-        // approve 缺省 true；add_to_member_blacklist 非布尔按 Go 口径忽略
+        // approve 缺省 true；add_to_member_blacklist 非布尔按 Go 标准忽略
         let plan = OutboundPlan::from_segments(&cqcode::parse(
             "[CQ:set_group,action=add_request,user_id=1,flag=f,approve=zz,add_to_member_blacklist=zz]",
         ));
@@ -3045,7 +3045,7 @@ mod tests {
 
     /// kick / blacklist 的 `user_id` + `user_ids` 合并去重保序、超 20 截断
     /// （Go `cqSetGroupUserIDs`，`cqcode.go:665-694`）；`&#44;` 转义逗号在解析时已还原，
-    /// 切分口径与 Go 一致。
+    /// 切分标准与 Go 一致。
     #[test]
     fn kick_user_ids_merge_dedupe_and_truncate() {
         let mut list = String::new();
@@ -3214,7 +3214,7 @@ mod tests {
             assert!(plan.extra.is_empty(), "剥离的码不该进 extra: {code}");
         }
 
-        // 数组段路径同一口径：段来自 JSON、无原文切片，同样不进正文
+        // 数组段路径同一标准：段来自 JSON、无原文切片，同样不进正文
         let array = OutboundPlan::from_segments(&[Segment::new("poke").param("qq", "10086")]);
         assert!(array.text.is_empty());
         assert!(array.extra.is_empty());

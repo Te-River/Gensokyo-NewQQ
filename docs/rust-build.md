@@ -1,9 +1,9 @@
 # Rust 构建链（`cargo xtask build`）
 
 构建入口只有一个：`cargo xtask build`（等价于 `cargo run -p xtask -- build`，别名来自 `.cargo/config.toml`）。
-本分支的 `build.ps1` 是 `cargo xtask build` 的**薄包装**：只做 Go 命名参数 → Rust 三元组翻译与 Windows 工具链自动选择（缺 MSVC 回退 GNU），构建逻辑全在 xtask（Go 版脚本留在 `main` 分支，只作口径参照）。
+本分支的 `build.ps1` 是 `cargo xtask build` 的**薄包装**：只做 Go 命名参数 → Rust 三元组翻译与 Windows 工具链自动选择（缺 MSVC 回退 GNU），构建逻辑全在 xtask（Go 版脚本留在 `main` 分支，只作标准参照）。
 
-对应实现：`xtask/src/build.rs`（`build.ps1` 只转发参数，不参与构建逻辑）；Go 版口径参考 `main` 分支的 `build.ps1` 与 `.github/workflows/cross_compile.yml`。
+对应实现：`xtask/src/build.rs`（`build.ps1` 只转发参数，不参与构建逻辑）；Go 版标准参考 `main` 分支的 `build.ps1` 与 `.github/workflows/cross_compile.yml`。
 
 ## 前置条件
 
@@ -89,7 +89,7 @@ macOS / 32 位宿主没有官方预编译源：引导会报错并提示手动安
 ### 不自动引导的目标（维持现状）
 
 darwin×2 仍需 macOS + Xcode CLT；windows-msvc×2 仍需 VS Build Tools；
-android 仍需 NDK。这些目标缺工具链时按原口径报错/跳过，不自动下载。
+android 仍需 NDK。这些目标缺工具链时按原标准报错/跳过，不自动下载。
 linux-musl 也不在引导范围（cargo-zigbuild 只路由 linux-gnu；musl 需自备工具链）。
 以上目标都不在 `--all` 矩阵里，需 `--target <triple>` 显式构建。
 
@@ -240,7 +240,7 @@ no-feature 分支由 CI 的 `cargo clippy --workspace --no-default-features --al
 > 与 `/webui/*` 路由无 build tag，只把 `handleSysInfo` 换成全 0 假数据），gRPC 服务端也只桩掉初始化。
 > 三处刻意差异登记在 `reports/refactor/17-go-rust-parity.md` §F 与 `docs/rust-handover.md` §6。
 
-体积口径（不承诺大幅瘦身）：省掉的只有 `webui/dist` 内嵌资源、`qrcode`、`tonic`（连带
+体积标准（不承诺大幅瘦身）：省掉的只有 `webui/dist` 内嵌资源、`qrcode`、`tonic`（连带
 `tonic-prost` / `prost`）。`image` / `sha2` / `redb` 仍被压缩、图床与存储链拉住；proto 的**构建期**
 依赖（`tonic-prost-build` / `protoc-bin-vendored`）是 Cargo 的 build-dependencies，不支持 optional，
 `--no-default-features` 下仍会编译（只是不生成桩、无人 `include!`），所以也别指望小构建摆脱 protoc。
@@ -262,7 +262,7 @@ no-feature 分支由 CI 的 `cargo clippy --workspace --no-default-features --al
 进程一起消失；生产部署必须有 supervisor / 服务自启（systemd `Restart=always`、Windows 服务恢复
 策略或等价物），否则一次 panic 就是停机。
 
-dev/test 仍是 unwind：`dispatcher.rs` 的 `catch_unwind` handler 隔离只在 unwind 口径有效，单测
+dev/test 仍是 unwind：`dispatcher.rs` 的 `catch_unwind` handler 隔离只在 unwind 标准有效，单测
 能覆盖 panic→1500；release 下这层隔离退化为进程退出。
 
 ## CI 用法
@@ -302,8 +302,8 @@ darwin / MSVC / android 目标仍需各自工具链（且需 `--target` 显式�
 | `-NoWebUI` | `-tags=small`（实际不删 WebUI：embed 与路由保留，只桩掉 `handleSysInfo`） | `--no-default-features` = **四能力全关**（webui/grpc/qr/oss，见上节），产物与完整版 SHA256 不同 |
 | 交叉编译 | Go 自带 | linux-gnu×4 + windows-gnu×2 自动引导 zig + cargo-zigbuild；其余目标需 `rustup target add` + 各自工具链 |
 
-版本串口径补充：`GENSOKYO_BUILD_VERSION` 是构建版本串的覆盖开关（不受上文 zig 版本号的数字约束）喵~
-`Release 016 Rust` 起 Go 与 Rust 两侧产物版本串同口径（`git-<7 位短 hash>` / `dev-<epoch>.<ms>`），可按短 hash 追溯喵~
+版本串标准补充：`GENSOKYO_BUILD_VERSION` 是构建版本串的覆盖开关（不受上文 zig 版本号的数字约束）喵~
+`Release 016 Rust` 起 Go 与 Rust 两侧产物版本串同标准（`git-<7 位短 hash>` / `dev-<epoch>.<ms>`），可按短 hash 追溯喵~
 PGO 基准路径（`xtask/src/pgo.rs`）故意不注入，便于 A/B 比性能喵~
 
 ## 验证命令

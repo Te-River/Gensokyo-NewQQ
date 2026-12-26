@@ -3,13 +3,13 @@
 //! 对齐 Go `oss/{tencent,baidu,aliyun}.go`——`images.UploadBase64ImageToServer` 里 0~3 走
 //! 的是内置通道，4~10 才走 [`crate::hosting`]（图床）。两条链互斥，上传失败都保留原引用。
 //!
-//! # 共同口径
+//! # 共同标准
 //!
 //! - 对象 key 一律是「图片字节的 MD5（十六进制）+ `.jpg`」：腾讯/阿里写死 `.jpg`，百度是
 //!   `qqbot-upload-<md5>-<纳秒>.jpg`（Go 用 `os.CreateTemp` 的随机后缀），与 Go 逐字一致；
 //! - `Content-Type` 一律 `image/jpeg`：Go 先写进 `.jpg` 临时文件再由 SDK 按后缀给类型；
 //! - **单次尝试**：Go 的 `oss` 包没有重试（重试只存在于 `imagehosting`），这里保持一致；
-//! - 成功判定是 2xx（三家 SDK 同口径），响应体不解析——URL 由配置与 key 拼出来。
+//! - 成功判定是 2xx（三家 SDK 同标准），响应体不解析——URL 由配置与 key 拼出来。
 //!
 //! # 内容审核（`t_audit` / `b_audit` / `a_audit`）
 //!
@@ -72,7 +72,7 @@ impl OssKind {
         }
     }
 
-    /// 反向映射，便于日志与测试对拍 [`Self::from_oss_type`]。
+    /// 反向映射，便于日志与测试交叉核对 [`Self::from_oss_type`]。
     #[must_use]
     pub const fn oss_type(self) -> i64 {
         match self {

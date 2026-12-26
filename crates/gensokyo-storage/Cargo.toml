@@ -34,7 +34,7 @@ prost = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["rt", "net", "time"] }
 # lotus HTTP 回退桥（P55-P3）：blocking 客户端在专职桥线程构造。TLS 沿用仓库惯例
 # rustls-no-provider，provider 由二进制侧进程级安装（gensokyo-bin startup 装 ring）；
-# 未安装 provider 时桥 spawn 预检后按建连失败同口径返回 Err（release panic=abort
+# 未安装 provider 时桥 spawn 预检后按建连失败同标准返回 Err（release panic=abort
 # 不允许桥线程 panic）。
 reqwest = { workspace = true, features = [
     "blocking",

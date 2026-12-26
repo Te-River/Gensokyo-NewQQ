@@ -17,9 +17,9 @@
 //!   （`retcode 1400`）。超过 [`MAX_MEDIA_BYTES`]（5MB，Go `file_data` 直传上限）的媒体由
 //!   [`crate::deferred`] 改走分片上传（`upload_prepare` → `upload_part_finish` → `files`）。
 //! - 图片压缩 / 语音转码只在 [`MediaRuntime::prepare_image`] / [`MediaRuntime::prepare_record`]
-//!   里做，条件由调用方按 Go 的口径判定（`image_sizelimit` / 本地或 base64 来源）。
+//!   里做，条件由调用方按 Go 的标准判定（`image_sizelimit` / 本地或 base64 来源）。
 //! - SSRF / 私网拦截由 `gensokyo-media` 的下载出口（`HttpTransport`）逐跳执行：
-//!   私网 / 回环 / 链路本地 / 未指定 / ULA 与解析失败一律拒绝（口径与 Go 差异见该 crate
+//!   私网 / 回环 / 链路本地 / 未指定 / ULA 与解析失败一律拒绝（标准与 Go 差异见该 crate
 //!   文档的「P56」节）。
 
 use std::sync::Arc;
@@ -34,7 +34,7 @@ use gensokyo_media::{
 use gensokyo_protocol::MediaRef;
 
 /// `file_data` 直传上限：5MB（**十进制 5_000_000 字节**，与 Go `maxDirectFileDataBytes`
-/// 同口径）。超过它由 [`crate::deferred`] 改走分片上传，不再是请求侧错误。
+/// 同标准）。超过它由 [`crate::deferred`] 改走分片上传，不再是请求侧错误。
 pub const MAX_MEDIA_BYTES: u64 = 5_000_000;
 
 /// 下载硬上限：200MB（Go `getHardLimit`），超过直接报错。
@@ -147,7 +147,7 @@ impl MediaRuntime {
 
     /// 图片压缩（Go `images.CompressSingleImage`）：`threshold_kb == 0` 时原样返回。
     ///
-    /// 参数按 Go 口径：不缩放（`max_side = 0`）、质量阶梯 [`gensokyo_media::compress::GO_QUALITY_LADDER`]、
+    /// 参数按 Go 标准：不缩放（`max_side = 0`）、质量阶梯 [`gensokyo_media::compress::GO_QUALITY_LADDER`]、
     /// 目标体积 `threshold_kb * 1024` 字节。格式差异（PNG 保留 PNG、GIF 不支持）见
     /// [`gensokyo_media::compress`] 的模块文档。
     ///

@@ -56,7 +56,7 @@ pub struct NaturePlan {
     pub host: String,
     /// 对象路径。
     pub path: String,
-    /// 图片 MIME（GIF 归一到 `image/jpeg`）。
+    /// 图片 MIME（GIF 统一转成到 `image/jpeg`）。
     pub content_type: &'static str,
     /// `Authorization` 头。
     pub authorization: String,
@@ -94,7 +94,7 @@ fn extension(kind: Option<ImageKind>) -> &'static str {
     }
 }
 
-/// `Content-Type`：对齐 Go `detectMIME` + `tryNature` 的 GIF 归一。
+/// `Content-Type`：对齐 Go `detectMIME` + `tryNature` 的 GIF 统一转成。
 fn content_type(kind: Option<ImageKind>) -> &'static str {
     match kind {
         Some(ImageKind::Png) => "image/png",

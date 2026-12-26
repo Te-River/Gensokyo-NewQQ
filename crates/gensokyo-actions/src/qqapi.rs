@@ -6,7 +6,7 @@
 //! `async fn`（AFIT）不满足这一点。与 [`gensokyo_protocol::Handler`] 同一取舍：一次装箱分配，
 //! 换来 runtime 可以把分发放进任意 tokio 任务。
 //!
-//! # 错误口径
+//! # 错误标准
 //!
 //! 统一返回 [`gensokyo_core::Result`]：上游错误映射到 [`Error::Upstream`]（保留业务码）或
 //! [`Error::Network`]（传输层），尚未落地的端点返回 [`Error::Unsupported`]，handler 统一映射成
@@ -1224,7 +1224,7 @@ impl ActionContext {
     /// ID 文本 → 上游 OpenID：32 位 OpenID 直通，其余按虚拟号经 idmap 反查。
     ///
     /// `label` 是请求字段名（错误文案），`kind` 是被反查的目标（`group_openid` /
-    /// `user_openid` / `member_openid`）。口径与 handler 侧完全一致（[`crate::util`]）。
+    /// `user_openid` / `member_openid`）。标准与 handler 侧完全一致（[`crate::util`]）。
     ///
     /// # Errors
     /// 既不是 32 位 OpenID 也不是虚拟号、未装配 idmap、或虚拟号未绑定时返回

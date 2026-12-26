@@ -382,7 +382,7 @@ impl ExpiresIn {
     }
 }
 
-/// JSON `code` 归一为 `i64`（兼容字符串形态）。
+/// JSON `code` 统一转成 `i64`（兼容字符串形态）。
 fn parse_code(raw: &serde_json::Value) -> Option<i64> {
     raw.as_i64()
         .or_else(|| raw.as_str().and_then(|text| text.parse().ok()))

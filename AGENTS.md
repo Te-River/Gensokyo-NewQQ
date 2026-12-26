@@ -71,7 +71,7 @@ Co-Authored-By: AgentName <noreply@example.com>
 ```
 docs: 重写 readme 为 Rust 重构版
 
-- 项目定位改为 parity 口径，补 crate 布局与文档索引
+- 项目定位改为 parity 标准，补 crate 布局与文档索引
 - 快速开始改为 cargo xtask / test / clippy / fmt
 - 说明 Go 主线在 main 分支，本分支纯 Rust
 
@@ -143,7 +143,7 @@ OneBot 后端 → gensokyo-actions（出站 action）+ gensokyo-protocol（CQ �
 ```
 
 - **入站**（QQ API → OneBot）：`gensokyo-runtime` 把 `<@OpenID>` 占位符转换为 `[CQ:at,qq=虚拟ID]`，经 `gensokyo-storage` 的 idmap 建立映射。
-- **出站**（OneBot → QQ）：`gensokyo-protocol` 把消息段解析成 `OutboundPlan`（正文 + 媒体/控制槽位 + `admin_ops`），`gensokyo-runtime` 的 deferred 阶段做媒体下载、QR、键盘归一、URL 变换，`gensokyo-actions` 调官方 API 发送。
+- **出站**（OneBot → QQ）：`gensokyo-protocol` 把消息段解析成 `OutboundPlan`（正文 + 媒体/控制槽位 + `admin_ops`），`gensokyo-runtime` 的 deferred 阶段做媒体下载、QR、键盘统一转成、URL 变换，`gensokyo-actions` 调官方 API 发送。
 
 ### workspace 布局（依赖方向只能向下）
 

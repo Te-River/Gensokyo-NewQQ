@@ -3,7 +3,7 @@
 //!
 //! 全部用例注入临时库（`support::with_temp_stores`），不在 cwd 留 redb 文件；
 //! `disable_webui: true` 关掉 SPA 静态兜底，未挂载的路由才回 404 而不是首页。
-//! `/getid` 判定延续 boot 的「看实际状态」口径：服务端真起来或远程客户端真挂上才隐藏，
+//! `/getid` 判定延续 boot 的「看实际状态」标准：服务端真起来或远程客户端真挂上才隐藏，
 //! 降级时保留（Go `main.go:507` 是 `lotus_grpc=true` 一律不挂，差异已在 boot 注释登记）。
 
 mod support;
@@ -111,7 +111,7 @@ async fn lotus_main_listener_uses_backup_port() {
     assert!(handle.ws_addr().is_some());
     handle.shutdown_with_timeout(Duration::from_secs(5)).await;
 
-    // 空 backup_port 与空 port 同口径：不另设校验，原样交给绑定层。
+    // 空 backup_port 与空 port 同标准：不另设校验，原样交给绑定层。
     let (state, _dir) = state_with_stores(
         "  app_id: 102000001\n  enable_ws_server: true\n  disable_webui: true\n  lotus: true\n  port: \"0\"\n  backup_port: \"\"\n",
     );
@@ -201,7 +201,7 @@ async fn dual_instance_idmap_consistency() {
     server.shutdown_with_timeout(Duration::from_secs(5)).await;
 }
 
-/// 手写 HTTP stub（同 storage http_remote 测试口径）：专职线程 + std TcpListener，
+/// 手写 HTTP stub（同 storage http_remote 测试标准）：专职线程 + std TcpListener，
 /// keep-alive 复用连接缩小火绒连接中止暴露面；端口取专用段（20000–32767），
 /// 避开本机自定义动态端口范围（1024–15000）与出站源端口游标。
 struct HttpStub {
@@ -259,7 +259,7 @@ impl Drop for HttpStub {
 /// 只回本用例需要的 type=7 罐头应答（字段名与 Go 服务端逐字一致），其余回错误 JSON。
 fn serve_conn(mut stream: std::net::TcpStream, targets: &Mutex<Vec<String>>) {
     stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
-    // keep-alive：同一连接顺序处理多个请求（同 storage stub 口径）。
+    // keep-alive：同一连接顺序处理多个请求（同 storage stub 标准）。
     loop {
         let mut buf = Vec::new();
         let mut chunk = [0u8; 4096];
@@ -323,7 +323,7 @@ async fn http_remote_mounted_hides_getid() {
     );
     let store = handle.idmap_arc().expect("idmap 应装配");
 
-    // 连接层重试（环境缓解，同 storage 测试口径）：火绒偶发中止环回连接（10053）。
+    // 连接层重试（环境缓解，同 storage 测试标准）：火绒偶发中止环回连接（10053）。
     // lookup_virtual_value 是纯查询：远程模式只打 type=7，不触发分配写入。
     let mut attempt = 0;
     let row = loop {

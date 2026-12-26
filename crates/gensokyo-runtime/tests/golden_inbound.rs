@@ -1,16 +1,16 @@
-//! Rust 入站转换的 Go 金样回放（任务 #58b）。
+//! Rust 入站转换的 Go 标准答案样例回放（任务 #58b）。
 //!
 //! 期望值来自同仓 Go 侧的 `Processor/testdata/inbound/`（#58a 入库，本测试**只读消费**）：
 //! 每个 `<EVENT>.json` 是一组 OneBot V11 上报 payload，`manifest.json` 给出每类的预期条数。
 //! 回放链路与真实入站一致：`d` 负载 → `{"id","op","s","t","d"}` 信封 →
-//! [`Inbound::convert_json`] → 事件序列化 → 归一化 `time` → 与金样逐元素相等。
+//! [`Inbound::convert_json`] → 事件序列化 → 统一转换 `time` → 与标准答案样例逐元素相等。
 //!
 //! # 输入信封为什么在 Rust 侧
 //!
-//! 金样文件存的是**产出**（OneBot payload），QQ 入站 `d` 只以固定字面量存在于生成器
+//! 标准答案样例文件存的是**产出**（OneBot payload），QQ 入站 `d` 只以固定字面量存在于生成器
 //! `Processor/golden_inbound_gen_test.go` 的 `goldenCases()[].envelope`。notice 的数字 ID 是
 //! MD5 派生的 vUIN（不可逆），无法从产出反推输入，因此这里按生成器逐字镜像一份
-//! [`CASES`]。改 Go 侧入站输出后必须重新生成金样，本测试才会跟着变红/变绿：
+//! [`CASES`]。改 Go 侧入站输出后必须重新生成标准答案样例，本测试才会跟着变红/变绿：
 //!
 //! ```text
 //! go test -tags goldengen ./Processor -run TestGoldenGen -count=1
@@ -21,10 +21,10 @@
 //! 生成器 `goldenCases()` 加一条 → 重跑上面的命令 → manifest 里多一项。此时本测试会报
 //! 「harness 缺少输入信封」，在 [`CASES`] 补一条同样的 `envelope` 字面量即可（无需改断言）。
 //!
-//! # `time` 归一化
+//! # `time` 统一转换
 //!
 //! Go 侧构造时用 `time.Now()`，不可复现：两侧都把**任意层级**键名为 `time` 的字段置 0。
-//! 嵌套的 `data.timestamp` 是输入原文（不是构造时间），不参与归一化。
+//! 嵌套的 `data.timestamp` 是输入原文（不是构造时间），不参与统一转换。
 
 use std::sync::Arc;
 
@@ -98,7 +98,7 @@ const CASES: &[(&str, &str)] = &[
     ),
 ];
 
-/// 金样目录：源自 Go 仓 `Processor/testdata/inbound/` 的原样拷贝（已内置本仓 `tests/fixtures/inbound/`）。
+/// 标准答案样例目录：源自 Go 仓 `Processor/testdata/inbound/` 的原样拷贝（已内置本仓 `tests/fixtures/inbound/`）。
 fn golden_dir() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inbound")
 }
@@ -145,7 +145,7 @@ fn zero_time(value: &mut Value) {
     }
 }
 
-/// 回放：输入信封 → 事件序列 → 归一化 → 与金样逐元素比对。
+/// 回放：输入信封 → 事件序列 → 统一转换 → 与标准答案样例逐元素比对。
 ///
 /// 一次跑完 15 类事件，把全部差异收集后一起报出（失败信息带事件名、下标与两侧 pretty
 /// JSON），避免「修一条、跑一遍」的串行排查。

@@ -492,7 +492,7 @@ fn target_env_overrides(triple: &str) -> Vec<(String, String)> {
 /// `__DATE__` / `__TIME__`（`libmimalloc-sys` 的构建脚本编译它），windows-gnu 的 zigbuild
 /// 因此以 `expansion of date or time macro is not reproducible [-Werror,-Wdate-time]` 失败。
 /// cc crate 认 `CFLAGS_<target>`，连字符与下划线两种拼写各设一份（不同版本各认一种）；
-/// 只放宽这一条，且只在 windows-gnu 上注入——linux 目标与其余目标不带，保持原有告警口径。
+/// 只放宽这一条，且只在 windows-gnu 上注入——linux 目标与其余目标不带，保持原有告警标准。
 fn zigbuild_env(target: &Target) -> Vec<(String, String)> {
     let Some(triple) = target
         .triple
@@ -1393,7 +1393,7 @@ mod tests {
     }
 
     /// zig cc 把 `-Wdate-time` 当错误：windows-gnu 的 zigbuild 带 `CFLAGS_*` 放宽它，
-    /// linux 目标与其余目标不带（不污染其它目标的口径）。
+    /// linux 目标与其余目标不带（不污染其它目标的标准）。
     #[test]
     fn zigbuild_env_relaxes_date_time_only_for_windows_gnu() {
         for triple in ["x86_64-pc-windows-gnu", "i686-pc-windows-gnu"] {
@@ -1667,7 +1667,7 @@ mod tests {
         );
         // 有 git：git-<短 hash>，对应 Go 的 BuildType=git / BuildSpec=<short>
         assert_eq!(build_version(None, Some("deadbee"), now), "git-deadbee");
-        // 无 git：dev-<epoch 秒>.<毫秒 3 位>，与 Go 的 BuildType=dev 同口径
+        // 无 git：dev-<epoch 秒>.<毫秒 3 位>，与 Go 的 BuildType=dev 同标准
         assert_eq!(build_version(None, None, now), "dev-1700000000.007");
         // 空串等同未设置，不能产出空版本串
         assert_eq!(build_version(Some(""), Some("deadbee"), now), "git-deadbee");

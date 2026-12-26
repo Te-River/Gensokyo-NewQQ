@@ -15,7 +15,7 @@
 //! | `identity` | `key`（Go `normalizeIdentity().Key`）、`raw`、`vuin` | `identity_to_vuin` = `vuin`（8 字节大端）；`vuin_to_identity["<vuin>:<key>"]` = `raw` |
 //! | `vuin_counter` | `counter` | 身份库 `meta.current_vuin`（只增不减） |
 //! | `msg_counter` | `counter` | 消息库 `meta.current_msg`（只增不减） |
-//! | `config` | `section`、`key`、`value` | `config["<section>:<key>"]`（`section` 不做归一化，Go `WriteConfig` 原样键） |
+//! | `config` | `section`、`key`、`value` | `config["<section>:<key>"]`（`section` 不做统一转换，Go `WriteConfig` 原样键） |
 //! | `user_info` | `key`（Go `"<rawID>:<UserID>"`）、`value`（任意 JSON，原样紧凑序列化） | `user_info` |
 //! | `last_seen` | `vuin`、`raw` | `last_seen["default:<vuin>"]` = `raw` |
 //! | `msg_id` | `virtual`、`real`、`expires`（可选） | `msg_to_virtual` / `virtual_to_msg`；有 `expires` 时再写 `expires_at` |
@@ -25,7 +25,7 @@
 //! 导出文件**不含** Go 的 `vuin_to_identity` 反向键与 `row-*` / `ts:*` 之类辅助键：反表完全由
 //! `identity` 行重建，导入器不读也不依赖任何反向键。
 //!
-//! `identity` 行携带的是 **Go 已归一化**的 key，导入时不再按 `app_id` / `uin` 重新归一化
+//! `identity` 行携带的是 **Go 已统一转换**的 key，导入时不再按 `app_id` / `uin` 重新统一转换
 //! （否则 `raw` 与 `key` 会各走一遍前缀剥离）。因此导出与导入必须使用同一个 AppID：
 //! Go 侧与 Rust 侧 `config.yml` 的 `app_id` 不一致时，导入的 key 与后续分配的新 key 永不相等。
 //!

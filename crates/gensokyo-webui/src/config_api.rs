@@ -141,7 +141,7 @@ pub(crate) async fn account_config_write(
             .into_response();
     }
     // 重启项（Go `restartRequiredFields`）只落盘不生效：`reload()` 回 `RestartRequired`
-    // 且不交换快照，与 Go"要重启才生效"的口径一致；本进程不自杀。
+    // 且不交换快照，与 Go"要重启才生效"的标准一致；本进程不自杀。
     match state.config().reload() {
         Ok(outcome) => tracing::info!(?outcome, "WebUI 写配置后热重载"),
         Err(err) => {

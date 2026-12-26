@@ -40,7 +40,7 @@
 //!   因此 `message_type` 仍手写分派以保持 Go 的拒绝语义，其余字段照旧走协议类型。
 //! - **guild**：`guild_id` / `channel_id` 不在协议 send 参数里，本模块不支持（返回参数错误）。
 //!
-//! # 与 Go 的口径差异
+//! # 与 Go 的标准差异
 //!
 //! - **`auto_escape`**：Go 的 `handlers/` 全仓不读该字段（`send_*_msg.go` 始终按 CQ 解析）；
 //!   这里在字符串形态下尊重它（`true` 时原样保留 CQ 字面量），数组形态无语义、字段记为 `false`。
@@ -49,7 +49,7 @@
 //!   出现时以 `group_id` 为准。Go 会按 32 位 OpenID 形态判定优先级，那需要 idmap，留给 runtime。
 //! - **`send_group_msg_raw` 的路由**：Go 先用 echo 消息类型缓存猜 `group` / `group_private`，
 //!   猜不出再递归重试；这里没有那份进程内缓存，直接按参数落点路由（`group_id` → 群，仅
-//!   `user_id` → 私聊），与 `plan_send_group_msg` 同口径。Go 的 `params.message_id` 在这里映射成
+//!   `user_id` → 私聊），与 `plan_send_group_msg` 同标准。Go 的 `params.message_id` 在这里映射成
 //!   被动回复的 `reply_msg_id`（`"0"` / 空串视为主动发送，Go 会把 `"0"` 原样写进 `msg_id`）。
 //!   官方 2026-11-17 起群消息 `msg_id` 可直接用于私聊回复，`send_private_msg` / `send_msg`
 //!   的 private 分支经同一个助手（`apply_raw_message_id`）读同一参数。
@@ -64,9 +64,9 @@
 //!   node 内的图片 / 语音在「先解析再拼回文本」的往返中丢失；这里保留 node 的完整出站计划
 //!   （媒体走同一条 deferred 发送链），某条 node 组合非法（如 markdown + 图片同条）时该条进
 //!   失败清单、其余照发，不回滚已发送的条。节点署名（`uin` / `name`，标准形态
-//!   `user_id` / `nickname`）与 Go 同口径并入正文前缀，节点内 `[CQ:keyboard]` 走普通群消息
+//!   `user_id` / `nickname`）与 Go 同标准并入正文前缀，节点内 `[CQ:keyboard]` 走普通群消息
 //!   同一套解析（`specify_user_ids` 的虚拟号→OpenID 由 runtime 的 `compose_keyboard` 完成）。
-//!   `Go` 未注册 `send_private_forward_msg`，本 crate 按群侧同款「逐条重发」口径实现，
+//!   `Go` 未注册 `send_private_forward_msg`，本 crate 按群侧同款「逐条重发」标准实现，
 //!   端点是真实的 C2C 消息端点。
 //!
 //! # 未做项（M1i 明确不做）
@@ -229,7 +229,7 @@ impl MessageOut {
 
     /// 由 `text` + 非文本段 + `auto_escape` 还原（[`Deserialize`] 与 runtime 手工构造共用）。
     ///
-    /// 与 [`Self::from_content`] 同口径：段里的 `text` / `at` 折回 [`Self::text`]（追加在正文
+    /// 与 [`Self::from_content`] 同标准：段里的 `text` / `at` 折回 [`Self::text`]（追加在正文
     /// 末尾，段序内保持原样），[`Self::plan`] 的 `text` 保持为空。
     #[must_use]
     pub fn from_parts(text: impl Into<String>, segments: &[Segment], auto_escape: bool) -> Self {
@@ -363,7 +363,7 @@ fn user_context(object: &Map<String, Value>) -> Option<String> {
         None | Some(Value::Null) => None,
         Some(Value::String(text)) if text.is_empty() || text == "0" => None,
         Some(Value::String(text)) => Some(text.clone()),
-        // `42.0` 这类整值浮点按 Go 的 `FormatFloat('f', 0)` 归一；非整值当没有上下文
+        // `42.0` 这类整值浮点按 Go 的 `FormatFloat('f', 0)` 统一转成；非整值当没有上下文
         Some(Value::Number(number)) => normalized_number("user_id", number)
             .ok()
             .and_then(|normalized| normalized.as_i64())
@@ -470,7 +470,7 @@ pub fn plan_send_private_msg_wakeup(params: &Value) -> Result<SendRequest> {
 /// Go 的 `send_group_msg_raw.go` 并不是「原生 JSON 直传」：它先用 echo 的消息类型缓存猜
 /// `group` / `group_private`，命中后仍走 `parseMessageContent` → 普通发送链（`group_private`
 /// 直接转 `HandleSendPrivateMsg`）。本 crate 没有那份缓存，按参数落点路由（`group_id` →
-/// 群、仅 `user_id` → 私聊），与 [`plan_send_group_msg`] 完全同口径；差异只有一处——
+/// 群、仅 `user_id` → 私聊），与 [`plan_send_group_msg`] 完全同标准；差异只有一处——
 /// Go 读的 `params.message_id` 在这里映射为被动回复的 `reply_msg_id`。
 ///
 /// # Errors
@@ -517,7 +517,7 @@ fn apply_raw_message_id(planned: &mut SendRequest, object: &Map<String, Value>) 
 }
 
 /// `send_group_msg_raw` 的 `message_id`：缺失 / `null` / 空串 / `0` 都按主动发送
-/// （Go 把 `"0"` 原样写进 `msg_id`，上游同样发不出去，这里归一为不回复）；其余规范化成
+/// （Go 把 `"0"` 原样写进 `msg_id`，上游同样发不出去，这里统一转成不回复）；其余规范化成
 /// `Ob11Id` 的线上形态，数字虚拟号 ↔ 真实 ID 的还原留给 runtime 的 reply 反查。
 fn raw_message_id(object: &Map<String, Value>) -> Result<Option<Value>> {
     match object.get("message_id") {
@@ -656,7 +656,7 @@ pub fn plan_send_private_msg_sse(params: &Value) -> Result<SseRequest> {
 
 /// 合并转发（`send_group_forward_msg` / `send_private_forward_msg`）的出站计划。
 ///
-/// 官方没有折叠转发端点，Go 的口径就是「逐条重发 node 正文」；deferred 握手载荷里
+/// 官方没有折叠转发端点，Go 的标准就是「逐条重发 node 正文」；deferred 握手载荷里
 /// `forward` 键同时是 runtime 识别这条形状的判别键。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ForwardRequest {
@@ -704,10 +704,10 @@ pub fn plan_send_group_forward_msg(params: &Value, limit: i64) -> Result<Forward
     plan_forward(params, limit, true)
 }
 
-/// `send_private_forward_msg`：群侧同款逐条重发口径，目标换成私聊。
+/// `send_private_forward_msg`：群侧同款逐条重发标准，目标换成私聊。
 ///
 /// Go 未注册该 action（go-cqhttp 扩展名）；官方同样没有 C2C 折叠转发端点，因此按 Go
-/// 群侧的「逐条重发」口径实现，端点就是 [`crate::qqapi::QqApi::send_c2c_message`]。
+/// 群侧的「逐条重发」标准实现，端点就是 [`crate::qqapi::QqApi::send_c2c_message`]。
 ///
 /// # Errors
 /// 同 [`plan_send_group_forward_msg`]，ID 字段换成 `user_id`。
@@ -1270,7 +1270,7 @@ mod tests {
             .expect("两者都有应推断成群聊");
         assert_eq!(both.target, SendTarget::Group("7".to_owned()));
 
-        // 空串 / null 与缺失同口径
+        // 空串 / null 与缺失同标准
         assert_eq!(
             plan_send_msg(&json!({"message_type": "", "group_id": 7, "message": "g"}))
                 .expect("空串 message_type 应可推断")
@@ -1416,7 +1416,7 @@ mod tests {
         .expect("message_id 0 应放行");
         assert_eq!(zero.message.plan.reply_msg_id, None);
 
-        // 数字形态归一成 Num（虚拟号还原留给 runtime 的 reply 反查）
+        // 数字形态统一转成 Num（虚拟号还原留给 runtime 的 reply 反查）
         let numeric = plan_send_group_msg_raw(&json!({
             "group_id": 1, "message": "hi", "message_id": 9
         }))
@@ -1472,7 +1472,7 @@ mod tests {
     }
 
     /// 同一能力当前可达的规划入口：`send_group_msg_raw` 只带 `user_id` 时按私聊路由，
-    /// `message_id` 落成 `reply_msg_id`。这是 [`plan_send_private_msg`] 补映射时要对齐的口径。
+    /// `message_id` 落成 `reply_msg_id`。这是 [`plan_send_private_msg`] 补映射时要对齐的标准。
     #[test]
     fn raw_private_route_maps_explicit_group_message_id() {
         let planned = plan_send_group_msg_raw(&json!({
@@ -1633,7 +1633,7 @@ mod tests {
             1,
             "节点内键盘要进发送计划，虚拟号→OpenID 由 runtime 的 compose_keyboard 完成"
         );
-        // 纯媒体 node：署名照样并入正文（Go 同口径），媒体继续单独成条
+        // 纯媒体 node：署名照样并入正文（Go 同标准），媒体继续单独成条
         assert_eq!(planned.forward[2].request.message.text, "10087: ");
         assert_eq!(planned.forward[2].request.message.plan.images.len(), 1);
     }
@@ -1712,7 +1712,7 @@ mod tests {
                 .expect("parse_failed 应可回环");
         assert_eq!(round_tripped, parsed);
 
-        // 私聊转发：同口径，target 换成 Private，node 媒体保留（Go 会在文本往返中丢）
+        // 私聊转发：同标准，target 换成 Private，node 媒体保留（Go 会在文本往返中丢）
         let private = plan_send_private_forward_msg(
             &json!({
                 "user_id": 42,

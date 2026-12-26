@@ -438,7 +438,7 @@ Test job 的 `go vet ./...` 与 `go test ./... -count=1` 步骤此前在 CI 中�
 - `MessageContextRepository`：owner+key 隔离 + TTL 过期校验
 - `IdentityRepository` 复用 P3 的 IdentityResolver
 
-### 全局配置依赖收口（P11）
+### 全局配置依赖收敛修复（P11）
 
 - 验证 `internal/` + `adapter/` 全部无 `config` import
 - outbound 增加 `OutboundConfig` 构造注入

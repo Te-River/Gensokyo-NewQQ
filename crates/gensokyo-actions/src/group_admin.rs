@@ -20,7 +20,7 @@
 //! `set_group_whole_ban` 与 `set_group_card` 是**故意失败**的：官方 v2 的
 //! `POST /restrict_chat_setting` 请求体只有按成员的 `members`，没有全员禁言写入字段；群名片更是
 //! 完全没有接口。Go 侧为此返回 `retcode = 100` + 说明（`sendActionResult(..., 100)`），这里逐字
-//! 沿用同一口径（[`RETCODE_ACTION_UNSUPPORTED`]），不伪装成功。
+//! 沿用同一标准（[`RETCODE_ACTION_UNSUPPORTED`]），不伪装成功。
 //!
 //! # 刻意的差异（相对 Go）
 //!
@@ -30,7 +30,7 @@
 //!   时回 Go 的固定文案「所有用户反查 OpenID 失败」（`:60`），经 runtime 的 B 类改写落 `100`。
 //! - **`set_group_whole_ban` 不查 idmap**：Go 先反查 `group_openid` 再固定失败；这个 action 没有
 //!   任何写入路径，反查只会把「ID 没绑定」变成额外的失败原因，因此这里只校验 `group_id` 必填。
-//! - **`set_group_kick` 跳过反查失败的成员**（与 Go 同口径，`set_group_kick.go:46-57`）：被跳过的
+//! - **`set_group_kick` 跳过反查失败的成员**（与 Go 同标准，`set_group_kick.go:46-57`）：被跳过的
 //!   ID 不进 `kicked` 回显，原因只进日志。
 //! - **`set_group_kick` 的批量上限照抄 20**（Go `dedupeTruncateUserIDs`）：`user_id` 与 `user_ids`
 //!   合并、去重保序，超出的后半段截断。
@@ -303,7 +303,7 @@ impl Handler for SetGroupLeaveHandler {
 
 /// `get_group_list`。
 ///
-/// 上游没有「列出机器人所在群」的端点，照 Go 的口径聚合：idmap 注册表
+/// 上游没有「列出机器人所在群」的端点，照 Go 的标准聚合：idmap 注册表
 /// （`<群>:type = group`，入站群事件写入）枚举已注册群，逐群串行调
 /// `GET /v2/groups/{gid}/info`。单群失败（反查、正查或上游）跳过该群并 warn；
 /// 没有任何注册群时回空列表，仍是成功。
@@ -331,7 +331,7 @@ impl GetGroupListHandler {
                 "get_group_list: 未装配 idmap，无法枚举已加入的群",
             ));
         };
-        // Go 枚举失败只记日志继续（等效空列表）；这里同口径：warn 后回空列表成功
+        // Go 枚举失败只记日志继续（等效空列表）；这里同标准：warn 后回空列表成功
         let sections = match store.find_config_sections("type", "group") {
             Ok(sections) => sections,
             Err(err) => {
@@ -341,7 +341,7 @@ impl GetGroupListHandler {
         };
 
         let string_mode = self.context.string_ob11();
-        // 逐群节流间隔（毫秒）：与 Go `config.GetGroupListDelay()` 同口径，每个请求读
+        // 逐群节流间隔（毫秒）：与 Go `config.GetGroupListDelay()` 同标准，每个请求读
         // 一次当前快照，热重载即时生效；非正数表示不节流
         let delay_ms = self.context.config().snapshot().get_get_group_list_delay();
         let mut data: Vec<GroupInfo> = Vec::new();
@@ -378,7 +378,7 @@ impl GetGroupListHandler {
 
             // 群 ID 形态照现有 string_ob11 分支：string 模式回注册时的原串，
             // 数字模式回虚拟号。正查失败整群跳过（不复用 util::virtual_id_text——它
-            // 回退 "0" 会产出 group_id = 0 的伪行，与「失败即跳过」口径矛盾）
+            // 回退 "0" 会产出 group_id = 0 的伪行，与「失败即跳过」标准矛盾）
             let group_id = if string_mode {
                 Ob11Id::Str(section)
             } else {
@@ -811,7 +811,7 @@ mod tests {
     fn group_list_numeric_mode_never_emits_zero_group_id() {
         // 「反查成功但正查失败」用 idmap 公开 API 造不出来：retrieve_virtual_value 是唯一
         // 写身份表的入口，正表/反表/last_seen 在同一写事务里同步落盘。因此这里退化为
-        // 形状断言钉口径：数字模式返回的每一行 group_id 都来自成功的正查（恒为正整数
+        // 形状断言钉标准：数字模式返回的每一行 group_id 都来自成功的正查（恒为正整数
         // 虚拟号），绝不出现 util::virtual_id_text 回退形态的 0 伪行——该回退正是本
         // handler 弃用 virtual_id_text、改为「正查失败整群跳过」的原因。
         let (dir, store) = fresh_store("zero");
@@ -923,7 +923,7 @@ mod tests {
 
     #[test]
     fn group_list_empty_registry_is_ok_with_empty_array() {
-        // 从未有群事件注册：空列表是成功（Go 同口径）
+        // 从未有群事件注册：空列表是成功（Go 同标准）
         let (dir, store) = fresh_store("empty");
         let (context, api) = context_with_idmap(store, true);
         let handler = GetGroupListHandler::new(context);

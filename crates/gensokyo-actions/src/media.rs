@@ -10,7 +10,7 @@
 //! # 语义
 //!
 //! go-cqhttp 的 `get_image` 会解码图片并给出宽高 / 尺寸；官方 v2 没有对应端点，本 crate 也拿不到
-//! 媒体落盘句柄（上传在 `gensokyo-media` / runtime 侧），因此这里只做**确定性归一 + 原样回填**：
+//! 媒体落盘句柄（上传在 `gensokyo-media` / runtime 侧），因此这里只做**确定性统一转成 + 原样回填**：
 //!
 //! - `file://` → 去掉 scheme 得到本地路径（`file:///C:/a.png` → `C:/a.png`）；
 //! - 其它形态（`http(s)://`、绝对 / 相对路径、`base64://`）→ 原样返回。
@@ -36,14 +36,14 @@ use crate::util::{bad_request, ok_data, params_object};
 /// `file://` scheme（OneBot 客户端给本地文件时最常用的形态）。
 const FILE_SCHEME: &str = "file://";
 
-/// `get_image` / `get_record` 的响应数据：归一后的媒体引用。
+/// `get_image` / `get_record` 的响应数据：统一转成后的媒体引用。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MediaFileData {
     /// 本地路径或远程 URL（原样回填，不做存在性校验）。
     pub file: String,
 }
 
-/// `file` 参数的归一规则：只拆 `file://`，其余形态原样保留。
+/// `file` 参数的统一转成规则：只拆 `file://`，其余形态原样保留。
 fn normalize_file(raw: &str) -> String {
     match raw.strip_prefix(FILE_SCHEME) {
         Some(rest) => strip_windows_drive_prefix(rest),
@@ -65,7 +65,7 @@ fn strip_windows_drive_prefix(path: &str) -> String {
     }
 }
 
-/// `get_image` / `get_record` 的公共流程：取 `file` → 归一 → 回填。
+/// `get_image` / `get_record` 的公共流程：取 `file` → 统一转成 → 回填。
 fn plan_media_file(object: &Map<String, Value>) -> Result<MediaFileData> {
     let raw = params::optional_text(object, "file")?
         .ok_or_else(|| Error::Protocol("缺少 file".to_owned()))?;

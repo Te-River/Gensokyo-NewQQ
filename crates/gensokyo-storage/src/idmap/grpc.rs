@@ -185,7 +185,7 @@ impl pb::id_map_service_server::IdMapService for IdMapService {
     ) -> Result<Response<pb::RetrieveVirtualValueResponse>, Status> {
         let request = request.into_inner();
         // Go `RetrieveVirtualValuev2` → `RetrieveVirtualValue`：只查不分配，查不到就是错误；
-        // 响应里的 `real` 回填调用方传进来的原始串（Go 同样回 `realValue`，不做归一化）。
+        // 响应里的 `real` 回填调用方传进来的原始串（Go 同样回 `realValue`，不做统一转换）。
         let vuin = self
             .store
             .lookup_virtual_value(&request.real_value)

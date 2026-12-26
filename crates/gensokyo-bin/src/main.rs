@@ -43,7 +43,7 @@ use gensokyo_storage::{ImportError, ImportOptions};
 use mimalloc::MiMalloc;
 
 // P33：进程级分配器。mimalloc 的每线程堆在高并发下避开 CRT 堆的跨线程锁争用；
-// 只装在最终二进制，库 crate 保持用默认分配器，测试与 bench 口径不受影响。
+// 只装在最终二进制，库 crate 保持用默认分配器，测试与 bench 标准不受影响。
 #[global_allocator]
 static GLOBAL: MiMalloc = MiMalloc;
 

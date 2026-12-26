@@ -211,7 +211,7 @@ fn cleanup_duplicate_settings(text: &str) -> Cleanup<'_> {
 
     // 第二步：把文件截断到第二个**顶层** `settings:` 之前（Go 的 `cutIndex`）。
     //
-    // 只认列 0：正文里缩进的 `settings:` 是某个键的嵌套值，Go 的 `TrimSpace` 口径会把它当成
+    // 只认列 0：正文里缩进的 `settings:` 是某个键的嵌套值，Go 的 `TrimSpace` 标准会把它当成
     // 顶层键、把后面整段截掉（本仓有意偏离，见 parity §E-7）。
     let mut seen = 0usize;
     let cut = lines.iter().position(|line| {
@@ -313,7 +313,7 @@ fn is_content_line(line: &str) -> bool {
 
 /// YAML 的文档标记（`---` / `...`）与 null 标量（`null` / `Null` / `NULL` / `~`）。
 ///
-/// 它们是结构标记而非配置内容（与 [`is_effectively_empty`] 同口径）。
+/// 它们是结构标记而非配置内容（与 [`is_effectively_empty`] 同标准）。
 fn is_marker_or_null(trimmed: &str) -> bool {
     matches!(trimmed, "---" | "..." | "null" | "Null" | "NULL" | "~")
 }

@@ -21,7 +21,7 @@
 //!   这里照搬：用 reqwest 裸 PUT，60 秒超时。
 //! - **DELETE**：`HttpMethod` 只有 GET / POST（`http.rs` 不在 P-R1 的文件所有权内），因此删除
 //!   也用 reqwest 直连，但鉴权头与 [`OpenApiClient`] 的 `authorized` 完全一致，错误同样经
-//!   [`ApiError::from_response`] 归一（业务码 40035008 等原样保留）。
+//!   [`ApiError::from_response`] 统一转成（业务码 40035008 等原样保留）。
 //!
 //! # 本地校验
 //!

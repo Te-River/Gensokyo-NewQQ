@@ -1,7 +1,7 @@
-# P11 — 全局配置依赖收口 验证报告
+# P11 — 全局配置依赖收敛修复 验证报告
 
 ```
-PHASE: P11（全局配置依赖收口）
+PHASE: P11（全局配置依赖收敛修复）
 STATUS: PASS
 ```
 
@@ -24,7 +24,7 @@ application 不直接读全局 Settings、Service 构造注入子配置、reload
 | `Processor/*`（合计） | ~160 | 入站处理（P8/P13 收敛到 inbound + adapter） |
 | `oss/*`、`images/*`、`server/*`、`wsclient/*`、`url/*`、`mylog/*` | 其余 | 传输/存储/工具（P13 收敛） |
 
-> 完整分布见上方统计；总数数百处，全部收敛属 P13（本阶段只做边界收口）。
+> 完整分布见上方统计；总数数百处，全部收敛属 P13（本阶段只做边界收敛修复）。
 
 ## P11.2/3 验证：新架构包无 config 依赖
 
@@ -100,7 +100,7 @@ Service 不读全局 Settings，配置由 bootstrap 从 Snapshot 提取注入。
 
 ## LEGACY_REMAINING
 
-- 全局 `config` singleton 及 getter 全部保留（P13 收口到 bootstrap/compat/webui）。
+- 全局 `config` singleton 及 getter 全部保留（P13 收敛修复到 bootstrap/compat/webui）。
 
 ---
 

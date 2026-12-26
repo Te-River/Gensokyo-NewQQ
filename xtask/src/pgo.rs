@@ -2,7 +2,7 @@
 //!
 //! 顺序：基线 bench → `-Cprofile-generate` 插桩构建 → 跑负载收集 `.profraw` →
 //! `llvm-profdata merge` → `-Cprofile-use` 重建 → 再跑一次 bench 做前后对比。
-//! 流程、测量口径与 BOLT 的边界见 `docs/rust-perf.md`。
+//! 流程、测量标准与 BOLT 的边界见 `docs/rust-perf.md`。
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -88,7 +88,7 @@ pub fn run(args: PgoArgs) -> Result<()> {
     println!("[pgo] profile dir: {}", profile_dir.display());
     println!("[pgo] 负载: {workload_label}");
 
-    // 0) 基线：普通 release 口径，先产出对比数字（这一步不依赖 llvm-profdata）。
+    // 0) 基线：普通 release 标准，先产出对比数字（这一步不依赖 llvm-profdata）。
     //    自定义负载没有基准数字，跳过。
     let baseline = if workload.is_none() {
         Some(step("基线 bench", || run_bench(&root, iters, None))?)
@@ -238,7 +238,7 @@ fn slashes(path: &Path) -> String {
 
 /// workspace 根目录下的 cargo 命令，`RUSTFLAGS` 由本模块独占。
 ///
-/// 不继承外部 `RUSTFLAGS`：插桩与 profile-use 两次构建必须是同一口径，混入外部 flag 会让
+/// 不继承外部 `RUSTFLAGS`：插桩与 profile-use 两次构建必须是同一标准，混入外部 flag 会让
 /// 两次构建的指纹与产物都不一致，也会让"为什么数字变了"无从解释。
 fn cargo_command(root: &Path, rustflags: Option<&str>) -> Command {
     let mut command = Command::new(cargo());
@@ -353,7 +353,7 @@ fn print_rows(rows: &[(String, f64, f64, f64)]) {
     }
 }
 
-/// 生成 `pgo-report.md`：口径、产物路径、前后数字与已知边界一起落盘。
+/// 生成 `pgo-report.md`：标准、产物路径、前后数字与已知边界一起落盘。
 #[allow(clippy::too_many_arguments)]
 fn render_report(
     toolchain: &str,

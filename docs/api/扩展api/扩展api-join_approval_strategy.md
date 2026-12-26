@@ -33,7 +33,7 @@
 | `expire_at` | string | 否 | 过期时间（RFC3339 格式）；不传默认一年过期 |
 | `remark` | string | 否 | 策略备注，最多 255 个汉字 |
 
-`group_openids` 与 `group_ids` 任填其一（都不填由上游回错）。**两个字段的值按同一口径换算**：
+`group_openids` 与 `group_ids` 任填其一（都不填由上游回错）。**两个字段的值按同一标准换算**：
 
 - 32 位 OpenID → 直接使用；
 - 其余（GSK 虚拟群号，如 `610636458`）→ 经 idmap 反查成群 OpenID；查不到回 `1400`，`message` 里带上字段名与该值。
@@ -124,7 +124,7 @@
 | `group_openids` | array | 条件必填 | 待操作的群列表（GSK 虚拟群号或 32 位群 OpenID） |
 | `group_ids` | array | 条件必填 | 同 `group_openids`（两个字段等价） |
 
-`op` + `group_openids`/`group_ids` 组合成 `group_action` 增删关联群，取值与创建同口径：32 位 OpenID 直通、虚拟群号经 idmap 反查，查不到回 `1400`（`message` 带上字段名与该值）。
+`op` + `group_openids`/`group_ids` 组合成 `group_action` 增删关联群，取值与创建同标准：32 位 OpenID 直通、虚拟群号经 idmap 反查，查不到回 `1400`（`message` 带上字段名与该值）。
 
 ### 返回
 

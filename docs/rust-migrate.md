@@ -80,7 +80,7 @@ git ls-files --others --exclude-standard
 | mingw 链接器（Windows GNU 宿主） | 必需 | `gcc --version` | PATH 前置 mingw 目录，见下 |
 | `curl` + `tar` | 必需 | `curl --version` / `tar --version` | Windows 10+ 自带，供交叉工具链自动引导 |
 | zig / cargo-zigbuild / protoc | **不需要预装** | — | xtask 首次构建 Linux×4 + windows-gnu×2 时自动下载钉死版本：zig **0.16.0**、cargo-zigbuild **v0.24.1**，官方源 + sha256 校验，落到 `.tools/`，二跑零网络（windows-gnu 由 zig 交叉，不需要 MSVC / mingw）。流程与 URL 见 [rust-build.md](./rust-build.md)「zig 交叉工具链自动引导」 |
-| Go 工具链 | **只有重新生成金样才需要** | — | `crates/gensokyo-protocol/tests/xurls_golden.json`、`crates/gensokyo-media/tests/qr_golden.json` 已作为 fixture 入库，日常跑测试不需要 Go；本分支已无 Go 源码，重新生成金样请用 `main` 分支 / 兄弟目录 `../Gensokyo-NewQQ` |
+| Go 工具链 | **只有重新生成标准答案样例才需要** | — | `crates/gensokyo-protocol/tests/xurls_golden.json`、`crates/gensokyo-media/tests/qr_golden.json` 已作为 fixture 入库，日常跑测试不需要 Go；本分支已无 Go 源码，重新生成标准答案样例请用 `main` 分支 / 兄弟目录 `../Gensokyo-NewQQ` |
 | Node / 前端 | 可选 | — | `cd frontend && npm run build`；不构建也行，xtask 自动写 `webui/dist` 占位文件 |
 | UPX | 可选 | `upx --version` | PATH 里没有只提示并跳过，不是构建失败 |
 
@@ -167,7 +167,7 @@ gcc --version                                                     # 确认链接
 CI 侧 `rust.yml` 在 push 到 `Refactor` / `main` 时跑：**fmt + clippy + msrv(1.90) + test(ubuntu/windows/macos) + audit + deny + tls-floors**，
 本地四条门禁通过后再 push，CI 应当全绿。
 
-**判定口径**：若新机的数字**低于**该基线（suite 数变少、出现 failed、clippy 有告警），先按**环境或迁移问题**处理，
+**判定方式**：若新机的数字**低于**该基线（suite 数变少、出现 failed、clippy 有告警），先按**环境或迁移问题**处理，
 而不是改代码——第一顺位查 `rustc --version` 是否 **1.99.1**，第二顺位查 `gcc --version` / 链接器是否在 PATH，
 第三顺位查 `webui/dist` 与 `crates/*/tests/*_golden.json` 是否齐全（用 §8 的命令）。
 若迁移后 HEAD 已前移（新提交），以新 HEAD 重跑基线为准，不强行对齐旧数字。
@@ -180,10 +180,10 @@ CI 侧 `rust.yml` 在 push 到 `Refactor` / `main` 时跑：**fmt + clippy + msr
 |------|------|
 | PowerShell 报「Exit code: 1」但测试其实通过——stderr 进度行被包成 `NativeCommandError` 的假象 | 判定一律以日志里的 `test result:` / `Finished` 为准，不信 PowerShell 的退出码叙述 |
 | 用 PowerShell `Set-Content` 改源码后中文/UTF-8 乱码 | **禁止** `Set-Content` 改源码；中文提交信息写成 UTF-8 临时文件再 `git commit -F <file>`，临时文件放 OS temp、不放仓库 |
-| `core.autocrlf=true` + `rustfmt.toml` 的 `newline_style="Unix"`：`cargo fmt --all` 把工作树刷成 LF，`git status` 瞬间爆出一大片 | 提交内容仍按 LF 归一化、历史不受污染。旧机实测：一次刷出 741 条假象，刷新 stat 后真差异 57。处置：`git add --renormalize .` 或 `git status` 重扫后再判断真差异 |
+| `core.autocrlf=true` + `rustfmt.toml` 的 `newline_style="Unix"`：`cargo fmt --all` 把工作树刷成 LF，`git status` 瞬间爆出一大片 | 提交内容仍按 LF 统一转换、历史不受污染。旧机实测：一次刷出 741 条假象，刷新 stat 后真差异 57。处置：`git add --renormalize .` 或 `git status` 重扫后再判断真差异 |
 | 只想格式化自己的文件，结果整个 crate 被刷 | `rustfmt` 会**顺 `mod` 递归**格式化整个 crate 的子模块。对具体文件跑 `rustfmt --edition 2024 <file>`，不要随手 `cargo fmt --all` |
 | PGO 在 Windows GNU 不可用（缺 `profiler_builtins`，报 E0463）；BOLT 仅 Linux | 按平台选择优化档：Windows 只保留 UPX 压缩，PGO/BOLT 留给 Linux 与 CI |
-| 环回连接被间歇中止：`os error 10053` / `error sending request`（火绒等安全软件） | 测试侧已有「仅连接层重试 ≤3」口径；新机出现同类失败先按**环境**定性（安全软件/代理），再复跑，不要当回归改代码 |
+| 环回连接被间歇中止：`os error 10053` / `error sending request`（火绒等安全软件） | 测试侧已有「仅连接层重试 ≤3」标准；新机出现同类失败先按**环境**定性（安全软件/代理），再复跑，不要当回归改代码 |
 | `webui/dist` 缺失 ⇒ `rust-embed` 编译失败 | 别手删该目录；`cargo xtask build` 会自动补占位文件，CI 亦有占位步骤 |
 
 ---
@@ -241,17 +241,17 @@ git status --porcelain
 rustc --version      # 应为 rust-toolchain.toml 钉的 1.99.1
 gcc --version        # Windows 需 mingw；旧机实测 gcc.exe 只在 C:\msys64\mingw64\bin，usr\bin 下没有（PATH 前置见 §2.1）
 
-# 5) 最快证明「webui/dist 占位 + 两份金样 fixture 都在位」的一条
+# 5) 最快证明「webui/dist 占位 + 两份标准答案样例 fixture 都在位」的一条
 cargo test -p gensokyo-protocol
 ```
 
-判读口径：
+判读标准：
 
 1. 第 3 条与留档清单**逐行一致**（顺序可能不同），拷贝即视为完整。
 2. 第 3 条若冒出**大面积 modified**，先怀疑 `core.autocrlf` 与换行风格差异（`rustfmt.toml` 用的是 `newline_style="Unix"`，见 §6 那条坑），
    处置按 §6：`git add --renormalize .` 或 `git status` 重扫后再判断真差异，**不要**先动代码。
 3. 第 5 条通过即说明 `webui/dist` 占位文件、`crates/gensokyo-protocol/tests/xurls_golden.json`、
-   `crates/gensokyo-media/tests/qr_golden.json` 三者都在位——金样 fixture 缺失时相关测试会直接失败。
+   `crates/gensokyo-media/tests/qr_golden.json` 三者都在位——标准答案样例 fixture 缺失时相关测试会直接失败。
 4. 之后再走 §8 的完整自检，数字对照 §5 的验收基线。
 
 ---
@@ -273,7 +273,7 @@ gcc --version
 # 4) 缓存实际落点：确认没有落进仓库或系统盘
 cargo metadata --format-version 1 --no-deps | Select-String target_directory   # Linux: ... | grep target_directory
 
-# 5) 最快证明「嵌入资源 + 金样 fixture 都在位」的一条
+# 5) 最快证明「嵌入资源 + 标准答案样例 fixture 都在位」的一条
 cargo test -p gensokyo-protocol
 
 # 6) 格式门禁（退出码 0）
@@ -294,4 +294,4 @@ cargo build --release -p gensokyo-bin
 
 - [rust-build.md](./rust-build.md) — 构建链、自动引导、目标矩阵、CI 用法、退出码
 - [rust-m0.md](./rust-m0.md) — 分层架构与里程碑
-- [rust-perf.md](./rust-perf.md) — 性能与优化档（PGO/BOLT/UPX 的平台口径）
+- [rust-perf.md](./rust-perf.md) — 性能与优化档（PGO/BOLT/UPX 的平台标准）

@@ -17,21 +17,21 @@
 //! - [`registry`]：`Handler` trait + 显式注册表、别名与 [`registry::KNOWN_ACTIONS`]。
 //!   handler 返回 [`registry::HandlerFuture`]，runtime 直接 await（无 `spawn_blocking`）。
 //! - [`xurls`]：xurls v1.1.0 `Relaxed` 正则手移植（[`xurls::find_urls`]），
-//!   leftmost-longest 模拟 + Go 金样逐 span 断言。
+//!   leftmost-longest 模拟 + Go 标准答案样例逐 span 断言。
 //!
-//! # 与 Go 的口径差异
+//! # 与 Go 的标准差异
 //! - **出站转义只转 `,` `]` `&`**（[`cqcode::escape`]），不转 `[`——跟随 `handlers/cqcode.go`。
 //!   `internal/domain/message/cq.go` 的 `EscapeCQ` 会转 `[`，两处原本就不一致；协议层对外
-//!   只保留 M0 钉死的 Go 出站口径。
+//!   只保留 M0 钉死的 Go 出站标准。
 //! - **CQ 解析以第一个 `]` 结束**（对齐 `internal/domain/message/parse_string.go`）。
 //!   `handlers/cqcode.go` 的 markdown 正则用贪婪 `\{.*\}`，能容忍载荷里未转义的 `]`；
 //!   本实现要求生成侧先把 `]` 转成 `&#93;`，因此往返仍无损。
 //! - **裸 `,` 是参数分隔符**：`[CQ:file,file=a,b.txt]` 按 Go 语义只取 `file=a`，`b.txt`
 //!   因既无 `=` 也无 `:` 被丢弃；需要逗号时用 `&#44;`。无 `=` 的片段按首个 `:` 再切一次
 //!   （`[CQ:stream,type:start,qq:123]` 是 Go `streamPattern` 的原生写法）。
-//! - **card / keyboard / markdown 载荷按 `foundItems` 契约归一**：`markdown` 是 base64(JSON)，
+//! - **card / keyboard / markdown 载荷按 `foundItems` 契约统一转成**：`markdown` 是 base64(JSON)，
 //!   `keyboard` 是 JSON 串，`card` 是 JSON 对象串——`[CQ:card,title=…,desc=…]` 的 `k=v`
-//!   会聚合成对象（口径见 [`outbound::OutboundPlan::from_segments`]）。
+//!   会聚合成对象（标准见 [`outbound::OutboundPlan::from_segments`]）。
 //! - 事件里的 `sub_type` / `notice_type` / `real_*` 保持字符串（QQ 仍在扩展），未知字段落进
 //!   各事件的 `extra`，不会导致反序列化失败。
 //! - `OutboundPlan.unknown_images` / `unknown_records` 与 Go 的 `unknown_image` /

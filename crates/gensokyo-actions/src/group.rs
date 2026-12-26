@@ -18,9 +18,9 @@
 //! （[`RETCODE_BAD_REQUEST`]），上游失败回 `retcode=1500`（[`RETCODE_UPSTREAM`]）。`echo` 由
 //! handler 原样带在响应上（runtime 统一回填的语义不变：同一值，重复设置无副作用）。
 //!
-//! # ID 口径
+//! # ID 标准
 //!
-//! ID 归一口径集中在 `util`：参数接受数字或字符串两种形态（`params` 归一），
+//! ID 统一标准集中在 `util`：参数接受数字或字符串两种形态（`params` 统一转换），
 //! 32 位原生 OpenID 直接当上游 ID 用，其余形态视为虚拟号并经
 //! [`gensokyo_storage::IdMapStore`] 反查——与 Go 的 `len(id) == 32` 分支完全一致。未装配
 //! idmap 时，虚拟号请求一律 1400，不做静默降级。
@@ -32,7 +32,7 @@
 //!
 //! # 刻意的差异（相对 Go）
 //!
-//! - **`set_group_ban` 的 `duration` 缺省视为 0**：与 Go 的 `ParamsContent.Duration` 同口径，
+//! - **`set_group_ban` 的 `duration` 缺省视为 0**：与 Go 的 `ParamsContent.Duration` 同标准，
 //!   缺参等于「立即解禁」并放行（不报 1400）；给了非数字仍按 1400 拒绝。
 //! - **`set_group_ban` 超 30 天按 30 天算**：官方 `mute_expire_at` 最长 30 天
 //!   （[`MAX_BAN_SECONDS`]），超出即截断；`duration <= 0` 仍表示立即解除，原样透传。
@@ -41,7 +41,7 @@
 //!   `buildResponse` 只有 `retcode` / `status` / `data` / `echo`，翻页在 Go 内部循环完成），
 //!   `data` 保持 OneBot 的数组形态。页间延迟沿用 `get_g_list_delay`（与 Go 共用配置项，
 //!   非正数不等待、末页不等），页数上限 [`MAX_MEMBER_PAGES`]；中途页失败返回已收集成员 +
-//!   `retcode 0`，首页失败或全量为空回 idmap 本地缓存（Go `fetchFallbackMembers` 同口径）。
+//!   `retcode 0`，首页失败或全量为空回 idmap 本地缓存（Go `fetchFallbackMembers` 同标准）。
 //! - **`get_group_member_list` 游标原地重复即停**：Go 只靠 100 页上限兜底，这里多加一条
 //!   「上游游标未推进」判据，避免异常响应导致无进展空转（刻意增强）。
 //! - **idmap 缺失时的中性值**：Go 侧 `StoreIDv2` 失败直接跳过成员；这里保留条目并置 `user_id=0`。
@@ -334,7 +334,7 @@ impl GetGroupMemberListHandler {
                     return ok_data(request, &fallback);
                 }
                 Err(err) => {
-                    // 中途页失败：返回已收集的成员（Go 同口径，retcode 0），不整表丢弃
+                    // 中途页失败：返回已收集的成员（Go 同标准，retcode 0），不整表丢弃
                     tracing::warn!(
                         group = %group.requested,
                         page = page_index + 1,
@@ -597,7 +597,7 @@ fn member_info(group_id: &Ob11Id, user_id: &Ob11Id, member: &QqGroupMember) -> G
 }
 
 /// idmap 本地回退（Go `fetchFallbackMembers`）：把该群已缓存的成员虚拟号列成 OneBot 条目。
-/// 无 idmap 或反查失败回空列表——与 Go 同口径（`FindSubKeysByIdPro` 失败即 nil）。
+/// 无 idmap 或反查失败回空列表——与 Go 同标准（`FindSubKeysByIdPro` 失败即 nil）。
 fn fallback_members(
     context: &ActionContext,
     group_key: &str,
@@ -607,7 +607,7 @@ fn fallback_members(
         return Vec::new();
     };
     // `find_sub_keys_by_id` 在远端模式下就是 Go 的 `FindSubKeysByIdPro`（同一桥方法），
-    // 本地 redb 按 `"<id>:"` 前缀扫正表：现代 schema 恒空，与 Go 退役的 `ids` 桶同口径
+    // 本地 redb 按 `"<id>:"` 前缀扫正表：现代 schema 恒空，与 Go 退役的 `ids` 桶同标准
     let ids = match store.find_sub_keys_by_id(group_key) {
         Ok(ids) => ids,
         Err(err) => {
@@ -644,7 +644,7 @@ fn fallback_members(
         .collect()
 }
 
-/// 法庭外的角色归一：官方 `member_role` 与 OneBot `role` 枚举一致，未知值保底 `member`。
+/// 法庭外的角色统一转成：官方 `member_role` 与 OneBot `role` 枚举一致，未知值保底 `member`。
 fn normalize_role(role: &str) -> String {
     match role {
         "owner" | "admin" | "member" => role.to_owned(),
@@ -1357,7 +1357,7 @@ mod tests {
             trace_id: None,
         }));
 
-        // 未装配 idmap：回退结果为空列表，但仍是 retcode 0（Go 同口径，不报上游错）
+        // 未装配 idmap：回退结果为空列表，但仍是 retcode 0（Go 同标准，不报上游错）
         let handler = GetGroupMemberListHandler::new(context);
         let response = block_on(handler.handle(&request(
             "get_group_member_list",

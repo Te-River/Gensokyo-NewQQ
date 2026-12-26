@@ -7,7 +7,7 @@ use thiserror::Error;
 
 /// QQ OpenAPI 返回的业务 / HTTP 错误。
 ///
-/// 字段口径对齐 `botgo/errs`：`http_status` 永远是响应行的 HTTP 状态码；`code` 优先取响应
+/// 字段标准对齐 `botgo/errs`：`http_status` 永远是响应行的 HTTP 状态码；`code` 优先取响应
 /// 体里的业务码，响应体没有业务码时退回 HTTP 状态码（botgo `errs` 的 `OnAfterResponse`
 /// 就是把 `resp.StatusCode()` 当 code 传入，所以 botgo `errs.Error.Code` 对应的是这里的
 /// `code`，不是 `http_status`）。
@@ -129,7 +129,7 @@ struct ErrorBody {
     msg: Option<String>,
 }
 
-/// 把 JSON 里的 `code` 归一为 `i64`（QQ 偶有字符串形态）。
+/// 把 JSON 里的 `code` 统一转成 `i64`（QQ 偶有字符串形态）。
 fn parse_code(raw: &serde_json::Value) -> Option<i64> {
     raw.as_i64()
         .or_else(|| raw.as_str().and_then(|text| text.parse().ok()))

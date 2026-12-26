@@ -42,7 +42,7 @@ pub struct ProcessInfo {
     /// 进程状态；Go 固定 `running`。
     pub status: &'static str,
     /// 日志条数；Go `HandleProcessStatusRequest` 写死 0（不反射 `logChannel` 长度），
-    /// 这里保持同一口径。
+    /// 这里保持同一标准。
     pub total_logs: u64,
     /// 重启次数；没有进程守护，恒为 0。
     pub restarts: u64,

@@ -221,7 +221,7 @@ mod tests {
         assert_eq!(data["stat"]["last_message_time"], 0);
     }
 
-    /// 装配 botstats 后，统计三项按 Go `GetStats` 的口径上报（其余统计字段保持 0）。
+    /// 装配 botstats 后，统计三项按 Go `GetStats` 的标准上报（其余统计字段保持 0）。
     #[tokio::test]
     async fn get_status_reads_botstats_at_request_time() {
         let dir = tempfile::tempdir().expect("临时目录");

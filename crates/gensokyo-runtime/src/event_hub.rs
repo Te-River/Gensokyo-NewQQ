@@ -48,14 +48,14 @@ impl std::ops::Deref for PublishedEvent {
     }
 }
 
-/// 事件帧的 OneBot JSON：**所有对象按键升序**（Go 口径）。
+/// 事件帧的 OneBot JSON：**所有对象按键升序**（Go 标准）。
 ///
 /// Go 的事件帧走 `map[string]interface{}`（`Processor/Processor.go:294`
 /// `SendMessageToAllClients`），`encoding/json` 对 map 按键字母序输出；`serde_json::to_string`
 /// 默认走 struct 声明序。这里先 `to_value` 折成 `Map` 再输出——未开 `preserve_order` 时
 /// `Map` 就是 `BTreeMap`，天然升序，嵌套对象（`sender` / `data`）同样生效。
 ///
-/// 只用于**事件**帧：action 回执的序列化口径已与 Go 逐字节一致，不要改成这条路径。
+/// 只用于**事件**帧：action 回执的序列化标准已与 Go 逐字节一致，不要改成这条路径。
 ///
 /// # Errors
 /// 事件含无法表示的数值（`f32` / `f64` 的 NaN、无穷）时返回序列化错误。
@@ -153,7 +153,7 @@ impl EventHub {
 
     /// 同 [`EventHub::publish`]，用于调用方已持有 `Arc<Event>` 的场景。
     pub fn publish_shared(&self, event: Arc<Event>) -> usize {
-        // 与 `broadcast::Sender::send` 的「无订阅者返回 0」同一口径：无人消费就不付
+        // 与 `broadcast::Sender::send` 的「无订阅者返回 0」同一标准：无人消费就不付
         // 序列化成本。
         if self.sender.receiver_count() == 0 {
             return 0;

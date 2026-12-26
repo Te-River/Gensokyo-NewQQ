@@ -10,7 +10,7 @@
 //!
 //! # `file` 形态
 //!
-//! 与 Go 侧同口径：`base64://`、`data:<mime>;base64,`、`file://`、本地路径。**`http(s)://` 一律
+//! 与 Go 侧同标准：`base64://`、`data:<mime>;base64,`、`file://`、本地路径。**`http(s)://` 一律
 //! 拒绝**——prepare 要求提交内容真实的 md5 / sha1，远端下载既违背「本地字节」语义，也会让官方
 //! 校验在 complete 阶段炸成 40035003。
 //!
@@ -71,7 +71,7 @@ pub struct MediaImageListData {
     pub images: Vec<MediaImage>,
     /// 下一页游标；空串表示已到末页。
     pub next_cursor: String,
-    /// 已上传素材总数（与 100 张配额同口径）。
+    /// 已上传素材总数（与 100 张配额同标准）。
     pub total: u32,
     /// `next_cursor` 非空即为 `true`（OneBot 客户端惯用的布尔翻页信号）。
     pub next: bool,
@@ -85,16 +85,16 @@ pub struct DeleteMediaImageData {}
 struct UploadPlan {
     /// 文件字节（PUT 直传用）。
     bytes: Vec<u8>,
-    /// 归一后的文件名（扩展名必须与 `content_type` 一致）。
+    /// 统一转成后的文件名（扩展名必须与 `content_type` 一致）。
     file_name: String,
-    /// 归一后的官方 `content_type`。
+    /// 统一转成后的官方 `content_type`。
     content_type: String,
 }
 
-/// 解析 `params` 并读出字节、归一 `file_name` / `content_type`。
+/// 解析 `params` 并读出字节、统一转成 `file_name` / `content_type`。
 ///
 /// 体积 / 格式 / 扩展名校验与摘要计算都在 [`upload_bytes_to_media_store`] 里做一份：
-/// 本函数只负责「把 OneBot 的 `file` 变成字节 + 名字」，避免第二份校验口径。
+/// 本函数只负责「把 OneBot 的 `file` 变成字节 + 名字」，避免第二份校验标准。
 fn plan_upload(object: &Map<String, Value>) -> Result<UploadPlan> {
     let file = params::optional_text(object, "file")?
         .ok_or_else(|| Error::Protocol("缺少 file".to_owned()))?;
@@ -179,7 +179,7 @@ fn normalize_local_path(file: &str) -> String {
     }
 }
 
-/// `content_type` 归一：显式参数 > `data:` URI 的 MIME > 文件名扩展名。
+/// `content_type` 统一转成：显式参数 > `data:` URI 的 MIME > 文件名扩展名。
 fn resolve_content_type(object: &Map<String, Value>, source: &UploadSource) -> Result<String> {
     if let Some(raw) = params::optional_text(object, "content_type")? {
         return Ok(raw.trim().to_ascii_lowercase());
@@ -197,7 +197,7 @@ fn resolve_content_type(object: &Map<String, Value>, source: &UploadSource) -> R
         .ok_or_else(|| Error::Protocol(format!("不支持的图片扩展名: .{extension}")))
 }
 
-/// `file_name` 归一：显式参数 > 本地路径末段 > 按 `content_type` 拼默认名。
+/// `file_name` 统一转成：显式参数 > 本地路径末段 > 按 `content_type` 拼默认名。
 fn resolve_file_name(
     object: &Map<String, Value>,
     source: &UploadSource,

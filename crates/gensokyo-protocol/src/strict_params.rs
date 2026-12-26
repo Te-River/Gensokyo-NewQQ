@@ -12,12 +12,12 @@
 //! 类型不符返回带 Go 同款定位路径的错误文案；未声明的多余字段维持宽容（Go 的 Alias 内嵌也
 //! 只校验已声明字段）。上游调用因此不可能发生。
 //!
-//! 口径细节（逐条对照 `callapi/callapi.go:103-186`）：
+//! 标准细节（逐条对照 `callapi/callapi.go:103-186`）：
 //! - `interface{}` 字段（`message` / `messages` / `menu` / `panel`）任何 JSON 形状都合法。
 //! - 五个 ID 字段（`group_id` / `user_id` / `message_id` / `channel_id` / `guild_id`）有
 //!   自定义 switch：null / number / string 全收，object / array 整包失败。
 //! - `StringList`（`user_ids` / `user_openids` / `group_openids`）：非数组整包失败；元素级
-//!   string / number 归一、其余静默跳过（宽容照抄）。`whitelist_users` 是固定 `[]string`
+//!   string / number 统一转成、其余静默跳过（宽容照抄）。`whitelist_users` 是固定 `[]string`
 //!   （元素非字符串即失败）、`group_ids` 是 `[]uint64`（元素非数字即失败）。
 //! - `context` / `operation` 嵌套结构体：对象形态逐字段递归；非对象 →
 //!   `cannot unmarshal … into Go struct field .Alias.params.context of type callapi.Context`。
@@ -164,7 +164,7 @@ fn mismatch(path: &str, actual: &str, want: &str) -> String {
 /// （`.Alias.params.<字段>` 路径 + `of type <声明>`）。分发层负责加「参数解析失败: 」前缀。
 ///
 /// `params` 缺失 / `null` / 非对象不在这里管——那是 handler 层既有的
-/// 「params 缺失或不是 JSON 对象」口径（Go 的空 params 反序列化为零值结构体，同样不在这一
+/// 「params 缺失或不是 JSON 对象」标准（Go 的空 params 反序列化为零值结构体，同样不在这一
 /// 步失败）。
 pub fn check_params(params: Option<&Value>) -> Result<(), String> {
     let Some(Value::Object(object)) = params else {
@@ -217,7 +217,7 @@ pub fn check_params(params: Option<&Value>) -> Result<(), String> {
                     }
                 }
             }
-            // StringList：元素约 string / number 归一、其他靝默迋过（Go 无 default 分支）
+            // StringList：元素约 string / number 统一转成、其他靝默迋过（Go 无 default 分支）
             _ => {}
         }
     }
@@ -367,7 +367,7 @@ mod tests {
         }
         // 显式 null 不报错（Go 零值语义）
         assert!(check_params(Some(&json!({"enable": null, "duration": null}))).is_ok());
-        // 缺 params / 非对象：留给 handler 层既有口径
+        // 缺 params / 非对象：留给 handler 层既有标准
         assert!(check_params(None).is_ok());
         assert!(check_params(Some(&json!("not an object"))).is_ok());
     }

@@ -7,7 +7,7 @@
 //!
 //! # 与 Go 的刻意差异（parity delta，lead 裁决 2026-11-15）
 //!
-//! - **失败大声拒绝**：Go 对反查失败 / 上游失败一律吞码只留日志；这里按全 crate 口径
+//! - **失败大声拒绝**：Go 对反查失败 / 上游失败一律吞码只留日志；这里按全 crate 标准
 //!   `Protocol` → `1400`、`Upstream` / 其余 → `1500`，文案含 action 与具体 ID。
 //! - **多码逐条尝试 + 聚合**：对齐 Go「任一失败不中断」，全部跑完后以**第一个错误**作为
 //!   整体结果；先执行过的动作不回滚，每条成败各自 WARN。
@@ -185,7 +185,7 @@ async fn execute_op(
     match op {
         AdminOp::Member(directive) => {
             // 零 API 调用（Go cqcode.go:313-331）：add 从 echo 取入群 event_id，remove
-            // 显式清空。反查失败按 Go 口径只告警、不改身份（cqcode.go:304-310 回退原值
+            // 显式清空。反查失败按 Go 标准只告警、不改身份（cqcode.go:304-310 回退原值
             // 后查键必然未命中，等价于不覆盖）。
             let event = member_event_id(context, deps, openid, directive);
             match (directive.kind, event) {
@@ -280,7 +280,7 @@ async fn execute_remove(
 
 /// 缺 `msg_id` 时自动取该用户最新消息（Go `idmap.GetLatestMsgID`，cqcode.go:350-369）。
 ///
-/// Go 在这里留正文（`return match`）；按 L2 口径（lead 裁决 2）改为大声拒绝并说明原因。
+/// Go 在这里留正文（`return match`）；按 L2 标准（lead 裁决 2）改为大声拒绝并说明原因。
 fn latest_message_id(context: &ActionContext, group: &str, member: &str) -> Result<String> {
     let Some(idmap) = context.idmap() else {
         return Err(Error::Protocol(

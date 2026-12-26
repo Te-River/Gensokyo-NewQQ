@@ -56,7 +56,7 @@ pub(crate) fn route_path(raw: &str) -> Result<String> {
     route_path_named("ws_server_path", raw)
 }
 
-/// 同 [`route_path`]，错误信息用调用方的配置字段名（webhook 也复用这套归一化）。
+/// 同 [`route_path`]，错误信息用调用方的配置字段名（webhook 也复用这套统一转换）。
 pub(crate) fn route_path_named(field: &str, raw: &str) -> Result<String> {
     let raw = raw.trim();
     if raw.is_empty() || raw == "nil" {

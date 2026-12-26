@@ -1,9 +1,9 @@
 //! `post_url` 事件上报集成测试（Go `Processor/Processor.go:401-488`）。
 //!
 //! 上报走 [`gensokyo_qq::HttpTransport`] seam（生产实现是 `ReqwestTransport`），这里用一个
-//! **按 `HttpRequest` 发原始 HTTP/1.1 的测试传输**打到本地 mock server：既能断言 Go 口径的
+//! **按 `HttpRequest` 发原始 HTTP/1.1 的测试传输**打到本地 mock server：既能断言 Go 标准的
 //! 请求头 / body，又不需要 TLS provider（测试进程没装 rustls provider，`ReqwestTransport`
-//! 建不起来——与 `gateway` 用例的降级口径一致）。
+//! 建不起来——与 `gateway` 用例的降级标准一致）。
 
 mod support;
 

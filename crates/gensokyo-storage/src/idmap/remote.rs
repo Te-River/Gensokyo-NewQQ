@@ -5,9 +5,9 @@
 //! 同步门面只做 `send(Job)` + `recv_timeout`，不触碰调用线程的 runtime——没有
 //! `Handle::block_on` 在 async 上下文的 panic，也没有 `block_in_place` 的 flavor 限制。
 //!
-//! 超时口径：单次 RPC 超时由 [`RemoteBridge::spawn`] 的 `rpc_timeout` 经
+//! 超时标准：单次 RPC 超时由 [`RemoteBridge::spawn`] 的 `rpc_timeout` 经
 //! [`Endpoint::timeout`] 生效；门面等待回复 = `rpc_timeout` + 5s 余量（对齐 HTTP 桥
-//! `http_remote::RECV_MARGIN` 口径，排队 Job 不误报门面超时）。
+//! `http_remote::RECV_MARGIN` 标准，排队 Job 不误报门面超时）。
 //! Go gRPC 用 `context.Background()` 无超时，Rust 加超时是有意的安全性差异
 //! （lotus gRPC 客户端设计 §2.2）。
 //!
@@ -24,7 +24,7 @@ use super::grpc::{IdMapClient, pb};
 use crate::error::StorageError;
 
 /// 门面等待回复的余量：单次 RPC 已有 `rpc_timeout` 上限，回复等待再加 5s 让 RPC
-/// 超时先触发，并发 + 慢远端下排队 Job 不误报门面超时（同 HTTP 桥 RECV_MARGIN 口径）。
+/// 超时先触发，并发 + 慢远端下排队 Job 不误报门面超时（同 HTTP 桥 RECV_MARGIN 标准）。
 const RECV_MARGIN: Duration = Duration::from_secs(5);
 
 /// 一次 RPC 请求：方法参数 + 随 Job 走的回复通道，桥线程不持全局状态。
@@ -715,7 +715,7 @@ mod tests {
         // RPC 13
         let simplified = bridge.simplified_store_idv2("openid-user-3")?;
         assert!(simplified.row > 0);
-        // RPC 14：现代 schema 恒空（与 grpc.rs 测试同口径）
+        // RPC 14：现代 schema 恒空（与 grpc.rs 测试同标准）
         assert!(
             bridge
                 .find_sub_keys_by_id_pro("openid-user-1")?

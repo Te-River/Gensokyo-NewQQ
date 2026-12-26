@@ -4,7 +4,7 @@
 //! `qrcode.New(url, qrcode.High)` + `DisableBorder = true` + `PNG(qr_size)` +
 //! `base64.StdEncoding`。注意 go-qrcode 的 `High` 常量是 **ISO Q 级（25%）**，
 //! 其 `Highest` 才是 ISO H 级（version.go:19-31 注释明示），故这里用 `EcLevel::Q`。
-//! 模块矩阵与 go-qrcode（主仓 go.mod 同版本）金样一致
+//! 模块矩阵与 go-qrcode（主仓 go.mod 同版本）标准答案样例一致
 //! （`tests/qr_golden.json`）；PNG 字节不跨库逐字节对齐（lead 裁决接受矩阵级 parity）。
 
 use image::imageops::FilterType;
@@ -147,7 +147,7 @@ mod tests {
         content
     }
 
-    /// Go 矩阵金样：go-qrcode v0.0.0-20200617195104（主仓 go.mod 同版本）
+    /// Go 矩阵标准答案样例：go-qrcode v0.0.0-20200617195104（主仓 go.mod 同版本）
     /// `Bitmap()`（DisableBorder=true）+ `PNG(size)` 实际尺寸，一次性 harness 生成。
     /// Go `qrcode.High` = ISO Q 级。模块数一致时矩阵必须逐模块一致（掩码两侧均按
     /// ISO 惩罚规则）；长混合字母数字内容两库分段优化器可能选不同版本（见 lib.rs

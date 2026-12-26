@@ -198,7 +198,7 @@ fn state_with_echo(settings: &str) -> (TempDir, Arc<FakeQqApi>, AppState, Arc<Ec
     let api = Arc::new(FakeQqApi::default());
     let api_dyn: Arc<dyn QqApi> = api.clone();
     let echo = Arc::new(EchoStore::new());
-    // 与生产 `boot::attach_echo` 同口径：echo 同时挂进状态与 `ActionContext`
+    // 与生产 `boot::attach_echo` 同标准：echo 同时挂进状态与 `ActionContext`
     let context =
         Arc::new(ActionContext::new(api_dyn, Arc::clone(&manager)).with_echo(Arc::clone(&echo)));
     let state = AppState::with_actions(manager, context).with_echo(Arc::clone(&echo));
@@ -206,7 +206,7 @@ fn state_with_echo(settings: &str) -> (TempDir, Arc<FakeQqApi>, AppState, Arc<Ec
 }
 
 /// `set_group_ban` 成功用的替身：记录入参并回 `Ok(())`（默认替身恒 `Unsupported`，
-/// 钉不了成功帧）。其余端点仍走 [`FakeQqApi`] 的失败口径。
+/// 钉不了成功帧）。其余端点仍走 [`FakeQqApi`] 的失败标准。
 #[derive(Debug, Default)]
 struct BanOkApi {
     bans: Mutex<Vec<(String, String, i64)>>,
@@ -469,7 +469,7 @@ async fn get_group_member_list_success_omits_message_with_sixteen_key_rows() {
     );
 }
 
-/// 生产注册表下的 Compact **成功**整串（D-a 口径修正）：活体 Go 的 `set_group_ban` ok 帧是
+/// 生产注册表下的 Compact **成功**整串（D-a 标准修正）：活体 Go 的 `set_group_ban` ok 帧是
 /// `{"data":null,"echo":"e1","message":"","retcode":0,"status":"ok"}`——`sendActionResult.Data`
 /// 无 `omitempty`，成功也恒带 `data`（E01/E11/E17/E21/E33/E43 六次复现）。真实 handler、真实
 /// 信封表、真实 `dispatch_json` 出口；无 echo 时该键整个消失，`data` 照在。
@@ -540,7 +540,7 @@ fn state_with_idmap(
         .expect("idmap 应能打开"),
     );
     let echo = Arc::new(EchoStore::new());
-    // 与生产 `boot::attach_echo` 同口径：echo 同时挂进状态与 `ActionContext`，撤回才能反查回执虚拟号
+    // 与生产 `boot::attach_echo` 同标准：echo 同时挂进状态与 `ActionContext`，撤回才能反查回执虚拟号
     let context = Arc::new(
         ActionContext::new(api_dyn, Arc::clone(&manager))
             .with_idmap(Arc::clone(&idmap))
@@ -756,7 +756,7 @@ async fn ban_duration_string_number_is_1400_with_zero_upstream_calls() {
     );
 }
 
-/// 生产注册表下的 Compact **参数错 / 上游失败**整串（D-a + D-b/D-c 口径）：`create_panel` 缺
+/// 生产注册表下的 Compact **参数错 / 上游失败**整串（D-a + D-b/D-c 标准）：`create_panel` 缺
 /// `scope` 在 Go 是 `sendActionResult("scope 参数缺失", 100)`（`handlers/create_panel.go:27`）——
 /// 管理类参数错一律 100，且 WS 实发帧恒带 `data:null`（`Data` 无 `omitempty`）。Rust 侧 handler
 /// 回 `1400`，不在任何放行表内，经 runtime 的 B 类改写落 `100`；帧形与 Go 逐字节同构（五键字母序）。
@@ -1068,7 +1068,7 @@ async fn sse_send_posts_stream_body_to_c2c_endpoint() {
         ))
         .await;
 
-    // P86d-2：回执改走 `SendC2CResponse` 口径——`message_id` 是 echo 派生数字（numeric 模式），
+    // P86d-2：回执改走 `SendC2CResponse` 标准——`message_id` 是 echo 派生数字（numeric 模式），
     // 顶层 `user_id` 是数字虚拟号（Go 私聊回执恒数字结构）
     let message_id = echo.store_cache_in_memory("s-1").expect("派生行号");
     assert_eq!(
@@ -1221,7 +1221,7 @@ async fn private_forward_loops_c2c_endpoint() {
         .await;
 
     assert_eq!(response.retcode, 0);
-    // 私聊转发是 Rust 扩展 action（Go 未注册）：顶层 ID 照私聊回执口径给数字虚拟号
+    // 私聊转发是 Rust 扩展 action（Go 未注册）：顶层 ID 照私聊回执标准给数字虚拟号
     let whole = serde_json::to_value(&response).expect("序列化失败");
     assert_eq!(whole["user_id"], json!(user_vuin));
     assert_eq!(whole["group_id"], Value::Null, "私聊回执不带 group_id");
@@ -1240,7 +1240,7 @@ async fn private_forward_loops_c2c_endpoint() {
 
 // ---- P86d-2：SSE / 合并转发回执的 `string_ob11` 双模式渲染 ----
 
-/// `string_ob11` 下 SSE 回执的 `message_id` 与单条发送同口径：回上游原串（Go
+/// `string_ob11` 下 SSE 回执的 `message_id` 与单条发送同标准：回上游原串（Go
 /// `SendC2CResponse` 恒派生数字，Rust 给的是超集，已登记），`user_id` 仍是数字虚拟号。
 #[tokio::test]
 async fn sse_string_mode_receipt_keeps_upstream_id() {
@@ -1382,7 +1382,7 @@ async fn forward_with_only_empty_nodes_reports_no_ids() {
     }
 }
 
-// ---- P86a：回执 message_id 的类型与空回执（Go `SendResponse` 口径） ----
+// ---- P86a：回执 message_id 的类型与空回执（Go `SendResponse` 标准） ----
 
 /// `string_ob11 = true`：`data.message_id` 是上游原 ID 字符串（Go `SendResponseSB`）。
 #[tokio::test]
@@ -1431,7 +1431,7 @@ async fn empty_receipt_is_numeric_zero_in_both_modes() {
     }
 }
 
-// ---- P86b：响应外层信封（Go `ServerResponse` / `ServerResponseSB` 口径） ----
+// ---- P86b：响应外层信封（Go `ServerResponse` / `ServerResponseSB` 标准） ----
 
 /// 群发送 numeric：顶层 `group_id` 是数字虚拟号；整串键序与 Go 的 map 字母序一致。
 #[tokio::test]
@@ -1610,7 +1610,7 @@ async fn non_send_actions_keep_the_plain_envelope() {
     assert_eq!(value["echo"], json!("e-s"), "echo 原样回传");
 }
 
-// ---- 回执虚拟号闭环：`send_*` 发出的 message_id 必须能被 `delete_msg` 反查回真实 ID ----
+// ---- 回执虚拟号完成：`send_*` 发出的 message_id 必须能被 `delete_msg` 反查回真实 ID ----
 
 /// 群聊：用发送回执里的虚拟号立刻撤回，必须还原成上游真实 ID 并成功。
 ///

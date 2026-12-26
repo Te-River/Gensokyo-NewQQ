@@ -19,7 +19,7 @@
 //! | `join_approval_strategy_whitelist` | 同上 | `POST .../{id}/whitelist_users` |
 //! | `join_approval_strategy_delete` | 同上 | `DELETE .../{id}` |
 //!
-//! # 参数口径
+//! # 参数标准
 //!
 //! 必填字段照 Go 的 `callapi.ParamsContent` 校验：`scope` / `panel_id` / `panel` / `menu` /
 //! `strategy_id` / `op` / 关联对象列表，缺失或类型不对回 `1400`
@@ -27,17 +27,17 @@
 //! （[`crate::util::RETCODE_UPSTREAM`]）。
 //!
 //! `panel` / `menu` 走严格解码（未知字段直接 1400）：`PUT` 是覆盖式写入，拼错的字段名被静默
-//! 丢弃等于清空线上已有配置——与 Go 的 `decodeStrictJSON` 同口径。`get_custom_menu` 没有参数
+//! 丢弃等于清空线上已有配置——与 Go 的 `decodeStrictJSON` 同标准。`get_custom_menu` 没有参数
 //! 契约，Go 直接调 `GetMenu()`。
 //!
 //! # 刻意的差异（相对 Go）
 //!
 //! - **关联对象列表**：Go 用 `idmap.StoreIDv2` / `RetrieveRowByIDv2` 双向换算；这里复用
 //!   [`ActionContext::resolve_openid`]，虚拟号未装配 idmap 时回 `1400` 而不是静默跳过。
-//!   `get_panel` 的 `user_openids` / `group_openids` 仍按 Go 口径转回虚拟号，反查失败跳过该条。
+//!   `get_panel` 的 `user_openids` / `group_openids` 仍按 Go 标准转回虚拟号，反查失败跳过该条。
 //!   `join_approval_strategy_list` 的 `group_openids` 同样转回虚拟群号，反查失败**保留原值**
 //!   并 `warn`（少一条关联群会让插件误判策略失效，不能像详情那样跳过）。
-//! - **审批策略的关联群**：`group_openids` / `group_ids` 两个字段都按同一口径归一（32 位 OpenID
+//! - **审批策略的关联群**：`group_openids` / `group_ids` 两个字段都按同一标准统一转成（32 位 OpenID
 //!   直通，其余视为虚拟群号反查），上游一律只填 `group_openids`——官方 `group_ids` 收的是真实
 //!   群号，而插件侧只有虚拟号、idmap 里也只有 OpenID，填不进真实群号。
 //! - **`get_panel_list` 分页**：`limit` 缺省 / 0 时取 20（Go 同值），不额外截断——官方自己有限流。
@@ -149,7 +149,7 @@ fn virtual_ids(context: &ActionContext, openids: &[String]) -> Vec<Ob11Id> {
 
 /// 审批策略列表的关联群：真实 OpenID → 虚拟群号，反查不到保留原值并 `warn`。
 ///
-/// 与 `get_panel` 的跳过口径不同：策略列表少一条关联群，插件会以为该策略不再生效于那个群，
+/// 与 `get_panel` 的跳过标准不同：策略列表少一条关联群，插件会以为该策略不再生效于那个群，
 /// 保留原值至少还能原样回传给 `join_approval_strategy_update`。
 fn strategy_virtual_groups(context: &ActionContext, openids: &[String]) -> Vec<Value> {
     openids
@@ -361,7 +361,7 @@ impl Handler for GetPanelHandler {
     }
 }
 
-/// 详情转响应：关联对象按 Go 口径换成虚拟号。
+/// 详情转响应：关联对象按 Go 标准换成虚拟号。
 fn panel_detail(context: &ActionContext, detail: PanelRecordDetail) -> PanelDetailData {
     PanelDetailData {
         user_openids: virtual_ids(context, &detail.user_openids),
@@ -527,7 +527,7 @@ impl GetCustomMenuHandler {
             // Go `get_custom_menu.go:24-35`：官方 `menu` 为 `null` 时补**空对象**再出帧。
             // `Menu.items` 是 Go 切片（无 omitempty）⇒ 线上恒有 `items` 键、空菜单值为
             // `null`；Rust 的 `Vec` 序列化成 `[]`，故空 items 显式写 `Value::Null`
-            // （活体 A14/E12 逐字节口径）。
+            // （活体 A14/E12 逐字节标准）。
             ok_data(
                 request,
                 &json!({
@@ -1027,7 +1027,7 @@ mod tests {
             .expect("查询面板不应失败");
         let data = ok_data(response);
         assert_eq!(data["panel_id"], json!(PANEL));
-        // 未装配 idmap：关联对象反查失败按 Go 口径跳过，不代表 0
+        // 未装配 idmap：关联对象反查失败按 Go 标准跳过，不代表 0
         assert!(data.get("group_openids").is_none());
         assert_eq!(api.calls(), vec![Call::PanelGet(PANEL.to_owned())]);
     }
@@ -1145,7 +1145,7 @@ mod tests {
             r#"{"data":{"menu":{"items":null},"version":0},"echo":"e-1","message":"","retcode":0,"status":"ok"}"#
         );
 
-        // 非空 items 原样透传（字段形态仍按 Go dto 的 omitempty 口径）
+        // 非空 items 原样透传（字段形态仍按 Go dto 的 omitempty 标准）
         let (ctx, api) = context();
         *api.menu_get.lock().unwrap() = Some(Ok(MenuResponse {
             version: 1,
@@ -1215,14 +1215,14 @@ mod tests {
         assert_bad_request(&list, json!({"limit": -1}));
     }
 
-    /// 关联群的两个字段都按「32 位 OpenID 直通 / 虚拟群号反查」归一，上游只填 `group_openids`。
+    /// 关联群的两个字段都按「32 位 OpenID 直通 / 虚拟群号反查」统一转成，上游只填 `group_openids`。
     #[test]
     fn strategy_group_fields_normalize_virtual_ids_to_openids() {
         let store = idmap_store("strategy-groups");
         let vuin = store.retrieve_virtual_value(GROUP).expect("分配群 vuin").1;
         let vuin2 = store.retrieve_virtual_value(GROUP2).expect("分配群 vuin").1;
 
-        // 虚拟号填进 group_openids、32 位 OpenID 填进 group_ids：字段填错也照同一口径归一
+        // 虚拟号填进 group_openids、32 位 OpenID 填进 group_ids：字段填错也照同一标准统一转成
         let (ctx, api) = context_with_idmap(store.clone(), true);
         *api.strategy_create.lock().unwrap() =
             Some(Ok(CreateJoinApprovalStrategyResponse::default()));
@@ -1244,7 +1244,7 @@ mod tests {
             })]
         );
 
-        // update 的 group_action 同一口径
+        // update 的 group_action 同一标准
         let (ctx, api) = context_with_idmap(store, true);
         *api.strategy_update.lock().unwrap() =
             Some(Ok(UpdateJoinApprovalStrategyResponse::default()));
@@ -1319,7 +1319,7 @@ mod tests {
         );
     }
 
-    /// 查不到的群号回 `1400`，文案带上字段名与该值；两个字段同一口径。
+    /// 查不到的群号回 `1400`，文案带上字段名与该值；两个字段同一标准。
     #[test]
     fn strategy_unknown_group_number_fails_1400() {
         let (ctx, api) = context_with_idmap(idmap_store("strategy-unknown"), true);

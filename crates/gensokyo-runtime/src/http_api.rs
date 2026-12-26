@@ -148,7 +148,7 @@ async fn parse_short_url_form(request: Request) -> Option<ShortUrlForm> {
 /// Go 的实现是**自指**的：拿收到的 `token` 当消息、`lotus_password` 当 key 算一次
 /// HMAC-SHA256，再把小写十六进制与 `token` 本身比较（`hex(HMAC(pwd, token)) == token`）。
 /// 除哈希不动点外没有任何 token 能通过，因此**密码非空时创建短链恒为 400**；Go 客户端
-/// 送的是 `HMAC(pwd, 长链)`，与服务端的检查口径从来不一致。
+/// 送的是 `HMAC(pwd, 长链)`，与服务端的检查标准从来不一致。
 ///
 /// 这里照抄实际行为而不是注释意图：Rust 与 Go 混跑同一个短链服务时必须给同样的答案。
 /// 想放行就把 `lotus_password` 留空（空密码直接返回 `true`，与 Go 一致）。
@@ -467,7 +467,7 @@ mod tests {
         assert!(is_webui_path("/webui/api/config"));
         assert!(is_webui_path("/webui/api/123456/config"));
         // 前端静态资源与页面不是 action 判据的讨论范围，但同样不能误判：
-        // `/webui/apixxx` / `/webui` 只是普通前缀，与 `/apixxx` 同口径不算 WebUI API。
+        // `/webui/apixxx` / `/webui` 只是普通前缀，与 `/apixxx` 同标准不算 WebUI API。
         assert!(!is_webui_path("/webui/apixxx"));
         assert!(!is_webui_path("/webuiapi"));
         assert!(!is_webui_path("/webui"));
@@ -666,7 +666,7 @@ mod tests {
         let client_token = hex_lower(ring::hmac::sign(&key, b"https://example.com/a").as_ref());
         assert!(!is_valid_token(password, &client_token));
 
-        // 比较口径没写反：实现算的是 hex(HMAC(pwd, token))，标准 HMAC-SHA256 固定 64 字符，
+        // 比较标准没写反：实现算的是 hex(HMAC(pwd, token))，标准 HMAC-SHA256 固定 64 字符，
         // 不会与对自身的摘要相等，所以密码非空时不存在能通过的 token。
         assert_eq!(client_token.len(), 64);
         assert_ne!(

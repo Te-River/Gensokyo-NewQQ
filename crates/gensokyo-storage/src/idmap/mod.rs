@@ -611,7 +611,7 @@ impl IdMapStore {
 
     /// 查身份对应的 vUIN，查不到则分配新 vUIN（Go `storeIdentity`）。
     ///
-    /// 返回值的第一项是归一化后的原始身份串（Go `identity.Raw`），等于
+    /// 返回值的第一项是统一转换后的原始身份串（Go `identity.Raw`），等于
     /// [`IdMapStore::retrieve_row_by_id`] 反查到的值。
     ///
     /// # Errors
@@ -620,7 +620,7 @@ impl IdMapStore {
     pub fn retrieve_virtual_value(&self, identity: &str) -> Result<(String, i64), StorageError> {
         if let Some(b) = &self.remote {
             let row = b.store_idv2(identity)?;
-            // 远端响应只有 vUIN；归一化身份串在本地按同一规则派生（纯函数，不碰 redb），
+            // 远端响应只有 vUIN；统一转换身份串在本地按同一规则派生（纯函数，不碰 redb），
             // 与本地路径的第一项保持一致。
             let normalized =
                 normalize_identity(identity, &self.options.app_id, self.options.uin.as_deref());
@@ -805,10 +805,10 @@ impl IdMapStore {
     /// 枚举全部身份映射（Go `ListAllIdentities`）：只读正表，按 key 升序。
     ///
     /// `real_id` 取反表里保存的原始身份串。Go 用的是 `stripUinPrefix(正向 key)`，也就是
-    /// `openid:QQ:<AppID>:<raw>` 这种归一化 key，与其字段注释“OpenID（去除 uin: 前缀）”不符；
+    /// `openid:QQ:<AppID>:<raw>` 这种统一转换 key，与其字段注释“OpenID（去除 uin: 前缀）”不符；
     /// 这里返回调用方真正想要的原始串（反表缺行时回退 key）。顺序与 Go 的 bbolt `ForEach`
     /// 一致，都是 key 字节序。隔离重绑定写的 alias（`raw:<十进制 vUIN>`）不算身份，
-    /// 按 Go 跳过复合键的口径过滤。
+    /// 按 Go 跳过复合键的标准过滤。
     ///
     /// # Errors
     ///
@@ -921,7 +921,7 @@ impl IdMapStore {
     ///
     /// Go 读的是早已退役的 bbolt `ids` 桶（`map_service.go:146`），桶里只有迁移遗留的
     /// `uin:<…>` / `row-<N>` 复合键；redb 没有这张桶，这里按同一前缀语义扫正表。正表 key
-    /// 全是归一化身份串（`openid:QQ:<AppID>:<raw>` / `ruin:<平台>:<序号>:<id>` / `raw:<raw>`），
+    /// 全是统一转换身份串（`openid:QQ:<AppID>:<raw>` / `ruin:<平台>:<序号>:<id>` / `raw:<raw>`），
     /// 现代 schema 下与 Go 一样返回空。
     ///
     /// 与 Go 的差异：key 空间不同——`id` 传 `raw` 且库里有不含冒号的 `raw:<身份>` 行时会命中，
@@ -955,7 +955,7 @@ impl IdMapStore {
     ///
     /// `id` 支持 Go 的两种入参：原始身份串，或十进制 vUIN（后者经
     /// [`IdMapStore::retrieve_row_by_id`] 反查原始身份）。返回删除的**反表**条目数
-    /// （Go 口径：正表不计数）。
+    /// （Go 标准：正表不计数）。
     ///
     /// 与 Go 的差异：Go 删正表时用 `uinKey(raw)`（没配 `uin` 时就是 `raw`），永远命中不了
     /// `openid:QQ:<AppID>:<raw>` 这类真实 key，解绑后正表残留；这里按 `normalize_identity`
@@ -1203,7 +1203,7 @@ impl IdMapStore {
             }
             let identity_key = key.strip_prefix(prefix.as_str()).unwrap_or_default();
             let raw = decode_text(value.value())?;
-            // 与 `read_row_by_id` 同口径：openid 形态优先，其余留作兜底
+            // 与 `read_row_by_id` 同标准：openid 形态优先，其余留作兜底
             if identity_key.starts_with("openid:") || (is_openid(&raw) && !raw.starts_with("rUIN-"))
             {
                 return Ok(NormalizedRebind {

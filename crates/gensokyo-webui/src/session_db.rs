@@ -4,7 +4,7 @@
 //!
 //! 与 `config.yml` 同目录（[`crate::WebUiState::new`] 从 [`gensokyo_config::ConfigManager::path`]
 //! 取父目录）。默认 `config.yml` 是相对路径，父目录为空串，落点就是进程工作目录——与 Go
-//! `bbolt.Open(DBName)` 的"工作目录"口径一致；用绝对路径指定配置文件时，会话库随之移动。
+//! `bbolt.Open(DBName)` 的"工作目录"标准一致；用绝对路径指定配置文件时，会话库随之移动。
 //!
 //! # 与 Go 的差异
 //!

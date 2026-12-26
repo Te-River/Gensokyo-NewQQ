@@ -62,7 +62,7 @@ Gensokyo 为适配 QQ Bot API 特有能力而扩展的 CQ 码类型。
 
 ## CQ 码解析模式（cq_parse_mode）
 
-消息解析统一为 cqparse 架构（字符串 / 消息段数组 / TRSS map 三输入归一 Token 流），由配置 `cq_parse_mode` 控制：
+消息解析统一为 cqparse 架构（字符串 / 消息段数组 / TRSS map 三输入统一转成 Token 流），由配置 `cq_parse_mode` 控制：
 
 | 模式 | 行为 |
 |------|------|
@@ -76,7 +76,7 @@ Gensokyo 为适配 QQ Bot API 特有能力而扩展的 CQ 码类型。
 
 ## 参数空白容错与最大兼容（2026-11）
 
-全部 CQ 码类型在**所有解析路径**（Go legacy / Go cqparse / Go internal 新链 / Rust 新链）统一为最大兼容并集口径（详见 `release_log/CHANGELOG_v016.md`）：
+全部 CQ 码类型在**所有解析路径**（Go legacy / Go cqparse / Go internal 新链 / Rust 新链）统一为最大兼容并集标准（详见 `release_log/CHANGELOG_v016.md`）：
 
 - `[CQ:image , file = https://example.com/a.png]`、`[CQ:at, name=x, qq=123]`（参数间、`=` 两侧空白，任意键序）均可识别；值仅去首尾空白，**内部空格保留**（`[CQ:record,file = my voice.amr]` 的值为 `my voice.amr`）。
 - 段名与参数键**大小写不敏感**（`[CQ:Image,File=x]` 等价）；`[cq:` 前缀本身仍区分大小写，小写 `[cq:` 整码透传。

@@ -26,7 +26,7 @@ pub struct RetryPolicy {
 }
 
 impl RetryPolicy {
-    /// 生产默认：3 次尝试、1s/2s 退避（Go 口径）。
+    /// 生产默认：3 次尝试、1s/2s 退避（Go 标准）。
     pub const DEFAULT: Self = Self {
         max_attempts: MAX_ATTEMPTS,
         backoff: BACKOFF_STEP,

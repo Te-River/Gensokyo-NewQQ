@@ -159,7 +159,7 @@ impl AppState {
     /// 注入机器人真实 ID（`GET /users/@me`，Go `main.go:304` 的 `handlers.BotID`）。
     ///
     /// 未注入时入站 / 出站都不做 AppID⇄BotID 文本替换；与 Go 取不到 `Me` 时的
-    /// 降级口径一致。
+    /// 降级标准一致。
     #[must_use]
     pub fn with_bot_id(mut self, bot_id: impl Into<Arc<str>>) -> Self {
         self.bot_id = Some(bot_id.into());

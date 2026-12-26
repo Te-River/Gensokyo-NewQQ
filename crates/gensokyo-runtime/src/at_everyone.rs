@@ -1,15 +1,15 @@
-//! @全员：标签归一 + 「每群每自然日 1 次」限流。
+//! @全员：标签统一转成 + 「每群每自然日 1 次」限流。
 //!
-//! # 归一
+//! # 统一转成
 //!
 //! 官方群聊 @全体成员的写法是字面标签 `<qqbot-at-everyone />`（文本与 markdown 都认），
-//! OneBot 侧沿用 CQ 习惯写 `[CQ:at,qq=all]`。两个入口归一到同一个标签：
+//! OneBot 侧沿用 CQ 习惯写 `[CQ:at,qq=all]`。两个入口统一转成到同一个标签：
 //!
 //! | 输入 | 输出 |
 //! |------|------|
 //! | `[CQ:at,qq=all]` | `<qqbot-at-everyone />` |
 //! | `[CQ:at,qq=everyone]` | 同上（宽松别名，防手误） |
-//! | `[CQ:at , qq = all]` | 同上（`at` 后与键值两侧允许空白，Go 正则的 `\s*` 同口径） |
+//! | `[CQ:at , qq = all]` | 同上（`at` 后与键值两侧允许空白，Go 正则的 `\s*` 同标准） |
 //! | 字面 `<qqbot-at-everyone />` | 原样保留 |
 //!
 //! [`normalize`] 只替换这几处子串，其余字节原样保留——markdown 内容里的 `[` `]` 不会被
@@ -48,7 +48,7 @@ pub const TAG: &str = "<qqbot-at-everyone />";
 
 /// CQ `at` 段的起始标记 `[CQ:`；比较时大小写不敏感（Go 的 `atEveryoneCQPattern` 带 `(?i)`）。
 /// 它与段名之间可隔词法切分层空白（`[CQ: at,qq=1]` 同样认，与 `cqcode::parse` 及 Go
-/// `cqAtSegRe` 的 `\s*` 口径一致）。
+/// `cqAtSegRe` 的 `\s*` 标准一致）。
 const CQ_OPEN: &str = "[CQ:";
 
 /// CQ `at` 段的段名（大小写不敏感）；其后是 `,`（带参数）或 `]`（裸 at 段），中间允许空白。
@@ -71,7 +71,7 @@ const DAY_OFFSET_SECONDS: u64 = 8 * 3_600;
 
 /// 把 `[CQ:at,qq=all]` / `[CQ:at,qq=everyone]` 换成官方标签；其余字节原样保留。
 ///
-/// 只做字面子串替换，不重新转义，因此对 markdown 内容也是安全的。大小写与空白口径与 Go
+/// 只做字面子串替换，不重新转义，因此对 markdown 内容也是安全的。大小写与空白标准与 Go
 /// 渲染层同源的 `cqAtSegRe`（`(?i)\[CQ:\s*at\s*((?:,[^\]]*)?)\]`）一致
 /// （`[cq:at,QQ=ALL]`、`[CQ:at , qq = all]`、`[CQ: at,qq=all]` 同样归位）。
 #[must_use]
@@ -112,7 +112,7 @@ fn is_cq_space(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\x0C' | '\r')
 }
 
-/// 去掉首部词法切分层空白（Go `\[CQ:at\s*`、`<qqbot-at-everyone\s*/>` 的口径）。
+/// 去掉首部词法切分层空白（Go `\[CQ:at\s*`、`<qqbot-at-everyone\s*/>` 的标准）。
 /// 只用于切分位置；键与值的 trim 走 `str::trim`（Go `strings.TrimSpace`），见 [`at_mention_id`]。
 fn trim_cq_start(text: &str) -> &str {
     text.trim_start_matches(is_cq_space)
@@ -120,7 +120,7 @@ fn trim_cq_start(text: &str) -> &str {
 
 /// `text[index..]`（`index` 处必须是 `[`）是否为 `[CQ:<空白>at` 形态；是则返回 `at` 之后的切片。
 ///
-/// `[CQ:` 与 `at` 之间、以及 `at` 之后到 `,`/`]` 之前的空白都走统一切分口径
+/// `[CQ:` 与 `at` 之间、以及 `at` 之后到 `,`/`]` 之前的空白都走统一切分标准
 /// （[`trim_cq_start`]）；`at` 之后的守卫（`,`/`]`/结束）由调用方按各自形态判断。
 fn at_after_cq_open(text: &str, index: usize) -> Option<&str> {
     let head = text.get(index..index + CQ_OPEN.len())?;
@@ -137,12 +137,12 @@ fn at_after_cq_open(text: &str, index: usize) -> Option<&str> {
 
 /// 查找下一个 CQ `at` 段的起始字节下标（大小写不敏感）。
 ///
-/// `[CQ:` 与 `at` 之间可隔空白（`[CQ: at,qq=1]` 与紧凑写法同口径，`cqcode::parse` 与
+/// `[CQ:` 与 `at` 之间可隔空白（`[CQ: at,qq=1]` 与紧凑写法同标准，`cqcode::parse` 与
 /// Go `cqAtSegRe` 都认，漏判会让 @全员 静默丢、缺 `qq` 逃过 `1400`）；`at` 之后是 `,`
 /// （带参数）或 `]`（裸 at 段），**允许中间隔任意空白**（`[CQ:at ,qq=1]`、`[CQ:at ]`
 /// 同样算 at 段）；`[CQ:avatar]`、`[CQ:atx]`、`[CQ: atx]` 这类形似的码仍不能误判
 /// （误判会把普通文本当 at 段拒成 `1400`）。
-/// **缺 `qq` 的 at 段同样算命中**——调用方要看见它才能按各自口径处理（markdown 报错、
+/// **缺 `qq` 的 at 段同样算命中**——调用方要看见它才能按各自标准处理（markdown 报错、
 /// 文本透传）。
 ///
 /// 供文本 / markdown 渲染复用：两处都只替换 at 段，其余字节必须原样保留。
@@ -166,15 +166,15 @@ pub fn find_at_code(text: &str, from: usize) -> Option<usize> {
 /// 取 `[CQ:at,qq=…]` 里的 `qq` 值（键名大小写不敏感，值已 trim）；不是完整的 at 码返回 `None`。
 ///
 /// `[CQ:` 与 `at` 之间、`at` 之后与键名、取值两侧都允许空白（`[CQ: at , qq = ALL]`），与 Go
-/// `\[CQ:at\s*,\s*qq\s*=` 及 `cqAtSegRe` 的段名前 `\s*` 同口径。
+/// `\[CQ:at\s*,\s*qq\s*=` 及 `cqAtSegRe` 的段名前 `\s*` 同标准。
 /// 裸 at 段（`[CQ:at]` / `[CQ:at ]`）与缺 `qq` 的形态（`[CQ:at,foo]`）都返回 `None`，
 /// `[CQ:at,qq=]` 返回 `Some("")`：调用方据此区分「没有 qq」与「qq 为空值」。
 #[must_use]
 pub fn at_mention_id(code: &str) -> Option<&str> {
     let stripped = code.strip_suffix(']')?;
     // `[CQ:` 与 `at` 之间的空白、`at` 之后的空白都先按统一契约跳过（Go `\[CQ:\s*(?i:at)\s*,`
-    // 同口径）；随后只能是 `,`（带参数）或直接结束（裸 at 段）：
-    // `[CQ:atx,…]` / `[CQ: at x]` 不是 at 段（与 find_at_code 同口径）
+    // 同标准）；随后只能是 `,`（带参数）或直接结束（裸 at 段）：
+    // `[CQ:atx,…]` / `[CQ: at x]` 不是 at 段（与 find_at_code 同标准）
     let rest = trim_cq_start(at_after_cq_open(stripped, 0)?);
     let params = match rest.strip_prefix(',') {
         Some(params) => params,
@@ -191,9 +191,9 @@ pub fn at_mention_id(code: &str) -> Option<&str> {
     })
 }
 
-/// 文本里是否已有归一后的标签（发送前扫 `content` / `markdown.content`）。
+/// 文本里是否已有统一转成后的标签（发送前扫 `content` / `markdown.content`）。
 ///
-/// 与 Go `atEveryoneTagPattern` 同口径：`/>` 前允许无空格 / 多空格（`<qqbot-at-everyone/>`、
+/// 与 Go `atEveryoneTagPattern` 同标准：`/>` 前允许无空格 / 多空格（`<qqbot-at-everyone/>`、
 /// `<qqbot-at-everyone  />` 都算），标签本身大小写敏感（Go 的正则没有 `(?i)`）。
 #[must_use]
 pub fn contains_tag(text: &str) -> bool {
@@ -211,7 +211,7 @@ pub fn contains_tag(text: &str) -> bool {
 
 /// 只保留第一个 @全员 标签，重复的删掉；正文其余字节原样保留。
 ///
-/// markdown 正文可能同时带字面标签与 `[CQ:at,qq=all]`：两者归一后是同一个标签，
+/// markdown 正文可能同时带字面标签与 `[CQ:at,qq=all]`：两者统一转成后是同一个标签，
 /// 连发两个等于重复 @（官方只接受一个）。文本与 markdown 两条渲染路径都要过一遍，
 /// 保证一条消息里只有一个标签，当天额度也只按一条消息计一次。
 #[must_use]
@@ -223,7 +223,7 @@ pub fn dedupe_tag(text: &str) -> String {
         let start = from + found;
         let open_end = start + TAG_OPEN.len();
         let rest = &text[open_end..];
-        // `/>` 前的空白用统一契约集合（与 contains_tag 同一口径）
+        // `/>` 前的空白用统一契约集合（与 contains_tag 同一标准）
         let trimmed = trim_cq_start(rest);
         if !trimmed.starts_with(TAG_CLOSE) {
             // 不是完整标签：这段前缀原样保留，继续向后找
@@ -355,7 +355,7 @@ fn usage_date(raw: &str) -> Option<String> {
 
 /// 进程内 per-group 互斥：同一群的「读-改-写」串行，不同群互不阻塞。
 ///
-/// 跨进程互斥不做（与 Go 的 `sync.Map` 存 mutex 同口径）：多实例部署时两进程仍可能各占
+/// 跨进程互斥不做（与 Go 的 `sync.Map` 存 mutex 同标准）：多实例部署时两进程仍可能各占
 /// 一次，最终由上游的每日限制兜底。
 fn group_lock(group_openid: &str) -> Arc<Mutex<()>> {
     static LOCKS: OnceLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = OnceLock::new();
@@ -422,7 +422,7 @@ mod tests {
 
     const GROUP: &str = "GROUP-OPENID";
 
-    // ---- 归一 ----
+    // ---- 统一转成 ----
 
     #[test]
     fn normalize_rewrites_both_cq_entries() {
@@ -460,7 +460,7 @@ mod tests {
 
     #[test]
     fn normalize_is_case_insensitive() {
-        // CQ 侧大小写不敏感：前缀、参数名、取值口径一致（Go 快速路径的大小写敏感问题
+        // CQ 侧大小写不敏感：前缀、参数名、取值标准一致（Go 快速路径的大小写敏感问题
         // 本轮同步修正，修好后两侧均为大小写不敏感）
         assert_eq!(normalize("[cq:at,QQ=ALL]早安"), format!("{TAG}早安"));
         assert_eq!(normalize("[CQ:AT,qq=All]早安"), format!("{TAG}早安"));
@@ -468,7 +468,7 @@ mod tests {
             normalize("[CQ:at, qq = Everyone ,name=x]早安"),
             format!("{TAG}早安")
         );
-        // 普通 @ 不做大小写归一（数值 ID 原样）
+        // 普通 @ 不做大小写统一转成（数值 ID 原样）
         assert_eq!(normalize("[CQ:AT,qq=123]嗯"), "[CQ:AT,qq=123]嗯");
     }
 
@@ -484,7 +484,7 @@ mod tests {
         // 空白形态的普通 @ 与裸 at 段不归位
         assert_eq!(normalize("[CQ:at ,qq=123]嗯"), "[CQ:at ,qq=123]嗯");
         assert_eq!(normalize("[CQ:at ]嗯"), "[CQ:at ]嗯");
-        // `[CQ:` 之后、`at` 之前的空白同样归位（与 cqcode::parse / Go cqAtSegRe 同口径）
+        // `[CQ:` 之后、`at` 之前的空白同样归位（与 cqcode::parse / Go cqAtSegRe 同标准）
         assert_eq!(normalize("[CQ: at,qq=all]开会"), format!("{TAG}开会"));
         assert_eq!(normalize("[CQ: at , qq = ALL]开会"), format!("{TAG}开会"));
         assert_eq!(normalize("[cq: at,qq=everyone]开会"), format!("{TAG}开会"));
@@ -691,7 +691,7 @@ mod tests {
         let local_0830 = 20_454 * SECONDS_PER_DAY + 30 * 60;
         assert_eq!(date_at(local_0830), "2026-01-01");
 
-        // 2026-01-01 07:59 (+08:00) = 2025-12-31 23:59 UTC：差 1 分钟，UTC 口径会判成昨天
+        // 2026-01-01 07:59 (+08:00) = 2025-12-31 23:59 UTC：差 1 分钟，UTC 标准会判成昨天
         let local_0759 = 20_453 * SECONDS_PER_DAY + 23 * 3_600 + 59 * 60;
         assert_eq!(date_at(local_0759), "2026-01-01");
     }
@@ -785,7 +785,7 @@ mod tests {
 
     #[test]
     fn read_failure_is_treated_as_absent() {
-        // 读失败放行：存储抖动不能让该群的 @全员 永久不可用（Go GuardAtEveryone 同口径）
+        // 读失败放行：存储抖动不能让该群的 @全员 永久不可用（Go GuardAtEveryone 同标准）
         assert_eq!(
             previous_usage(Err(StorageError::Corrupt("坏记录".to_owned())), GROUP),
             None

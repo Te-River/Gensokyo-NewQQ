@@ -298,7 +298,7 @@ async fn add_request_reason_unescapes_cq_entities_end_to_end() {
     );
 }
 
-/// ⑨ 上游失败注入：管理码的上游错误按 crate 统一口径回 `1500`，零发送。
+/// ⑨ 上游失败注入：管理码的上游错误按 crate 统一标准回 `1500`，零发送。
 #[tokio::test]
 async fn admin_upstream_failure_is_1500() {
     let (_dir, api, state, _echo, _app) = state();

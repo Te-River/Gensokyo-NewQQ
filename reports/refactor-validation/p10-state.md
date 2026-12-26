@@ -84,4 +84,4 @@ msgseq 只允许原子 Next；TTL 统一；清理走显式 Start/Close（禁止 
 
 ## NEXT_PHASE
 
-- P11 全局配置依赖收口（domain/application 不再读 config.GetXxx()）。
+- P11 全局配置依赖收敛修复（domain/application 不再读 config.GetXxx()）。

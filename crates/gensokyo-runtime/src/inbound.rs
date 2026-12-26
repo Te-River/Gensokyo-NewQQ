@@ -39,14 +39,14 @@
 //! 其余 `t`（`GUILD_*` / `MESSAGE_AUDIT_*` / `FORUM_*` / `AUDIO_*`）
 //! 返回空列表：未知事件不能打断链路，这也是 spec「未知事件不 panic」的落点。
 //!
-//! # 字段口径
+//! # 字段标准
 //!
 //! - `self_id` = `use_uin ? uin : app_id`，恒为数字（Go 两种上报形态里 `self_id` 都是 `int64`）。
 //! - **消息事件**（`message`）：`string_ob11 = true` 时 `group_id` / `user_id` / `message_id`
 //!   是原始 OpenID 字符串；数字形态时经 [`IdMapStore::retrieve_virtual_value`] 取虚拟 ID，
 //!   **idmap 未注入或分配失败则回退原始字符串**（不伪造数字）。群消息在 string 形态下
 //!   额外带 `platform = "qq"`、`sender.user_id` 恒为 `0`（Go `OnebotGroupMessageS` 的
-//!   M1-B 口径：string 形态不做 idmap 转换），`message_seq` / `font` 恒为 `0`。
+//!   M1-B 标准：string 形态不做 idmap 转换），`message_seq` / `font` 恒为 `0`。
 //! - **notice / request 事件**：Go 对这些 handler 一律 `idmap.StoreIDv2` 取**数字 vUIN**，
 //!   与 `string_ob11` 无关（string 形态只影响 message 事件），这里用
 //!   [`Inbound::vuid`]；idmap 未注入时回退原始字符串。
@@ -75,10 +75,10 @@
 //!   （[`media_cq_text`]，Go `RevertTransformedText` `handlers/message_parser.go:2136-2157`），
 //!   段数组路径产出 image / record / ark / reply / text 段并排在正文段之后
 //!   （[`image_segments`] / [`message_event_segments`]，Go `ConvertToSegmentedMessage`
-//!   `:2211-2235, 2331-2334`）。两条路径的图片 `file` 口径本就不同：字符串路径去最后一个扩展名，
+//!   `:2211-2235, 2331-2334`）。两条路径的图片 `file` 标准本就不同：字符串路径去最后一个扩展名，
 //!   段路径删 `{` `}` `.png` `.jpg` `.gif` `-`；字符串路径的 `url` 缺协议头时补 `http://`。
-//!   P52 收口：`ark` 段的 `fields` 出真 JSON 对象（[`Segment::param_json`]，对齐 Go
-//!   `arkSegmentData` 的 `map[string]interface{}`，空 fields 出 `{}`）。P51 收口：CQ 值转义补齐 `[` → `&#91;`（[`encode_value`]，对齐 Go
+//!   P52 收敛修复：`ark` 段的 `fields` 出真 JSON 对象（[`Segment::param_json`]，对齐 Go
+//!   `arkSegmentData` 的 `map[string]interface{}`，空 fields 出 `{}`）。P51 收敛修复：CQ 值转义补齐 `[` → `&#91;`（[`encode_value`]，对齐 Go
 //!   `cqparse.EncodeValue`）；`attachments` / `msg_elements` 整数组 `null` 按空数组收
 //!   （[`null_as_default`]，对齐 Go `[]*T`）。
 //! - **正文明文处理**（`<@OpenID>` mention 反解 → 自身 @ 剥离 → trim → 去首个 `/`）见
@@ -91,7 +91,7 @@
 //!   本人永不当作 @bot（`is_you` 在多实例场景会误标发送者）。与 Go 的差异：Go 另有进程级
 //!   `selfAtIDs` 跨事件记忆（`RememberSelfAtID`），本仓不引入跨请求的全局可变表。
 //!
-//! 金样（`Processor/testdata/inbound/`）是这些字段口径的回归保险：改动事件形态时先跑
+//! 标准答案样例（`Processor/testdata/inbound/`）是这些字段标准的回归保险：改动事件形态时先跑
 //! `tests/golden_inbound.rs`。
 //!
 //! # 指令白名单（`white_prefix_mode` + `white_enable`）
@@ -384,7 +384,7 @@ struct MentionContext<'a> {
 
 /// 一条消息事件里由 idmap 派生的四个 ID（P35：四个写入合并成一个写事务）。
 struct DerivedIds {
-    /// `sender.user_id`：群消息的 string 形态恒 `0`（Go M1-B 口径），其余取 vUIN。
+    /// `sender.user_id`：群消息的 string 形态恒 `0`（Go M1-B 标准），其余取 vUIN。
     sender_user_id: Ob11Id,
     /// 事件 `user_id`。
     user_id: Ob11Id,
@@ -492,7 +492,7 @@ impl Inbound {
     /// Go 在三个 WS 事件处理器里各调一次（`main.go:763` 群 AT、`:785` C2C、`:1135` 群全量），
     /// 且都包在 `if !config.GetDisableErrorChan()` 里——那个开关在 Go 被当成统计开关用，这里
     /// 照搬。与 Go 的差异：Go 的 webhook 回调（`server/webhook.go`）不记账，这里在转换的唯一
-    /// 入口记账，四种传输到达的消息事件都记，口径是「每条到达的消息事件一次」。
+    /// 入口记账，四种传输到达的消息事件都记，标准是「每条到达的消息事件一次」。
     fn record_message_received(&self, settings: &Settings) {
         if settings.get_disable_error_chan() {
             return;
@@ -650,7 +650,7 @@ impl Inbound {
     ///
     /// `string_form` 选形态，两形态的差异在开头、trim 条件与真实 @ 的落点：
     ///
-    /// - `true`（字符串路径）：`" "` / `"/ "` / `" / "` 归一成 `" "`，并先 trim 前后空白；
+    /// - `true`（字符串路径）：`" "` / `"/ "` / `" / "` 统一转成 `" "`，并先 trim 前后空白；
     ///   真实 @ 原位写成 `[CQ:at,qq=…]` 文本，[`RevertedText::at_ids`] 恒空。
     /// - `false`（段数组路径）：只有 `" "` 被保护，没有初始 trim（Go 只在 at 处理之后
     ///   按 `is_full_group_message || remove_at` trim）；真实 @ 原位只写 NUL 哨兵
@@ -858,7 +858,7 @@ impl Inbound {
     /// 与逐条提交（每个字段一次写事务）相比只有提交次数不同：成功路径逐项结果一致（同一批内
     /// 重复解析同一身份命中本批已写入的行，不会重号）。身份库与消息库是两个 redb 文件，
     /// **跨库非原子**：身份库先提交，消息库提交失败时身份写入保留（与 Go 两个 bbolt 库各自
-    /// `Update` 同口径）；失败时本事件上报仍整组回退原始字符串，但已提交的身份行不回滚。
+    /// `Update` 同标准）；失败时本事件上报仍整组回退原始字符串，但已提交的身份行不回滚。
     ///
     /// `group_sender`：群消息的 `sender.user_id` 在 string 形态下恒 `0`（Go M1-B），私聊照常
     /// 取 idmap。
@@ -1003,7 +1003,7 @@ impl Inbound {
             .map_or("", |author| author.id.as_str());
         let numeric = user_id.as_i64();
 
-        // Go `ProcessC2CMessage.go:36`：与群消息同口径，键是真实 `data.ID`。
+        // Go `ProcessC2CMessage.go:36`：与群消息同标准，键是真实 `data.ID`。
         if let Some(scene) = &payload.message_scene {
             echo.store_ref_idx_from_scene(&payload.id, scene);
         }
@@ -1916,7 +1916,7 @@ impl Inbound {
     /// `global_interaction_to_message` 打开后的按钮回调 message 形态
     /// （Go `ProcessInlineSearch.go:152-423` 群聊 / `:424-628` 单聊）。
     ///
-    /// 两种上报形态的字段口径不同：数字形态群聊的 `message_id` 来自
+    /// 两种上报形态的字段标准不同：数字形态群聊的 `message_id` 来自
     /// `idmap.StoreCachev2(data.ID)`（`idmap.store_cache`），字符串形态群聊用 `event_id`；
     /// 单聊数字形态固定 `123`，字符串形态沿用 Go 的「虚拟群聊」外形
     /// （`message_type = group`、`group_id = user_openid`）。
@@ -2207,7 +2207,7 @@ fn expand_at_placeholders(text: &str, at_ids: &[String]) -> Vec<Segment> {
         // 刻意不走 `Segment::at`：那条把值交给 `Ob11Id` 转一手再 Display 回来
         // （`gensokyo-protocol/src/segment.rs:190-194`），而这里的 `qq` 必须逐字节等于
         // Go 的 `p.atID` 字符串；`Ob11Id` 一侧另有 `id_param` / `parse_id` 这种
-        // 「纯数字就还原成 Num」的口径，把保真责任寄托在别人的 Display 上不该做。
+        // 「纯数字就还原成 Num」的标准，把保真责任寄托在别人的 Display 上不该做。
         segments.push(Segment::new("at").param("qq", qq.clone()));
         rest = &rest[index + placeholder.len()..];
     }
@@ -2462,7 +2462,7 @@ fn image_segments(msg: &QqMessage) -> Vec<Segment> {
 }
 
 /// 字符串路径的图片码（Go `handlers/message_parser.go:2137-2154`）：`file` 去掉最后一个
-/// 扩展名后加 `.image`，`url` 缺协议头时补 `http://`——与段数组路径口径不同，两条路径各自照搬。
+/// 扩展名后加 `.image`，`url` 缺协议头时补 `http://`——与段数组路径标准不同，两条路径各自照搬。
 fn image_cq_text(msg: &QqMessage) -> String {
     let mut text = String::new();
     for attachment in msg.attachments.iter().flatten().filter(|a| is_image(a)) {
@@ -2506,7 +2506,7 @@ fn media_cq_text(msg: &QqMessage) -> String {
 }
 
 /// 入站正文 `BotID → AppID`（Go `RevertTransformedText` 的第一步，
-/// `message_parser.go:1850-1854`；消息段路径同口径 `:2236-2240`）。
+/// `message_parser.go:1850-1854`；消息段路径同标准 `:2236-2240`）。
 ///
 /// QQ 事件正文的 `<@!BotID>` 带的是机器人真实 ID，而 OneBot 侧的自身标识是 `app_id`
 /// （`self_id` 与 `add_at_group` 的前缀都用它），不还原客户端就认不出 @bot。
@@ -2592,7 +2592,7 @@ fn non_empty(value: &str) -> Option<String> {
     (!value.is_empty()).then(|| value.to_owned())
 }
 
-/// 入站 `sender.nickname` / `sender.card` 的取值口径（与 Go `e6c7e32` 同口径）：
+/// 入站 `sender.nickname` / `sender.card` 的取值标准（与 Go `e6c7e32` 同标准）：
 ///
 /// ```text
 /// 群聊 nickname: card_and_nick 配置（非空） > member_nickname > username
@@ -3332,8 +3332,8 @@ mod tests {
     }
 
     /// 入站正文 BotID → AppID（Go `RevertTransformedText` 的 `message_parser.go:1850-1854`）：
-    /// 群聊与私聊同一口径，否则客户端认不出 @bot（`self_id` 用的是 AppID）。
-    /// 还原后的 `<@!AppID>` 是 @bot 自身：AT 事件在 `remove_at` 关闭时归一成
+    /// 群聊与私聊同一标准，否则客户端认不出 @bot（`self_id` 用的是 AppID）。
+    /// 还原后的 `<@!AppID>` 是 @bot 自身：AT 事件在 `remove_at` 关闭时统一转成
     /// `[CQ:at,qq=<self_id>]`（`message_parser.go:1883`），全量群消息则直接剥离。
     #[test]
     fn bot_id_in_content_is_reported_as_app_id() {
@@ -3594,7 +3594,7 @@ mod tests {
         }
     }
 
-    /// 昵称与名片口径（Go `e6c7e32`）：群聊 `card_nick` 配置 > `member_nickname` > `username`，
+    /// 昵称与名片标准（Go `e6c7e32`）：群聊 `card_nick` 配置 > `member_nickname` > `username`，
     /// 名片同序但无值时**不设置**；私聊把配置传空串、只取昵称。
     #[test]
     fn resolve_nickname_and_card_matches_go_precedence() {
@@ -3932,7 +3932,7 @@ mod tests {
         let store = test_store(dir.path());
         let inbound = Inbound::new(Arc::clone(&manager), Some(Arc::clone(&store)));
 
-        // Go 的两种空法（`Author.ID == ""` 与 `Author == nil`）在 Rust 侧都归一成空串
+        // Go 的两种空法（`Author.ID == ""` 与 `Author == nil`）在 Rust 侧都统一转成空串
         let mut blank_id = c2c_payload();
         blank_id["author"]["id"] = json!("");
         let mut no_author = c2c_payload();

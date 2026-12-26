@@ -20,7 +20,7 @@
 //! - [`hosting::HostingKind`]：`oss_type` 4~10 的图床枚举与
 //!   [`hosting::HostingKind::from_oss_type`]（0 = 本地上传，1~3 = 内置云 OSS（见 [`oss`]），均返回 `None`）。
 //! - [`oss::OssKind`]：`oss_type` 1~3 的内置云 OSS（腾讯云 COS / 百度云 BOS / 阿里云 OSS），
-//!   [`oss::upload`] 单次尝试直传（Go `oss` 包同口径，无重试），对象 key 是 `md5(字节).jpg`，
+//!   [`oss::upload`] 单次尝试直传（Go `oss` 包同标准，无重试），对象 key 是 `md5(字节).jpg`，
 //!   签名与请求头逐字段照 Go；审核开关（`t_audit` / `b_audit` / `a_audit`）打开时先传后审，
 //!   不合规或审核请求不可用返回 [`Error::AuditRejected`] / [`Error::HostingResponse`]，
 //!   由调用方保留原引用。
@@ -73,7 +73,7 @@
 //! - [`fetch::HttpTransport`] 的下载出口关闭 `reqwest` 自动重定向，**手动逐跳跟随**：
 //!   每跳请求前（含首跳）复用 [`redirect`] 的逐跳判定——协议白名单 http(s)、IP 字面量直接判、
 //!   域名先解析再逐个 IP 判（任一命中即拒、解析失败也拒）。IP 组合复用
-//!   `gensokyo_core::net`（RFC1918 + 回环 / 链路本地 / 未指定 / ULA，IPv4-mapped 先归一），
+//!   `gensokyo_core::net`（RFC1918 + 回环 / 链路本地 / 未指定 / ULA，IPv4-mapped 先统一转成），
 //!   守卫只有这一处实现。
 //! - 重定向跳数上限 5 跳（与 [`redirect::resolve_redirect`] 共用），整链总超时按请求的
 //!   `timeout`（默认 30s）；大小上限 / 只认 200 / 落盘语义不变。
@@ -81,12 +81,12 @@
 //!   守卫在发起下载前生效；hosting 上传出口是另一个客户端，语义不变。
 //!
 //! # 与 Go 的差异（P56）
-//! - **跳数口径**：Go 新链 `Fetcher` 默认就是 5 跳（`internal/application/media/fetcher.go:37-38`），
+//! - **跳数标准**：Go 新链 `Fetcher` 默认就是 5 跳（`internal/application/media/fetcher.go:37-38`），
 //!   与这里一致；10 跳只出现在 legacy 裸 `client.Get`（`handlers/reply_helpers.go:133-135`，
 //!   无 CheckRedirect）。这里所有下载路径统一 5 跳。
 //! - **逐跳复检收紧**：Go `handlers/reply_helpers.go:124-138` 的裸 `client.Get` 无逐跳复检；
 //!   这里所有下载路径一律逐跳复检（有意安全差异，lead 裁决）。
-//! - **拦截面扩大**：在 Go 口径（RFC1918 + 回环 + 链路本地 + ULA，`IsPrivate` 本就含 RFC4193，
+//! - **拦截面扩大**：在 Go 标准（RFC1918 + 回环 + 链路本地 + ULA，`IsPrivate` 本就含 RFC4193，
 //!   `fetcher.go:210` 另有 fc/fd 前缀判）之外另拦 `0.0.0.0` / `::`；反向未拦 Go
 //!   `fetcher.go:203` 的链路本地组播（ff02::/16、224.0.0.0/24）——TCP 对组播建不起连接，
 //!   实际影响≈0，登记备查。
@@ -154,13 +154,13 @@
 //! # 与 Go 的差异（P56-T2 QR）
 //! - **容错级命名陷阱**：Go `qrcode.High` 常量是 ISO **Q** 级（25%），go-qrcode 的
 //!   `Highest` 才是 ISO H 级（version.go:19-31）；本 crate 用 `EcLevel::Q` 对齐 Go 实际行为。
-//! - **矩阵级 parity**：模块矩阵与 go-qrcode（主仓 go.mod 同版本）金样 8/9 逐模块一致
+//! - **矩阵级 parity**：模块矩阵与 go-qrcode（主仓 go.mod 同版本）标准答案样例 8/9 逐模块一致
 //!   （`tests/qr_golden.json`，9 URL × 5 尺寸），余 1 条为版本分歧（见下条）；PNG 字节不
 //!   跨库逐字节对齐——Go 是 2 色调色板 + BestCompression + 逐像素 floor 映射，这里是
-//!   Luma + image 默认压缩 + Nearest 重采样（lead 裁决接受，与 M2c「编码产物不逐字节对齐」同口径）。
+//!   Luma + image 默认压缩 + Nearest 重采样（lead 裁决接受，与 M2c「编码产物不逐字节对齐」同标准）。
 //! - **长混合内容版本分歧**：长混合字母数字内容两库分段优化器不同，可能选不同 QR 版本
 //!   （模块数不同，如 529 字符混合样 Go v22 / Rust v24）；**解码载荷相同**，由 rqrr
-//!   解码测试验证（lead 裁决 (a)）；同 URL / 同容错级 / 同尺寸语义的矩阵级 parity 口径不变。
+//!   解码测试验证（lead 裁决 (a)）；同 URL / 同容错级 / 同尺寸语义的矩阵级 parity 标准不变。
 //! - **空 URL 不是错误**：两库都接受（version 1）；超出 version 40 Q 级容量才报
 //!   [`Error::QrEncode`]。
 //!
@@ -181,7 +181,7 @@
 //! - Bilibili 的分片 / 大文件上传（Go 也只有单请求 `imagehosting/bilibili.go`）。
 //! - 视频处理（抽帧 / 转码 / 体积压缩）：**Go 死代码不移植**（`EncodeMP4`/`ExtractCover`
 //!   全仓零调用者、cmd 从未执行，P56 侦察判定），与 `reports/refactor/17-go-rust-parity.md`
-//!   §A「关闭」行同口径；视频**发送链**（URL 直传 / base64 上传 `FileType=2`）Rust 已覆盖。
+//!   §A「关闭」行同标准；视频**发送链**（URL 直传 / base64 上传 `FileType=2`）Rust 已覆盖。
 //! - 上传到 QQ（`/v2/.../files` 的 `file_data` / 分片上传）——由 `gensokyo-qq` + actions 负责。
 
 pub mod compress;

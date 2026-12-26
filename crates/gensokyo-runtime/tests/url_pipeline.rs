@@ -2,7 +2,7 @@
 //!
 //! 经真实 dispatcher → deferred 执行链驱动，用 [`FakeQqApi`] 记录上游入参与上传调用，
 //! 全程不碰 QQ 官方接口（lotus 用例连的是本地一次性 stub）。首个用例是回归锁：
-//! `transfer_url=false`（默认配置）时文本、发送条数、请求体全部零变化。闭环用例
+//! `transfer_url=false`（默认配置）时文本、发送条数、请求体全部零变化。完成用例
 //! （P56-F2）额外走 `Runtime::start_with` 真实启动运行时，验证管线 mint 出的短码能被
 //! 生产 `/url` 路由 301 跳转回原长链（mint 与路由复用同一个 `Arc<ShortUrlStore>`）。
 
@@ -31,7 +31,7 @@ use support::config;
 
 /// 群 OpenID（32 位，直通上游、不需要 idmap）。
 const OPENID: &str = "0123456789abcdef0123456789abcdef";
-/// 被转换的入口 URL（xurls T1 金样已验证该文本形态能命中）。
+/// 被转换的入口 URL（xurls T1 标准答案样例已验证该文本形态能命中）。
 const LONG_URL: &str = "http://a.com";
 
 /// 一次发送的入参记录。
@@ -84,7 +84,7 @@ impl FakeQqApi {
     fn take_result(&self) -> Result<MessageResponse, Error> {
         match self.results.lock().expect("锁未中毒").pop_front() {
             Some(outcome) => outcome,
-            // 「忘了准备 fixture」要立刻可见（tests/deferred.rs 同款口径，回错误不 panic）
+            // 「忘了准备 fixture」要立刻可见（tests/deferred.rs 同款标准，回错误不 panic）
             None => Err(Error::Upstream {
                 code: 0,
                 message: "测试未配置发送结果".to_owned(),
@@ -227,7 +227,7 @@ fn local_mint(dir: &TempDir) -> (Arc<ShortUrlStore>, Arc<UrlMint>) {
     (store, mint)
 }
 
-/// `rustls-no-provider` 口径：测试进程自行安装 ring provider（生产由二进制 startup 装）。
+/// `rustls-no-provider` 标准：测试进程自行安装 ring provider（生产由二进制 startup 装）。
 fn ensure_crypto_provider() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
@@ -253,7 +253,7 @@ impl LotusStub {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
                         // accepted socket 在部分平台继承 listener 的 nonblocking，read 立刻
-                        // WouldBlock；显式设 read timeout 切回阻塞口径（T3 Stub 同款）
+                        // WouldBlock；显式设 read timeout 切回阻塞标准（T3 Stub 同款）
                         stream
                             .set_read_timeout(Some(std::time::Duration::from_secs(5)))
                             .ok();
@@ -302,7 +302,7 @@ impl LotusStub {
     }
 
     /// 清空已记录请求：连接层重试前调用，避免残缺条目污染「恰好一次 POST /url」的序列断言
-    /// （同 storage `http_remote.rs` 的 `retry_seq` 口径）。
+    /// （同 storage `http_remote.rs` 的 `retry_seq` 标准）。
     fn clear(&self) {
         self.requests.lock().expect("锁未中毒").clear();
     }
@@ -316,7 +316,7 @@ impl Drop for LotusStub {
 
 /// 连接层失败指纹（环境缓解，非产品行为）：本机安全软件会间歇性中止已建立的环回 TCP
 /// 连接，stub 只 accept 到连接、连请求行都没读到，于是记下空/半截请求；产品侧
-/// `LotusMint::mint` 按 Go 口径把发送失败吞成空串（`tracing::warn` 不回调用方），用例
+/// `LotusMint::mint` 按 Go 标准把发送失败吞成空串（`tracing::warn` 不回调用方），用例
 /// 能观测到的连接层信号只剩这条残缺记录。反之，stub 正常收下完整 `POST /url` 后的失败
 /// （非 200 / JSON 坏 / 缺 shortURL）是业务错误，不重试。
 fn conn_aborted(stub: &LotusStub) -> bool {
@@ -430,7 +430,7 @@ async fn ip_hidden_wins_over_qr() {
 #[tokio::test]
 async fn local_short_url_replaces_inplace_and_persists() {
     // mint 失败态 → 悬空 base 的逐字对齐在 url_pipeline.rs 单测（local_link 纯映射；
-    // 真库 create 无对外可触发错误路径，T3 同款口径）。
+    // 真库 create 无对外可触发错误路径，T3 同款标准）。
     let settings = "  transfer_url: true\n  server_dir: example.com\n";
     let mint_dir = tempfile::tempdir().expect("mint 临时目录");
     let (store, mint) = local_mint(&mint_dir);
@@ -493,7 +493,7 @@ async fn lotus_stub_replaces_with_remote_link_inplace() {
     ensure_crypto_provider();
     let stub = LotusStub::spawn(r#"{"shortURL":"https://s.cn/x9"}"#);
     // mint 的目标地址逐调用现读配置（对齐 Go `GenerateShortURL`）：server_dir 用
-    // 127.0.0.1，配 visible_ip: true 免触发 IP 隐藏门控（该门控先于 mint，Go 同口径）。
+    // 127.0.0.1，配 visible_ip: true 免触发 IP 隐藏门控（该门控先于 mint，Go 同标准）。
     let settings = format!(
         "  transfer_url: true\n  server_dir: 127.0.0.1\n  visible_ip: true\n  port: \"{}\"\n",
         stub.port()
@@ -503,7 +503,7 @@ async fn lotus_stub_replaces_with_remote_link_inplace() {
     ));
     let (_dir, api, state) = state(&settings, Some(mint));
 
-    // 连接层重试（环境缓解，同 `tests/lotus.rs` 与 storage `http_remote.rs` 的 10053 口径）：
+    // 连接层重试（环境缓解，同 `tests/lotus.rs` 与 storage `http_remote.rs` 的 10053 标准）：
     // 只对「环回连接被中途掐断」重跑整段；断言与业务错误不参与判定，照常上抛。
     let mut attempt = 0usize;
     let response = loop {
@@ -615,9 +615,9 @@ async fn forward_nodes_each_get_short_url() {
     let _ = cfg_dir;
 }
 
-// ---------- 生产闭环：管线 mint 的短码必须能被 `/url/{code}` 301 跳转 ----------
+// ---------- 生产完成：管线 mint 的短码必须能被 `/url/{code}` 301 跳转 ----------
 
-/// 环回 GET + 仅连接层重试（同 `tests/lotus.rs` 的 10053 口径：火绒偶发中止环回连接，
+/// 环回 GET + 仅连接层重试（同 `tests/lotus.rs` 的 10053 标准：火绒偶发中止环回连接，
 /// 重试的是连接成败、不是断言语义）。返回 (状态码, 完整响应文本)。
 async fn get_with_retry(addr: SocketAddr, path: &str) -> (u16, String) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -662,7 +662,7 @@ fn location_of(response: &str) -> Option<&str> {
         .map(|line| line[9..].trim())
 }
 
-/// 本地短链的**生产不变式**闭环（评审 Major）：boot 链让 mint 复用 `short_url_arc()`
+/// 本地短链的**生产不变式**完成（评审 Major）：boot 链让 mint 复用 `short_url_arc()`
 /// 同一份 `Arc<ShortUrlStore>`，故管线替换文本里的短码必须能被真实运行时的
 /// `GET /url/{code}` 301 跳转回原长链。既有本地短链用例只查库不落服务端，此处补齐。
 #[tokio::test(flavor = "multi_thread")]

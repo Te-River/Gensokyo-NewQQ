@@ -32,7 +32,7 @@
 //!   该分支的遗漏）。默认 `disable_error_chan=false` 时两者一致。
 //!
 //! 配置为空时任务照常订阅总线（**空转**）：Go 的判定发生在每条事件上，配置热重载新增 URL
-//! 后下一条事件就会开始上报，这里保持同一口径。
+//! 后下一条事件就会开始上报，这里保持同一标准。
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -139,7 +139,7 @@ where
 
 /// 一条事件的上报目标：URL 列表（trim + 去空）+ `X-Self-ID`。
 ///
-/// `X-Self-ID` 的口径与 Go 一致：`use_uin=true` 用 `uin`，否则用 `app_id`。
+/// `X-Self-ID` 的标准与 Go 一致：`use_uin=true` 用 `uin`，否则用 `app_id`。
 fn targets(settings: &Settings) -> (Vec<String>, String) {
     let urls: Vec<String> = settings
         .get_post_url()

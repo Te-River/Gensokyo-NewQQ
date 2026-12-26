@@ -136,7 +136,7 @@ fn clean_config(path: &Path) {
 /// 任何失败都只 `warn`、不阻断启动，也**不动既有内容**：读失败、语法坏、顶层没有
 /// `settings:` 块映射（`settings: null` / 流式映射 / 裸 `version: 1`，对它们追加会写出非法
 /// YAML）时补全都在写盘前放弃、文件保持原样，随后 [`ConfigManager::new`] 给出真正的加载错误。
-/// 补键发生时文件只追加缺失块（[`ensure_config_complete`] 的口径），已有取值与注释一个字节
+/// 补键发生时文件只追加缺失块（[`ensure_config_complete`] 的标准），已有取值与注释一个字节
 /// 都不改。
 ///
 /// 「settings 正文」（`port: "5700"` 这种根级正文）不在这条放弃清单里：它先被 [`clean_config`]
@@ -301,8 +301,8 @@ pub fn address_lines(started: &Started) -> Vec<String> {
 
 /// `gensokyo import-idmap` 主链：加载 `config.yml`（决定 AppID 与库路径）→ 打开库 → 导入。
 ///
-/// 导入按 `config.yml` 的 `app_id` 打开库：`identity` 行带的是 Go 侧已归一化的 key，
-/// 这里不重新归一化，但后续新身份仍按本机 AppID 生成 key，两者必须一致才有意义。
+/// 导入按 `config.yml` 的 `app_id` 打开库：`identity` 行带的是 Go 侧已统一转换的 key，
+/// 这里不重新统一转换，但后续新身份仍按本机 AppID 生成 key，两者必须一致才有意义。
 ///
 /// # Errors
 ///
@@ -370,7 +370,7 @@ fn idmap_options(settings: &Settings) -> IdMapOptions {
 
 /// 启动期自动导入：redb 为空且工作目录有 [`AUTO_IMPORT_FILE`] 时先导入，再交给 boot 装配。
 ///
-/// 口径与 idmap 打开失败一致（`Runtime::attach_idmap` 只 warn、不阻断启动）：这里任何失败
+/// 标准与 idmap 打开失败一致（`Runtime::attach_idmap` 只 warn、不阻断启动）：这里任何失败
 /// 都只 warn，进程照常启动。导入本身幂等（`--merge` 语义），所以失败后重跑或手动
 /// `gensokyo import-idmap --file idmap.jsonl --merge` 都能补上。
 fn auto_import_idmap(config: &ConfigManager) {
@@ -960,7 +960,7 @@ settings:
             "string_ob11 默认 false：ID 走数字形态"
         );
 
-        // 生产装配在 `Runtime::attach_idmap` 里补 idmap；这里按同一口径（配置 app_id / hash_id）
+        // 生产装配在 `Runtime::attach_idmap` 里补 idmap；这里按同一标准（配置 app_id / hash_id）
         // 直接构造，验证虚拟号能反查回 OpenID。库落在临时目录，不污染工作目录。
         let dir = tempfile::tempdir().expect("临时目录");
         let store = Arc::new(

@@ -17,7 +17,7 @@
 //! startup 装 ring）。未安装 provider 时构建客户端会 panic，而 release `panic="abort"`
 //! 下桥线程 panic 直接中止进程——因此桥线程内先预检
 //! [`rustls::crypto::CryptoProvider::get_default`]，未安装时 [`HttpRemoteBridge::spawn`]
-//! 与建连失败同口径返回 Err（调用方决定降级本地），不走 panic 路径。
+//! 与建连失败同标准返回 Err（调用方决定降级本地），不走 panic 路径。
 
 use std::fmt::Write as _;
 use std::io::Read;
@@ -38,17 +38,17 @@ pub const DEFAULT_HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_RESPONSE_BYTES: u64 = 4 << 20;
 
 /// 门面等待回复的余量：请求本身已有 `timeout` 上限，回复等待再加 5s 让请求超时
-/// 先触发（Go 无门面层，此为有意的安全性差异，同 P1 口径）。
+/// 先触发（Go 无门面层，此为有意的安全性差异，同 P1 标准）。
 const RECV_MARGIN: Duration = Duration::from_secs(5);
 
-/// 一次 HTTP 请求：完整 URL + 响应处理口径 + 随 Job 走的回复通道。
+/// 一次 HTTP 请求：完整 URL + 响应处理标准 + 随 Job 走的回复通道。
 struct Job {
     url: String,
     style: ResponseStyle,
     reply: mpsc::Sender<Result<Value, StorageError>>,
 }
 
-/// Go 各 type 的响应处理分三种口径（逐函数核对 service.go）。
+/// Go 各 type 的响应处理分三种标准（逐函数核对 service.go）。
 enum ResponseStyle {
     /// 先解码 JSON 再查状态码（type 1/2/7/8/9/11/13/14/16/17）：解码失败优先于
     /// 非 200 报错。`error_from_body=false` 仅 type 6：非 200 用固定文案，不取
@@ -521,7 +521,7 @@ fn form_escape(text: &str) -> String {
     out
 }
 
-/// 桥线程内的单次请求执行。错误文案沿用 Go 的英文原文（parity 便于对拍）。
+/// 桥线程内的单次请求执行。错误文案沿用 Go 的英文原文（parity 便于交叉核对）。
 fn execute(client: &Client, url: &str, style: ResponseStyle) -> Result<Value, StorageError> {
     let response = client
         .get(url)
@@ -755,13 +755,13 @@ mod tests {
         requests: &Mutex<Vec<String>>,
         responder: &impl Fn(&str) -> (u16, String),
     ) {
-        // accept 返回的 socket 继承 listener 的 non-blocking 标志（Winsock 同口径）：
+        // accept 返回的 socket 继承 listener 的 non-blocking 标志（Winsock 同标准）：
         // 请求头跨多个 TCP 段到达时，补读会立刻 WouldBlock，被判成断连而半途关连接
         // （reqwest 侧报 failed to send request）。恢复阻塞模式，靠读超时收尾。
         stream.set_nonblocking(false).ok();
         // 读超时兼作连接线程的终止条件：keep-alive 空闲超过该值即退出，线程不泄漏。
         stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
-        // keep-alive：同一连接顺序处理多个请求（Go net/http 默认同口径）。
+        // keep-alive：同一连接顺序处理多个请求（Go net/http 默认同标准）。
         // 每请求新建连接会在本机触发火绒网络过滤的间歇性连接中止（10053），
         // 复用连接把每测试的建连数降到 1，大幅缩小暴露面。
         loop {
@@ -1052,7 +1052,7 @@ mod tests {
         assert!(bridge.is_alive());
     }
 
-    /// 验收 c-1'：恰好 4MiB 的合法 JSON 可接受（Go LimitReader(4MiB+1) 同口径）。
+    /// 验收 c-1'：恰好 4MiB 的合法 JSON 可接受（Go LimitReader(4MiB+1) 同标准）。
     #[test]
     fn body_exactly_4mib_is_accepted() {
         let overhead = r#"{"row":1,"pad":""}"#.len();
@@ -1113,7 +1113,7 @@ mod tests {
         );
     }
 
-    /// Go 口径：先解码再查状态码——非 200 且 body 非法 JSON 时解码错误优先。
+    /// Go 标准：先解码再查状态码——非 200 且 body 非法 JSON 时解码错误优先。
     #[test]
     fn non_200_with_invalid_json_fails_decode_first() {
         let stub = Stub::spawn(|_| (500, "not json".to_string()));
@@ -1198,7 +1198,7 @@ mod tests {
         .unwrap()
         .with_http_remote(bridge);
 
-        // type=1：分配在远端；归一化身份串本地派生（同 P2 口径）
+        // type=1：分配在远端；统一转换身份串本地派生（同 P2 标准）
         let (raw, row) = retry_conn(|| store.retrieve_virtual_value("openid-user-1")).unwrap();
         assert_eq!(raw, "openid-user-1");
         assert_eq!(row, 101);
@@ -1264,7 +1264,7 @@ mod tests {
         assert!(targets.iter().all(|t| t.starts_with("/getid?")));
     }
 
-    /// 验收 d'：远程错误直接上抛 Remote，不做运行时本地回退（同 P2 口径）。
+    /// 验收 d'：远程错误直接上抛 Remote，不做运行时本地回退（同 P2 标准）。
     #[tokio::test]
     async fn with_http_remote_error_does_not_fall_back_to_local() {
         let stub = Stub::spawn(|_| (500, r#"{"error":"remote down"}"#.to_string()));

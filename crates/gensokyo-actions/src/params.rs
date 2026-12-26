@@ -1,7 +1,7 @@
 //! `params` 的公共取值规则：发送类与查询类 action 共用一套。
 //!
 //! OneBot 客户端把同一个 ID 发成数字或字符串都合法（Go 侧靠 `interface{}` 断言 + 若干
-//! `strconv` 兜底），因此这里统一做「数字 → 十进制文本」的归一，再由上层按需反序列化。
+//! `strconv` 兜底），因此这里统一做「数字 → 十进制文本」的统一转成，再由上层按需反序列化。
 //! 错误信息必须带字段名：协议类型（serde）的报错只说「invalid type」，定位不到字段。
 
 use gensokyo_core::{Error, Result};
@@ -24,7 +24,7 @@ pub(crate) fn id_field(object: &Map<String, Value>, key: &str) -> Result<Option<
     }
 }
 
-/// 单个 ID 值的归一规则（字段形态与数组元素形态共用）。
+/// 单个 ID 值的统一转成规则（字段形态与数组元素形态共用）。
 ///
 /// `key` 只用于错误文案：数组元素会带上 `[i]`，定位到具体哪一项非法。
 fn id_value(value: &Value, key: &str) -> Result<Option<Value>> {
@@ -48,7 +48,7 @@ fn id_value(value: &Value, key: &str) -> Result<Option<Value>> {
     }
 }
 
-/// ID 数组（`user_ids`）：逐个按 [`id_value`] 归一，`null` / 空串条目直接跳过。
+/// ID 数组（`user_ids`）：逐个按 [`id_value`] 统一转成，`null` / 空串条目直接跳过。
 ///
 /// 缺失或 `null` 视为空数组（不是参数错误：`user_id` 与 `user_ids` 二选一）。
 pub(crate) fn id_list(object: &Map<String, Value>, key: &str) -> Result<Vec<String>> {

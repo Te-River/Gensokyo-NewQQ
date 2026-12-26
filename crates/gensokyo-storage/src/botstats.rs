@@ -118,7 +118,7 @@ impl BotStatsStore {
     /// 写入一次增量，并维护 `lastMessageTime`。
     ///
     /// 与 Go `recordStats` 一致：`lastMessageTime` 不是今天时先把两个计数器清 0，本次增量
-    /// 只落在新的一天上（库是「当日口径」，历史不会累积）。从未写过（值缺失）不清零。
+    /// 只落在新的一天上（库是「当日标准」，历史不会累积）。从未写过（值缺失）不清零。
     fn record(&self, received: i64, sent: i64) -> Result<(), StorageError> {
         let now = unix_now();
         let txn = self.db.begin_write().map_err(rb)?;

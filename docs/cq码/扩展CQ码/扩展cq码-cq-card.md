@@ -32,7 +32,7 @@
 
 ## 校验与失败行为
 
-所有卡片都经同一套校验（Rust 链：`crates/gensokyo-runtime/src/deferred.rs` 的 `compose_card` 组装后调 `crates/gensokyo-qq/src/dto/message.rs` 的 `MessageCardContent::validate`，内部由 `check_card_len` / `check_card_url` 逐字段判定）。**任一项不通过即丢弃卡片**：记一条 WARN（`[cq:card] 卡片字段非法，已丢弃卡片并继续发送正文`）、正文照发、回执 `retcode=0` / `status="ok"` / `message` 空串——与 Go 主线「pic 或 url 为空，跳过卡片消息发送」的降级口径一致（Go `handlers/send_group_msg.go:620-623`）：
+所有卡片都经同一套校验（Rust 链：`crates/gensokyo-runtime/src/deferred.rs` 的 `compose_card` 组装后调 `crates/gensokyo-qq/src/dto/message.rs` 的 `MessageCardContent::validate`，内部由 `check_card_len` / `check_card_url` 逐字段判定）。**任一项不通过即丢弃卡片**：记一条 WARN（`[cq:card] 卡片字段非法，已丢弃卡片并继续发送正文`）、正文照发、回执 `retcode=0` / `status="ok"` / `message` 空串——与 Go 主线「pic 或 url 为空，跳过卡片消息发送」的降级标准一致（Go `handlers/send_group_msg.go:620-623`）：
 
 | 失败场景 | 结果 |
 |----------|------|
@@ -49,7 +49,7 @@
 
 > 卡片与 @全员 同现时同样丢卡片、@全员 正文照发：`msg_type=8` 会清空正文，标签无处安放。markdown 与卡片同现时 markdown 优先，卡片被丢弃且不参与校验。
 
-> 行为沿革：2026-10 曾改为「四字段任一非法整条消息 `1400`」（本地 fail-fast）；**2026-11-25 改回 Go 的降级口径**——本地校验仍在（比 Go 只看 pic/url 更严），但失败只丢卡片，不再让坏卡片拦住正文。
+> 行为沿革：2026-10 曾改为「四字段任一非法整条消息 `1400`」（本地 fail-fast）；**2026-11-25 改回 Go 的降级标准**——本地校验仍在（比 Go 只看 pic/url 更严），但失败只丢卡片，不再让坏卡片拦住正文。
 
 ## 发送行为
 

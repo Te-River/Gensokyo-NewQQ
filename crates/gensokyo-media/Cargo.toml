@@ -48,10 +48,10 @@ time.workspace = true
 
 [dev-dependencies]
 # 测试进程装 ring CryptoProvider（ssrf_tests 构建 reqwest 客户端需要，纯 HTTP 也要）；
-# 生产由二进制 startup 装（同 storage / runtime 的 dev-dep 口径）
+# 生产由二进制 startup 装（同 storage / runtime 的 dev-dep 标准）
 rustls = { workspace = true, features = ["ring"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
-# QR Go 矩阵金样（tests/qr_golden.json）解析
+# QR Go 矩阵标准答案样例（tests/qr_golden.json）解析
 serde_json.workspace = true
 # QR 解码等价验证（P56-T2 lead 裁决 (a)）：长混合内容两库版本分歧时以解码载荷为准
 rqrr = "0.11.0"

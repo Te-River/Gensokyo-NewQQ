@@ -1,10 +1,10 @@
-//! xurls v1.1.0 URL 提取正则的手移植（对齐 Go `mvdan.cc/xurls` 的 `Relaxed` 口径）。
+//! xurls v1.1.0 URL 提取正则的手移植（对齐 Go `mvdan.cc/xurls` 的 `Relaxed` 标准）。
 //!
 //! 出处与署名：正则常量逐字拷贝自 xurls v1.1.0（主仓 go.mod:76）的
 //! `xurls.go:12-43`、`regex.go:6-7`、`schemes.go:9-17`。
 //! xurls Copyright (c) 2015 Daniel Martí <mvdan@mvdan.cc>，MIT 许可证。
 //!
-//! # 口径要点（设计 §2.2）
+//! # 标准要点（设计 §2.2）
 //! - 裸域名必须命中 GTLD 表（约 1500 个 IANA TLD 穷举）才算 URL。
 //! - Go RE2 的 `\b` 是 ASCII 词边界，这里一律写 `(?-u:\b)`。
 //! - 全角括号（）不在 midChar，URL 在其处截断；尾随 `.` `,` `;` `:` 不吸入，
@@ -17,7 +17,7 @@
 //! 2. 组合正则定位候选起点（两种语义的 leftmost 起点一致），每个起点用
 //!    anchored 的 strict / webURL 双式各取匹配、取最长，再推进到匹配末尾
 //!    （不重叠、出现序）。
-//! 3. 残余 greedy-vs-longest 差异由 Go 金样逐 span 断言兜底
+//! 3. 残余 greedy-vs-longest 差异由 Go 标准答案样例逐 span 断言兜底
 //!    （tests/xurls_golden.rs）。
 
 use std::sync::OnceLock;
@@ -82,7 +82,7 @@ fn patterns() -> &'static Patterns {
     })
 }
 
-/// 提取文本中的全部 URL（xurls `Relaxed` + `Longest()` 口径）。
+/// 提取文本中的全部 URL（xurls `Relaxed` + `Longest()` 标准）。
 ///
 /// 返回字节偏移区间，leftmost-longest、不重叠、出现序。
 #[must_use]

@@ -15,7 +15,7 @@
 //! - 下载出口 [`HttpTransport`] 关闭 `reqwest` 自动重定向，**手动逐跳跟随**：每跳请求前
 //!   （含首跳）复用 [`crate::redirect`] 的逐跳判定——协议白名单 http(s)、IP 字面量直接判、
 //!   域名先解析再逐个 IP 判（任一命中即拒、解析失败也拒）。IP 组合复用
-//!   `gensokyo_core::net`（RFC1918 + 回环 / 链路本地 / 未指定 / ULA，IPv4-mapped 先归一），
+//!   `gensokyo_core::net`（RFC1918 + 回环 / 链路本地 / 未指定 / ULA，IPv4-mapped 先统一转成），
 //!   守卫只有这一处实现。
 //! - 重定向跳数上限与 [`crate::redirect`] 共用（5 跳）；整链总超时仍按 [`FetchRequest::timeout`]
 //!   （默认 30s）。大小上限 / 只认 200 / 落盘语义不变。
@@ -23,7 +23,7 @@
 //!   保持原有重定向语义；守卫只管下载。
 //!
 //! # 与 Go 的差异（P56）
-//! - **跳数收紧**：Go 通用下载最多跟随 10 跳，这里 5 跳（对齐本 crate redirect 口径）。
+//! - **跳数收紧**：Go 通用下载最多跟随 10 跳，这里 5 跳（对齐本 crate redirect 标准）。
 //! - **逐跳复检收紧**：Go `handlers/reply_helpers.go:124-138` 的裸 `client.Get` 无逐跳复检；
 //!   这里所有下载路径一律逐跳复检（有意安全差异，lead 裁决）。
 //! - **拦截面扩大**：Go `isPrivateOrLoopback` 之外另拦 `0.0.0.0` / `::` / IPv6 ULA。
@@ -75,7 +75,7 @@ pub struct FetchRequest {
 pub struct TransportResponse {
     /// HTTP 状态码。
     pub status: u16,
-    /// 响应头 `Content-Type`（原样，未归一化）。
+    /// 响应头 `Content-Type`（原样，未统一转换）。
     pub content_type: Option<String>,
     /// 响应体；实现必须保证不超过请求里的 `max_bytes`（`max_bytes == 0` 时不做上限）。
     pub body: Vec<u8>,
@@ -134,7 +134,7 @@ impl HttpTransport {
     }
 
     /// 不跟随重定向的客户端：短签名直链解析要逐跳手动跟随才能逐跳做 SSRF 校验，
-    /// 重定向不能交给 `reqwest` 自动处理。provider 口径与 [`Self::new`] 相同。
+    /// 重定向不能交给 `reqwest` 自动处理。provider 标准与 [`Self::new`] 相同。
     pub(crate) fn no_redirect_client() -> Result<reqwest::Client> {
         build_client(rustls_config(require_provider()?)?, false)
     }
@@ -1041,7 +1041,7 @@ mod ssrf_tests {
     /// （`seen.len() < expected`），或 reqwest 报发送失败——而不是单看错误文本：中止
     /// 可以落在任意一跳，产品随后会把 `TooManyRedirects` 这类**业务结论**掩盖成
     /// `Transport`。业务错误（SSRF 拒绝 / 非 200 / 缺 Location / 超限）时 stub 恰好
-    /// 收满，不会触发重试。每次尝试前清空 stub 记录（同 storage `retry_seq` 口径），
+    /// 收满，不会触发重试。每次尝试前清空 stub 记录（同 storage `retry_seq` 标准），
     /// 两次尝试之间退避，避免 4 次尝试全部落进同一个中断窗口（历史假红的真实形态）。
     async fn get_with_retry(
         transport: &HttpTransport,
@@ -1071,7 +1071,7 @@ mod ssrf_tests {
         }
     }
 
-    /// 手写 HTTP stub（同 storage http_remote 测试口径）：专职线程 + std TcpListener，
+    /// 手写 HTTP stub（同 storage http_remote 测试标准）：专职线程 + std TcpListener，
     /// keep-alive 复用连接缩小火绒连接中止暴露面；端口取专用段（20000–32767），
     /// 避开本机自定义动态端口范围（1024–15000）与出站源端口游标。
     /// responder 按请求 target 决定 (status, Location, body)。
@@ -1143,7 +1143,7 @@ mod ssrf_tests {
         responder: &impl Fn(&str) -> (u16, Option<String>, Vec<u8>),
     ) {
         stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
-        // keep-alive：同一连接顺序处理多个请求（同 storage stub 口径）
+        // keep-alive：同一连接顺序处理多个请求（同 storage stub 标准）
         loop {
             let mut buf = Vec::new();
             let mut chunk = [0u8; 4096];

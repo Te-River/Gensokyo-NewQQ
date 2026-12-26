@@ -1,7 +1,7 @@
 //! OneBot V11 事件模型（入站方向：QQ → OneBot 客户端）。
 //!
 //! 覆盖 `post_type` 的全部形态：`message` / `message_sent` / `notice` / `request` /
-//! `meta_event`。字段口径对照 `Processor/Processor.go` 的上报结构体与 OneBot V11 规范：
+//! `meta_event`。字段标准对照 `Processor/Processor.go` 的上报结构体与 OneBot V11 规范：
 //!
 //! - `user_id` / `group_id` / `message_id` / `self_id` 一律 [`Ob11Id`]：`string_ob11`
 //!   决定线上是 JSON 数字还是 JSON 字符串，形态由类型携带，反序列化两种都收。

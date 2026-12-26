@@ -20,7 +20,7 @@
 //! ## 已知限制
 //! 网络文件系统（NFS/SMB/挂载盘）的文件锁语义无官方保证：探针用一次性 redb 库走与正式库
 //! 完全相同的锁路径，但该位置对多进程并发仍不安全，本功能按单实例运行、用户自担风险设计
-//! （与 Go 引用 etcd-io/bbolt issue #257 的口径一致）。
+//! （与 Go 引用 etcd-io/bbolt issue #257 的标准一致）。
 
 use std::fs;
 use std::io::{self, Write as _};
@@ -38,7 +38,7 @@ pub const KNOWN_DB_FILES: [&str; 2] = [DEFAULT_IDENTITY_PATH, DEFAULT_MSG_PATH];
 
 /// 可写性探针的临时文件名（写完即删）。
 const PROBE_FILE: &str = ".gensokyo-dbprobe";
-/// redb 锁探针的库文件名：固定名字才能让第二个实例撞上锁（Go 同口径）。
+/// redb 锁探针的库文件名：固定名字才能让第二个实例撞上锁（Go 同标准）。
 const PROBE_DB: &str = "gensokyo_db_probe.redb";
 /// 网络挂载可能瞬时失败，重试次数与退避对齐 Go `probeDir`（0 / 500ms / 1000ms）。
 const PROBE_ATTEMPTS: u32 = 3;
@@ -384,7 +384,7 @@ fn copy_file(src: &Path, dst: &Path) -> io::Result<()> {
     fs::OpenOptions::new().write(true).open(dst)?.sync_all()
 }
 
-/// 只读打开校验：文件可读且确实是 redb 库（与 Go `verifyBbolt` 的 ReadOnly 口径一致）。
+/// 只读打开校验：文件可读且确实是 redb 库（与 Go `verifyBbolt` 的 ReadOnly 标准一致）。
 fn verify_redb(path: &Path) -> Result<(), redb::DatabaseError> {
     redb::ReadOnlyDatabase::open(path).map(drop)
 }

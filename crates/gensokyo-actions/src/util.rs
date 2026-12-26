@@ -1,8 +1,8 @@
 //! handler 公共管道：params 取值、虚拟号 ⇄ OpenID 反查、响应封装。
 //!
-//! 群查询、群管理、消息、用户四组 action 共用同一套口径，集中在这里避免四份拷贝：
+//! 群查询、群管理、消息、用户四组 action 共用同一套标准，集中在这里避免四份拷贝：
 //!
-//! - **ID 口径**：32 位原生 OpenID 直通上游；其余形态视为虚拟号，经
+//! - **ID 标准**：32 位原生 OpenID 直通上游；其余形态视为虚拟号，经
 //!   [`gensokyo_storage::IdMapStore`] 反查——与 Go 的 `len(id) == 32` 分支一致。
 //!   未装配 idmap 时虚拟号请求一律 `1400`，不做静默降级。
 //! - **响应 ID**：`group_id` / `user_id` 回填请求值（虚拟号），形态由配置 `string_ob11`
@@ -179,7 +179,7 @@ pub(crate) fn upstream_error(request: &ActionRequest<Value>, err: &Error) -> Act
     failed(request, RETCODE_UPSTREAM, &err.to_string())
 }
 
-/// 把一段业务逻辑的 `Result` 收口成响应：参数错误（[`Error::Protocol`]）→ `1400`，
+/// 把一段业务逻辑的 `Result` 收敛修复成响应：参数错误（[`Error::Protocol`]）→ `1400`，
 /// 其余（上游 / 传输层）→ `1500`。
 ///
 /// 面板 / 菜单 / 审批策略 / 交互 / 黑名单这些「一次上游调用 + 参数翻译」的 handler 共用，

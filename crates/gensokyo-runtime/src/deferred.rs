@@ -17,10 +17,10 @@
 //! | `markdown` | `markdown` + `msg_type=2` | 只取 `content`：模板字段（`template_id` / `custom_template_id`）已废弃，出站不构造；文本被丢弃、`card` 让位；正文里的本地图片按 `oss_type` 换引用：`7` → `qqbot-media://` 素材库，`1~3` → 内置云 OSS 对象 URL，`4~6/8~10` → 图床 CDN URL（[`resolve_markdown_images`]）；与媒体同现时先发这一条，媒体另起 `msg_type=7` 条 |
 //! | `card` | `card` + `msg_type=8` | 群聊与单聊同构；`{type:"tuwen", content:{title,description,url,pic_url}}`，四字段校验见 [`compose_card`]；`pic_url` 是本地路径时先上传成公网 URL（Go `resolveCardPic`，失败保留原值）；与媒体同现时卡片先发、媒体另起 `msg_type=7` 条 |
 //! | 图片 / 语音 / 视频 / 文件 | `media` + `msg_type=7` | 见下节「媒体」 |
-//! | `[CQ:avatar,qq=…]` | `media` + `msg_type=7` | 按 Go 段路径 / `cqparse` 口径发真图：`qq` 经 idmap 反查 openid → `https://q.qlogo.cn/qqapp/{app_id}/{openid}/640` → 走普通图片上传链；反查失败、`qq` 非数字/未绑定、或 `app_id` 未配置时**吞段 + `warn`**，不 `1400`（[`resolve_avatars`]）；无 `qq` 的形态由协议层留字面 |
-//! | `[CQ:reply]` | `msg_id` | 虚拟号先经 idmap / echo 还原成真实消息 ID；**还原失败或归属会话与本次目标不一致时丢弃 `message_reference` 继续发**（只 WARN，Go `applyGroupReply` / `applyPrivateReply` 同口径） |
-//! | `keyboard` | `keyboard` | markdown 内嵌键盘优先、独立 `[CQ:keyboard]` 兜底，与 text / markdown / card 同发，不改变 `msg_type`（Go `applyGroupMarkdownKeyboard` 口径）；`data` 必须是 JSON 对象，否则 `1400`；`specify_user_ids` 的数字虚拟号先转真实 OpenID（群聊 / C2C 一致，Go `ResolveKeyboardVirtualIDs`），`content.rows` / `keyboard.content.rows` / `keyboard.rows` / 顶层 `rows` 四种形态都覆盖；C2C 目标额外把 `permission.type` 归一为 2、`__USER_ID__` 换成对方 OpenID（[`compose_keyboard`]） |
-//! | `input_notify` | `input_notify` + `msg_type=6` | 仅单聊；与正文 / 媒体同条时**先发通知再发正文**（Go `send_private_msg.go:473-477` 的双发口径），回执取后发的正文条 |
+//! | `[CQ:avatar,qq=…]` | `media` + `msg_type=7` | 按 Go 段路径 / `cqparse` 标准发真图：`qq` 经 idmap 反查 openid → `https://q.qlogo.cn/qqapp/{app_id}/{openid}/640` → 走普通图片上传链；反查失败、`qq` 非数字/未绑定、或 `app_id` 未配置时**吞段 + `warn`**，不 `1400`（[`resolve_avatars`]）；无 `qq` 的形态由协议层留字面 |
+//! | `[CQ:reply]` | `msg_id` | 虚拟号先经 idmap / echo 还原成真实消息 ID；**还原失败或归属会话与本次目标不一致时丢弃 `message_reference` 继续发**（只 WARN，Go `applyGroupReply` / `applyPrivateReply` 同标准） |
+//! | `keyboard` | `keyboard` | markdown 内嵌键盘优先、独立 `[CQ:keyboard]` 兜底，与 text / markdown / card 同发，不改变 `msg_type`（Go `applyGroupMarkdownKeyboard` 标准）；`data` 必须是 JSON 对象，否则 `1400`；`specify_user_ids` 的数字虚拟号先转真实 OpenID（群聊 / C2C 一致，Go `ResolveKeyboardVirtualIDs`），`content.rows` / `keyboard.content.rows` / `keyboard.rows` / 顶层 `rows` 四种形态都覆盖；C2C 目标额外把 `permission.type` 统一转成 2、`__USER_ID__` 换成对方 OpenID（[`compose_keyboard`]） |
+//! | `input_notify` | `input_notify` + `msg_type=6` | 仅单聊；与正文 / 媒体同条时**先发通知再发正文**（Go `send_private_msg.go:473-477` 的双发标准），回执取后发的正文条 |
 //! | `stream` | `stream` + `msg_type=2` | 仅单聊；正文进 `markdown.content`，`stream.state` 取 1（start / mid）/ 10（finish），见 [`compose_stream`]；群聊目标**静默忽略**该码、正文照发（Go 群链没有 stream 消费者，见 [`resolve_group_stream`]）；未知阶段（`type` 缺省 / 非 start、mid、finish）与 `mid` / `finish` 缺 `stream_msg_id` 都是 WARN + 跳过（回执 `message_id 0`，Go `send_private_msg.go:124-175` 的 switch 无命中 / `:141-142`、`:159-160` 只打日志不发） |
 //! | `[CQ:group_info]` | 正文原地展开 | 默认链 `arch_mode=new` 的 `field` 四枚举 `name` / `memo` / `member_count` / `all` 换成值；`group_id` 缺省回退当前群，反查 / 取数失败替换 `fallback`（默认空串），无效 `field` 保留原文（[`resolve_group_info`]，Go `handlers/cqparse/handlers_groupinfo.go`） |
 //! | `music` / `qqmusic` | `markdown` + `keyboard` + `msg_type=2` | 取第一首：查 QQ 音乐歌曲详情（Go `FetchSongDetail`，走媒体下载 seam）→ 原生 markdown（封面 `T002R180x180M000{album_mid}.jpg` + 曲名 / 歌手）→ 键盘「立刻播放 / 我也要点歌」（第二个按钮的 `data` 是 `music_prefix` + 空格）；查询失败降级成分享文案并 `warn`（Go 直接丢整条消息） |
@@ -44,7 +44,7 @@
 //! 胜 card」一致。
 //!
 //! `keyboard` 是加性字段，不参与上面的优先级：文本 / markdown / card 谁胜出都照样挂上去；
-//! 单聊目标的键盘挂载前还要按官方 C2C 口径归一（`permission.type` 非 2 → 2、`__USER_ID__`
+//! 单聊目标的键盘挂载前还要按官方 C2C 标准统一转成（`permission.type` 非 2 → 2、`__USER_ID__`
 //! → 对方 OpenID，见 [`compose_keyboard`]），群聊原样透传插件配置；
 //! 拆条时只挂在首条，后续媒体条不带（Go 只在 markdown 那轮挂键盘，
 //! `send_group_msg.go:831-843`）。`[CQ:reply]` 同样只落在首条（`:659-680`；循环里只在
@@ -64,9 +64,9 @@
 //!
 //! ## @全员 与 @用户
 //!
-//! 归一在 [`render_text`]（文本）与 [`compose_markdown`]（markdown 内容）各做一次，都走
+//! 统一转成在 [`render_text`]（文本）与 [`compose_markdown`]（markdown 内容）各做一次，都走
 //! [`at_everyone::normalize`]：`[CQ:at,qq=all]` 与 `[CQ:at,qq=everyone]` 产出官方标签
-//! `<qqbot-at-everyone />`，字面标签原样保留；归一后重复的标签由
+//! `<qqbot-at-everyone />`，字面标签原样保留；统一转成后重复的标签由
 //! [`at_everyone::dedupe_tag`] 收敛成一个（字面标签与 CQ 写法可能同时出现）。文本与 markdown
 //! 的 @用户 走两套标签：
 //! 文本是 Go `resolvePlainTextAtMentions` 的三段式（入站群消息缓存的用户名 → `@用户名 `，
@@ -91,7 +91,7 @@
 //! [`QqApi::upload_group_file`](gensokyo_actions::QqApi::upload_group_file) /
 //! [`QqApi::upload_c2c_file`](gensokyo_actions::QqApi::upload_c2c_file)
 //! 换成 `file_info`，最后填进 [`MessageToCreate::media`]，并按 Go
-//! `handlers/send_group_msg.go` 的口径把 `msg_type` 置为 [`msg_type::RICH_MEDIA`]（7）。
+//! `handlers/send_group_msg.go` 的标准把 `msg_type` 置为 [`msg_type::RICH_MEDIA`]（7）。
 //!
 //! 限制（细节见 [`crate::media`]）：
 //! - **单条消息只有一个 `media` 槽**：多段媒体一段一条发送（见上节「消息体拆分与优先级」），
@@ -101,8 +101,8 @@
 //!   按上游错误返回，**不**降级回 `file_data` 直传（Go 同）；下载硬上限 200MB
 //!   （[`crate::media::MAX_UPLOAD_BYTES`]）；
 //! - [`MediaRef::Unknown`] 视为「已经拿到上游 `file_info`」，直接透传、不再上传（Go 的
-//!   `unknown_*` 回退口径）；**空值不会出现**：`OutboundPlan::from_segments` 归一点按 Go 的
-//!   **臂口径**（`media_wire_value`：`image` / `video` / `record` / `voice` 取 `file` 空则兜
+//!   `unknown_*` 回退标准）；**空值不会出现**：`OutboundPlan::from_segments` 统一转成点按 Go 的
+//!   **臂标准**（`media_wire_value`：`image` / `video` / `record` / `voice` 取 `file` 空则兜
 //!   `url`、皆空才算裸码；`file` 只读 `file`，`url` 从不参与取值，故 `[CQ:file,url=…]` 这类
 //!   含 `url` 形态同样不出现空 `file_info`）判为空的段已原位放回正文字面（对齐 Go
 //!   `Replacement: tok.Raw`，`handlers_media.go:56-59`、`:87-91`），不再产出 `Unknown("")`
@@ -121,7 +121,7 @@
 //! `u.y.qq.com` 的 `get_song_detail_yqq`（URL 与 Go `FetchSongDetail` 一致，响应上限 2MB），
 //! 读 `songinfo.data.track_info` 的 `mid` / `name` / `singer[0].name` / `album.mid`。请求失败
 //! 或曲目不存在只降级成「分享一首 QQ 音乐：{id}」正文并 `warn`：Go 在这里返回 nil、整条消息
-//! 被丢掉，Rust 保留分享落点。模板消息（`custom_template_id` + `params`）已按出站口径废弃，
+//! 被丢掉，Rust 保留分享落点。模板消息（`custom_template_id` + `params`）已按出站标准废弃，
 //! 音乐卡片改用等价的**原生 markdown**：封面图 + 曲名 / 歌手两行（对应 Go 的 `img_url` 与
 //! `text_end`），封面尺寸取 CDN 固定的 180x180。
 //!
@@ -178,12 +178,12 @@
 //! 发送任一步失败——都经 [`EventHub`](crate::event_hub::EventHub) 回推一条
 //! `notice_type = c2c_wakeup_resp` 事件（对齐 Go `send_private_msg_wakeup.go` 的
 //! `sendWakeupNotice`：每个终局出口推一次，收件人还原失败的早退不推，Go 同点也不推）。
-//! 一计划一 notice：Go 的逐条消息推送口径由计划切分承担（拆条只在有多个媒体段时发生，
+//! 一计划一 notice：Go 的逐条消息推送标准由计划切分承担（拆条只在有多个媒体段时发生，
 //! wakeup 召回本身不带媒体，推送计数不受影响）。
 //! JSON 逐字段对齐 Go `WakeupResponseNotice`，见 [`publish_wakeup_notice`]；总线未装配
 //! 时静默跳过，回推不影响 API 回执。
 //!
-//! # 错误口径（与 Go 的降级语义）
+//! # 错误标准（与 Go 的降级语义）
 //!
 //! **降级吞错**（Go 记录日志后照常下发 `retcode 0` / `status "ok"` 回执、`data.message_id` 为
 //! 0、上游错误文本进 `message`）：
@@ -322,7 +322,7 @@ impl SendOutcome {
 /// 单聊出现 @全员、同群同日第二次 @全员、正文（含卡片 / markdown）发送失败
 /// （以上 [`Error::Protocol`] → `1400`，末项 → `1500`）。
 ///
-/// 媒体 / 扩展段的准备与发送失败、reply 目标不可解析**不算错误**：按 Go 的降级口径记日志后
+/// 媒体 / 扩展段的准备与发送失败、reply 目标不可解析**不算错误**：按 Go 的降级标准记日志后
 /// 照常回执（见 [`execute_report`]）。
 pub async fn execute(
     context: &ActionContext,
@@ -344,7 +344,7 @@ pub async fn execute(
 ///   的 `applyGroupReply` / `applyPrivateReply`）。
 ///
 /// `plan.wakeup`（召回）**不降级**：Go `send_private_msg_wakeup.go:145-150` 对媒体上传失败仍回
-/// `sendFailRetCode` 并推 failed notice，本仓保持同一口径。
+/// `sendFailRetCode` 并推 failed notice，本仓保持同一标准。
 pub async fn execute_report(
     context: &ActionContext,
     plan: &SendRequest,
@@ -353,7 +353,7 @@ pub async fn execute_report(
     let openid = context.resolve_send_target(&plan.target)?;
     let result = execute_inner(context, plan, deps, openid.clone(), 0).await;
     // 唤醒终局回推（对齐 Go `sendWakeupNotice`）：合成 / 上传 / 发送任一步失败都推 failed；
-    // 收件人还原失败的早退不推（Go 该早退同样不推，口径一致）。
+    // 收件人还原失败的早退不推（Go 该早退同样不推，标准一致）。
     if plan.wakeup {
         publish_wakeup_notice(context, deps, &openid, &result);
     }
@@ -412,13 +412,13 @@ async fn execute_inner(
     if is_empty_message(plan) {
         return Ok(SendOutcome::ok(EMPTY_MESSAGE_ID.to_owned()));
     }
-    // `[CQ:stream]` 的剩余两个出口都在 compose 之前定夺（Go 默认链口径）：
+    // `[CQ:stream]` 的剩余两个出口都在 compose 之前定夺（Go 默认链标准）：
     // - **未知阶段**（`type` 缺省 / 非 start|mid|finish，例如 `[CQ:stream,qq=123]`）：Go `sendStream`
     //   的 `switch streamType` 无 case 命中 ⇒ 既不打上游、也不回失败码，码照样被 Splice 移除
     //   （`send_private_msg.go:124-175`；函数仍返回 `present=true`，正文因此也不再发）；
     // - **续片 / 终片缺 `stream_msg_id`**：Go 只打日志跳过——`send_private_msg.go:141-142` / `:159-160`
     //   的「缺少 stream_msg_id，跳过」，同一条形状。
-    // 两者同口径：WARN + 空消息回执（`message_id 0`），不再整条 `1400`——这是「无事可做」，不是请求
+    // 两者同标准：WARN + 空消息回执（`message_id 0`），不再整条 `1400`——这是「无事可做」，不是请求
     // 参数错误。群聊目标不在此列：载荷在上面的 `resolve_group_stream` 已按 Go 群链剥掉。
     if let Some(stream) = &plan.message.plan.stream {
         let stage_known = matches!(
@@ -484,7 +484,7 @@ async fn execute_inner(
     // P83：`[CQ:member]` 的身份覆盖（cq_admin::stage 产出）。add 命中 ⇒ 本条变该入群
     // 事件的被动回复（清 msg_id，二者互斥）；remove ⇒ 清空转主动推送。reply 仍优先：
     // compose 已把 reply 写进 msg_id，stamp_message 的「有 msg_id 就清 event_id」维持
-    // Go `send_group_msg.go:419-421` 的二选一口径。
+    // Go `send_group_msg.go:419-421` 的二选一标准。
     if !plan.wakeup {
         match admin.passive_event_id {
             Some(Some(event_id)) => {
@@ -516,7 +516,7 @@ async fn execute_inner(
     // `delete(foundItems, "card")`，随后的发送循环 `:771-776` 一个可发项都没有 ⇒ 零上游调用。
     // 少了这一步就会带着「只剩被动身份」的裸条打上游（只省略 content 字段），上游回
     // `40034030 消息content字段不能为空` ⇒ 1500 ⇒ 插件侧 ActionFailed。
-    // 只带 reply 引用的条不算空（既有口径照发，见下面的 `skip_primary`）；已有降级项时留给
+    // 只带 reply 引用的条不算空（既有标准照发，见下面的 `skip_primary`）；已有降级项时留给
     // `SendOutcome::degraded`，别把错误文案吞掉。
     if degraded.is_empty()
         && !has_payload(&primary)
@@ -539,7 +539,7 @@ async fn execute_inner(
         std::iter::once(&primary).chain(extras.iter()),
     )?;
     // 纯媒体条（无正文 / markdown / 卡片）与纯卡片条（`msg_type=8`）发送失败都走 Go 的降级
-    // 口径；带正文 / markdown 的那条失败仍是真失败（正文没送到不能回 ok），见 [`execute_report`]。
+    // 标准；带正文 / markdown 的那条失败仍是真失败（正文没送到不能回 ok），见 [`execute_report`]。
     let degrade_kind = if plan.wakeup {
         // 召回不降级（Go `send_private_msg_wakeup.go:145-150` 仍回失败码）
         None
@@ -551,7 +551,7 @@ async fn execute_inner(
         None
     };
     // 媒体段被整体丢弃 / 卡片被丢弃后可能一条可发内容都不剩：Go 那边同样不调上游（回执
-    // `message_id 0`）。只带 reply 身份的条不算「空」——既有口径照发（Go 也是 `foundItems`
+    // `message_id 0`）。只带 reply 身份的条不算「空」——既有标准照发（Go 也是 `foundItems`
     // 非空就不走空回执早退），只在本次已有降级时跳过，免得为一条空消息再报一次失败。
     let skip_primary = !has_payload(&primary) && (primary.msg_id.is_none() || !degraded.is_empty());
     let mut outcome = if skip_primary {
@@ -613,7 +613,7 @@ fn has_payload(body: &MessageToCreate) -> bool {
 
 /// 待发消息体是不是「纯媒体条」：`msg_type=7`、没有正文 / markdown / 卡片。
 ///
-/// 只有这种条失败才按 Go 的降级口径吞错——它承载的全部内容就是那条媒体，丢掉等于空回执；
+/// 只有这种条失败才按 Go 的降级标准吞错——它承载的全部内容就是那条媒体，丢掉等于空回执；
 /// 带正文的条（`msg_type` 为 0 / 2）失败意味着正文没送到，必须如实回失败。
 fn is_media_only_body(body: &MessageToCreate) -> bool {
     body.msg_type == Some(msg_type::RICH_MEDIA)
@@ -726,7 +726,7 @@ async fn url_transform_stage(
                 if plan.wakeup {
                     publish_wakeup_notice(context, deps, openid, &outcome);
                 }
-                // 子发送失败可能是「二维码已发、正文失败」的残缺，口径升 warn（评审 Minor-5）。
+                // 子发送失败可能是「二维码已发、正文失败」的残缺，标准升 warn（评审 Minor-5）。
                 tracing::warn!(result = ?outcome, "发送url转图片结果");
             }
             Err(err) => tracing::warn!(error = %err, "生成二维码失败"),
@@ -866,11 +866,11 @@ fn is_ssm_retry(err: &Error) -> bool {
 ///
 /// Go `ClassifyQQError`（`retry_policy.go:28`）把 `40034026` 也算进 `EventExpired` 标志位，
 /// 但那个标志位在全仓没有任何生产消费点（只有 `retry_policy_test.go` /
-/// `send_group_msg_test.go` 读它），真正触发重发的判定一律按 `40034025` 单码写——这里同口径。
+/// `send_group_msg_test.go` 读它），真正触发重发的判定一律按 `40034025` 单码写——这里同标准。
 ///
-/// 与 [`is_ssm_retry`] 一样按 [`Error::Upstream`] 的已归一码判定：`gensokyo-qq` 把 QQ 偶发的
+/// 与 [`is_ssm_retry`] 一样按 [`Error::Upstream`] 的已统一转成码判定：`gensokyo-qq` 把 QQ 偶发的
 /// 字符串形态 `"code":"40034025"` 也解析成数字（Go 侧 `"code":(\d+)` 只认数字形态，字符串码
-/// 分类成 0 而不重发），口径与既有 22009 分支保持一致。
+/// 分类成 0 而不重发），标准与既有 22009 分支保持一致。
 fn is_event_expired(err: &Error) -> bool {
     matches!(
         err,
@@ -979,7 +979,7 @@ const C2C_WAKEUP_RESP: &str = "c2c_wakeup_resp";
 /// `message_id`，对齐 Go 的 omitempty。`self_id` 取配置 `app_id`——Go 传的是
 /// `config.GetAppID()`（不含 `use_uin` 分支）。总线未装配（`deps.hub` 为 `None`）时
 /// 静默跳过；broadcast 发布不阻塞、无订阅者也不报错，不影响 API 回执（Go 推送失败仅
-/// log 同口径）。
+/// log 同标准）。
 fn publish_wakeup_notice(
     context: &ActionContext,
     deps: &DeferredDeps<'_>,
@@ -1035,7 +1035,7 @@ fn publish_wakeup_notice(
 /// [`compose`]——Go 的 SSE 分支也不做 CQ 解析，正文原样进 `markdown.content`。
 ///
 /// # Errors
-/// 收件人无法反查成 OpenID 或发送失败，口径同 [`execute`]。
+/// 收件人无法反查成 OpenID 或发送失败，标准同 [`execute`]。
 pub async fn execute_sse(
     context: &ActionContext,
     request: &SseRequest,
@@ -1075,12 +1075,12 @@ pub struct FailedSend {
     pub error: String,
 }
 
-/// 执行一条合并转发计划：逐 node 循环调用 [`execute`]（Go 同款「逐条重发」口径）。
+/// 执行一条合并转发计划：逐 node 循环调用 [`execute`]（Go 同款「逐条重发」标准）。
 ///
 /// 单条失败**不打断后续**、已发送的不回滚（Go 的 `HandleSendGroupMsg` 逐条独立处理，
 /// 整体回执恒定 ok）；相邻两次发送之间按 [`DeferredDeps::forward_send_interval`] 限速。
 /// 媒体 / 扩展段降级的 node 按「已处理」计入 `message_ids`（ID 为 `0`，同 [`execute_report`]
-/// 的口径），不进 `failed` 清单——否则同一个降级会在回执里出现两次。
+/// 的标准），不进 `failed` 清单——否则同一个降级会在回执里出现两次。
 /// 规划层解析失败的 node（[`ForwardRequest::parse_failed`]）也并入同一份失败清单，
 /// 回执按原 node 序号排序。
 pub async fn execute_forward(
@@ -1167,7 +1167,7 @@ fn reserve_at_everyone<'a>(
 /// `delete_group_msg` 缺 `message_id` 时靠它定位撤回目标——没有这条记录，Go 会回
 /// 「未找到机器人在群 … 发送的最后一条消息」而 Rust 只能永远报「缺少 message_id」。
 ///
-/// 与 Go 同口径的三点：只在**群目标**且 message_id 非空时写；键用反查后的
+/// 与 Go 同标准的三点：只在**群目标**且 message_id 非空时写；键用反查后的
 /// `group_openid`（Go 在回执前把 GroupID 覆写成真实 OpenID）；写失败只告警，
 /// 不改变发送结果（Go 的 `StoreLatestMsgID` 同样吞错）。
 fn remember_latest_bot_group_message(
@@ -1509,7 +1509,7 @@ pub async fn compose(
         return Ok((out, extras, degraded));
     }
     // 卡片非法（缺 title / description / url / pic、非 https、超长、与 @全员 同现）按 Go
-    // `send_group_msg.go:620-623`「pic 或 url 为空，跳过卡片消息发送」的降级口径处理：丢卡片、
+    // `send_group_msg.go:620-623`「pic 或 url 为空，跳过卡片消息发送」的降级标准处理：丢卡片、
     // 正文照常发、只留 WARN，不再整条回 1400。
     let card = match compose_card(context, deps.hosting, &message.plan, &rendered).await {
         Ok(card) => card,
@@ -1593,7 +1593,7 @@ fn has_media(plan: &OutboundPlan) -> bool {
 /// `plan.markdown` → markdown 消息体：**只取 `content`**。
 ///
 /// `template_id` / `custom_template_id` 官方已标注废弃（出站不再构造）；载荷里带了也不读，
-/// 缺 `content` 直接 `1400`。多份 markdown 取第一份（与 card 口径一致）。
+/// 缺 `content` 直接 `1400`。多份 markdown 取第一份（与 card 标准一致）。
 ///
 /// `content` 的层级按 [`markdown_content`] 的顺序找（顶层 → `markdown` → `data.markdown` →
 /// `data.data.markdown`），现场载荷的双层包装才能解出正文。
@@ -1645,7 +1645,7 @@ fn compose_markdown(
 /// （Go `mdutil.ReplaceQQBotAtUserIDUnionToRaw`）。
 ///
 /// `union_id` 模式下列给客户端的是 union，而 QQ 的 markdown @ 只认原始 OpenID。反查 miss
-/// 原样保留（Go 同口径）：这张表只装"近期活跃的群成员"，冷启动或未入站的用户必然 miss，
+/// 原样保留（Go 同标准）：这张表只装"近期活跃的群成员"，冷启动或未入站的用户必然 miss，
 /// 此时把 union 写进标签至少不会比改写前更差。
 ///
 /// 单遍扫描，只动 `qqbot-at-user id="…"` 这一种标签，其余字节逐字保留（不重转义 `[` `]`，
@@ -1714,7 +1714,7 @@ fn strip_markdown_codes(text: &str) -> String {
 ///
 /// 只替换 at 段，其余字节原样保留：不重新转义 `[` `]`，否则会破坏 `[文本](链接)` 语法。
 fn render_markdown(context: &ActionContext, content: &str) -> Result<String> {
-    // 归一后再去重：字面标签与 `[CQ:at,qq=all]` 归一后是同一个标签，留两个会重复 @
+    // 统一转成后再去重：字面标签与 `[CQ:at,qq=all]` 统一转成后是同一个标签，留两个会重复 @
     let normalized = at_everyone::dedupe_tag(&at_everyone::normalize(content));
     let Some(first) = at_everyone::find_at_code(&normalized, 0) else {
         return Ok(normalized);
@@ -1762,7 +1762,7 @@ fn is_numeric_qq(id: &str) -> bool {
 /// Markdown 正文里的本地图片 → 可公网访问的引用（Go `ResolveMarkdownImages`）。
 ///
 /// 只替换 **URL**：`![alt #480px #640px](path)` 的 alt 与尺寸语法、`[text](path)` 的链接
-/// 文本、`<img>` 的其余属性都逐字节保留——与 Go 的两条正则同口径：
+/// 文本、`<img>` 的其余属性都逐字节保留——与 Go 的两条正则同标准：
 ///
 /// - `(!?)\[([^\]]*)\]\(([^)]+)\)`（`!?` 让普通 `[text](path)` 也参与转换）
 /// - `(?i)(<img\b[^>]*?\bsrc=)(["']?)([^"'\s>]+)([^>]*>)`
@@ -1770,7 +1770,7 @@ fn is_numeric_qq(id: &str) -> bool {
 /// 分流照 Go：`http(s)://` / `data:` / `qqbot-media://` 原样；其余当本地路径读字节、嗅探
 /// 格式后按 `oss_type` 选上传链（见 [`resolve_url`]）。**任一步失败保留原引用**：一张坏
 /// 图片不能拖死整条消息。刻意差异：`mqqapi://` 等自定义 scheme 同样原样保留、不参与本地
-/// 解析（Go 侧是否同口径待查）。
+/// 解析（Go 侧是否同标准待查）。
 ///
 /// 两遍扫描（先 markdown 链接、后 HTML img）与 Go 一致；workspace 没有 `regex` 依赖，
 /// 为两条正则引入外部依赖不值得，这里用等价的手写扫描（见 [`markdown_link_urls`] /
@@ -1912,14 +1912,14 @@ fn find_ascii_ci(haystack: &str, needle: &[u8], from: usize) -> Option<usize> {
     (from..=last).find(|&index| bytes[index..index + needle.len()].eq_ignore_ascii_case(needle))
 }
 
-/// 正则 `\b` / `\w` 的 ASCII 口径。
+/// 正则 `\b` / `\w` 的 ASCII 标准。
 fn is_word_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
 /// 一处引用 → 本地路径（Go `trimFilePrefix` + `safeLocalPath`）。
 ///
-/// 安全口径与 Go 一致，**不额外加根目录白名单**：拒绝含 `..` 的路径、统一转绝对路径；
+/// 安全标准与 Go 一致，**不额外加根目录白名单**：拒绝含 `..` 的路径、统一转绝对路径；
 /// 百分号解码只在 `file://` 形态下做（[`MediaSource::parse`] 已实现同一套校验，裸路径
 /// 不解码也就不存在 `%2e%2e` 绕过）。
 fn local_media_path(raw: &str) -> Option<PathBuf> {
@@ -1939,7 +1939,7 @@ fn local_media_path(raw: &str) -> Option<PathBuf> {
 ///
 /// 带 URI scheme 的引用不参与本地解析：`file://` 是合法本地引用，仍走下面的本地链；其余
 /// 自定义 scheme（如 NoneBot 插件的 `mqqapi://…`）静默保留——喂进本地读取只会刷 WARN。
-/// 刻意差异：Go 侧是否同口径待查。
+/// 刻意差异：Go 侧是否同标准待查。
 ///
 /// 按 `oss_type` 选上传链（Go `resolveLocalImageMedia` → `images.UploadBase64ImageToServer`）：
 /// - `7`（ChatGLM）：官方素材库，产出 `qqbot-media://` 引用；
@@ -1953,7 +1953,7 @@ async fn resolve_url(
     hosting: &HostingRuntime,
     raw: &str,
 ) -> Option<String> {
-    // Go 同口径：远端地址、内联数据、已是素材引用的都原样保留（远端稳定化不在本阶段）
+    // Go 同标准：远端地址、内联数据、已是素材引用的都原样保留（远端稳定化不在本阶段）
     if raw.starts_with("http://")
         || raw.starts_with("https://")
         || raw.starts_with("data:")
@@ -1962,7 +1962,7 @@ async fn resolve_url(
         return None;
     }
     // 自定义 scheme（如 NoneBot 插件的 `mqqapi://…`）不是本地路径：静默保留原引用，不进
-    // 本地读取（Go 侧是否同口径待查）；`file://` 豁免、仍走下面的本地链。盘符路径 / UNC /
+    // 本地读取（Go 侧是否同标准待查）；`file://` 豁免、仍走下面的本地链。盘符路径 / UNC /
     // Unix 绝对路径都不含 `://`，不会被误拦。
     if let Some((scheme, _)) = raw.split_once("://") {
         let is_uri_scheme = scheme.starts_with(|c: char| c.is_ascii_alphabetic())
@@ -2169,17 +2169,17 @@ const KEYBOARD_PLACEHOLDER_USER_ID: &str = "__USER_ID__";
 /// 取用顺序照 Go（`applyPrivateMarkdownKeyboard` / `applyGroupMarkdownKeyboard`）：markdown
 /// 内嵌的 keyboard 优先，它缺省时才用独立 `[CQ:keyboard]`；两者都不动 `msg_type`（键盘是加性
 /// 字段，不参与 msg_type 的优先级）。`foundItems["keyboard"]` 已是 JSON 串（协议层把对象 /
-/// `base64://` 归一成 JSON），多份只发第一份（与 markdown / card 同口径）。
+/// `base64://` 统一转成 JSON），多份只发第一份（与 markdown / card 同标准）。
 /// 非 JSON / 非对象一律 `1400`：Go 那边是静默不挂键盘，Rust 侧不吞用户配置。
 ///
-/// 挂上前先做两件归一：**虚拟号转 OpenID**（群聊 / C2C 都做，Go 在解析阶段
+/// 挂上前先做两件统一转成：**虚拟号转 OpenID**（群聊 / C2C 都做，Go 在解析阶段
 /// `ResolveKeyboardVirtualIDs` → `idmap.ResolveOriginalID`，见 [`resolve_keyboard_virtual_ids`]），
-/// 再对 **C2C 目标** 归一（Go `NormalizeC2CKeyboardPermission` /
+/// 再对 **C2C 目标** 统一转成（Go `NormalizeC2CKeyboardPermission` /
 /// `ResolvePlaceholderUserIDs`）：`__USER_ID__` → 对方 OpenID，`permission.type` 非 2 一律
 /// 置 2（0 指定用户 / 1 仅管理者 / 3 指定身份组在单聊都会被服务端拒绝，单聊只有对话双方，
 /// 权限限制没有意义），`specify_user_ids` 等其余字段原样保留。群聊保留插件原始类型，
-/// 占位符也不解析——与 Go 群侧口径一致（已登记的差异）。两步与 Go 同序（虚拟号早于占位符与
-/// 类型归一），且互不覆盖：解析结果是 32 位 OpenID，非数字，占位符替换也碰不到它。
+/// 占位符也不解析——与 Go 群侧标准一致（已登记的差异）。两步与 Go 同序（虚拟号早于占位符与
+/// 类型统一转成），且互不覆盖：解析结果是 32 位 OpenID，非数字，占位符替换也碰不到它。
 fn compose_keyboard(
     context: &ActionContext,
     target: &SendTarget,
@@ -2242,11 +2242,11 @@ fn for_each_keyboard_button(keyboard: &mut Value, mut visit: impl FnMut(&mut Val
 /// 反查（[`IdMapStore::retrieve_row_by_id`](gensokyo_storage::IdMapStore::retrieve_row_by_id)，
 /// 等价 Go `RetrieveRealValuev2` + identityDB 兜底扫描，两者 Rust 侧已合并在同一实现里）；
 /// 未登记的数字同样原样保留——QQ 侧匹配不上只会拒绝点击，改坏插件的字面值更糟。未装配 idmap
-/// 时整步跳过。覆盖 [`for_each_keyboard_button`] 列出的四种 `rows` 位置（Go 在解析阶段先归一
+/// 时整步跳过。覆盖 [`for_each_keyboard_button`] 列出的四种 `rows` 位置（Go 在解析阶段先统一转成
 /// 形态再统一转换，Rust 不改写形态、直接遍历四处），模板形态（只有 `id`）没有客户端
 /// `specify_user_ids`，与 Go 一致不处理。群聊 `permission.type=0` 要的正是真实 OpenID，所以
-/// 两种目标都做（Go 在解析阶段做，早于任何类型归一）；解析结果非数字，与 `__USER_ID__` 替换 /
-/// 类型归一叠加幂等。
+/// 两种目标都做（Go 在解析阶段做，早于任何类型统一转成）；解析结果非数字，与 `__USER_ID__` 替换 /
+/// 类型统一转成叠加幂等。
 fn resolve_keyboard_virtual_ids(context: &ActionContext, keyboard: &mut Value) {
     let Some(idmap) = context.idmap() else {
         return;
@@ -2302,7 +2302,7 @@ fn normalize_c2c_permission(keyboard: &mut Value) {
         else {
             return;
         };
-        // Go 的 `Permission.Type` 缺省即 0（指定用户），与显式 0 同样归一
+        // Go 的 `Permission.Type` 缺省即 0（指定用户），与显式 0 同样统一转成
         if permission.get("type").and_then(Value::as_i64) != Some(KEYBOARD_PERMISSION_ALL) {
             permission.insert("type".to_owned(), json!(KEYBOARD_PERMISSION_ALL));
         }
@@ -2336,13 +2336,13 @@ fn compose_input_notify(
     })
 }
 
-/// `[CQ:stream]` → `msg_type=2` + `stream`（仅单聊的流式消息，Go `MessageSSE` 口径）。
+/// `[CQ:stream]` → `msg_type=2` + `stream`（仅单聊的流式消息，Go `MessageSSE` 标准）。
 ///
 /// Go 的 SSE 分支（`handlers/send_private_msg_sse.go`）把正文塞进 `markdown.content`、
 /// 阶段写进 `stream.state`：`start` / `mid` 是 1（续写），`finish` 是 10（结束）。
 /// `mid` / `finish` 缺 `id`（首片返回的 `stream_msg_id`）与**未知阶段**（`type` 缺省 / 非
 /// start、mid、finish）在进本函数之前就被跳过（[`execute_inner`] 的 stream 闸门，Go
-/// `send_private_msg.go:124-175` 的 switch 无命中 / `:141-142` 同口径）。
+/// `send_private_msg.go:124-175` 的 switch 无命中 / `:141-142` 同标准）。
 ///
 /// 群聊目标的载荷在 [`execute_inner`] 里已被 [`resolve_group_stream`] 剥掉（Go 群链没有 stream
 /// 消费者），下面那条 `1400` 与 `StreamKind::Other` 的 `1400` 都是防御：本函数只被
@@ -2430,7 +2430,7 @@ struct MusicTrack {
 ///
 /// 查询经 [`DeferredDeps::media`] 的下载 seam（生产是 `gensokyo_media::HttpTransport`，单测
 /// 注入假传输），失败由调用方降级成分享文案。只取第一首，与 Go
-/// `foundItems["qqmusic"][0]` 同口径。
+/// `foundItems["qqmusic"][0]` 同标准。
 async fn compose_music(
     context: &ActionContext,
     deps: &DeferredDeps<'_>,
@@ -2448,7 +2448,7 @@ async fn compose_music(
 
 /// 查 QQ 音乐歌曲详情（Go `FetchSongDetail` + `QQMusicSongInfo`）。
 ///
-/// 字段缺失按空串（gjson 口径），只有 `track_info` 不存在才算「歌曲不存在」。
+/// 字段缺失按空串（gjson 标准），只有 `track_info` 不存在才算「歌曲不存在」。
 async fn fetch_music_track(deps: &DeferredDeps<'_>, id: &str) -> Result<MusicTrack> {
     let url = format!(
         "https://u.y.qq.com/cgi-bin/musicu.fcg?format=json&inCharset=utf8&outCharset=utf-8&notice=0&platform=yqq.json&needNewCode=0&data={{\"comm\":{{\"ct\":24,\"cv\":0}},\"songinfo\":{{\"method\":\"get_song_detail_yqq\",\"param\":{{\"song_type\":0,\"song_mid\":\"\",\"song_id\":{id}}},\"module\":\"music.pf_song_detail_svr\"}}}}"
@@ -2542,7 +2542,7 @@ fn music_share_text(rendered: &str, id: &str) -> String {
 /// （Go 用 `[CQ:[^\]]*]` 占位再还原），否则 `[CQ:at,qq=<app_id>]` 这类参数会被改写。
 ///
 /// `do_not_replace_appid` 为真、BotID 未取到、或 BotID 与 AppID 相同时原样返回。`auto_escape`
-/// 的正文不进这里（[`render_text`] 先返回），保持「原样发送」的既有口径。
+/// 的正文不进这里（[`render_text`] 先返回），保持「原样发送」的既有标准。
 fn replace_app_id<'a>(context: &ActionContext, text: &'a str) -> Cow<'a, str> {
     let settings = context.config().snapshot();
     if settings.get_do_not_replace_appid() {
@@ -2738,7 +2738,7 @@ pub(crate) fn resolve_reply(
     )))
 }
 
-/// `[CQ:reply]` 的发送期口径：解析得到真实消息 ID 就用它，否则**丢弃引用继续发**。
+/// `[CQ:reply]` 的发送期标准：解析得到真实消息 ID 就用它，否则**丢弃引用继续发**。
 ///
 /// 与 Go 的两处早退逐条对应（都只记日志、不设 `MessageReference`）：
 /// - 私聊目标的**归属校验**（`handlers/send_private_msg.go:applyPrivateReply:787-802`）：虚拟
@@ -2839,7 +2839,7 @@ impl MediaKind {
 ///
 /// **单个媒体段失败不失败整条消息**：Go `send_group_msg.go:888-898` 在富媒体上传失败时只
 /// `mylog.Printf`，随后照常回 `retcode 0` 的回执（`data.message_id 0` + 上游错误文案）。
-/// 这里同口径：丢该段、ERROR 日志、错误文本进降级清单返回。
+/// 这里同标准：丢该段、ERROR 日志、错误文本进降级清单返回。
 async fn compose_media_extras(
     context: &ActionContext,
     target: &SendTarget,
@@ -2914,7 +2914,7 @@ async fn compose_single_media(
 
     let fetched = deps.media.fetch(reference).await?;
     // Go 的发送前处理：图片只压缩本地 / base64 来源（`local_image` / `base64_image`），
-    // URL 图片原样；语音三种来源都先判 AMR/SILK 再转码。这里按同一口径处理。
+    // URL 图片原样；语音三种来源都先判 AMR/SILK 再转码。这里按同一标准处理。
     let local_or_inline = matches!(reference, MediaRef::Local(_) | MediaRef::Base64(_));
     let mut bytes = fetched.bytes;
     match kind {
@@ -3101,7 +3101,7 @@ fn unix_timestamp() -> u64 {
 /// 纯码空消息的回执 ID：Go `SendResponse(client, nil, &message, nil, …)` 在没有真实
 /// 消息 ID 时把 `data.message_id` 如实置 0（`handlers/message_parser.go:372-376`）。
 ///
-/// 这里用字符串形态在内部传递，分发器回执时按 Go 的口径渲染成**数字** `0`（两种模式都一样，
+/// 这里用字符串形态在内部传递，分发器回执时按 Go 的标准渲染成**数字** `0`（两种模式都一样，
 /// 见 [`crate::dispatcher`] 的 `message_id_value`）。
 pub(crate) const EMPTY_MESSAGE_ID: &str = "0";
 
@@ -3119,13 +3119,13 @@ fn is_empty_message(request: &SendRequest) -> bool {
         && request.message.plan.active.is_none()
 }
 
-/// 把 `plan.avatars` 折成 `plan.images`——Go 段路径 / `cqparse` 的头像口径。
+/// 把 `plan.avatars` 折成 `plan.images`——Go 段路径 / `cqparse` 的头像标准。
 ///
 /// 每个 `qq` 反查 openid 后拼 `https://q.qlogo.cn/qqapp/{app_id}/{openid}/640`
 /// （`handlers/get_avatar.go:87-91`），以 [`MediaRef::Url`] **追加**在既有图片之后：图片链
 /// （[`compose_media_extras`]）与 markdown / 卡片分支共用 `plan.images`，不必另接线。
 ///
-/// 失败只 `warn` + 丢该段，绝不让整条消息失败：cqparse 的口径是「码移除 + 日志，不产出破损
+/// 失败只 `warn` + 丢该段，绝不让整条消息失败：cqparse 的标准是「码移除 + 日志，不产出破损
 /// URL」（`handlers/cqparse/handlers_media.go:129-132`），段路径是「什么都不 append」
 /// （`handlers/message_parser.go:1004`）——头像属于降级丢内容，不是参数错误 ⇒ 不 `1400`，
 /// 也不占用限流令牌。
@@ -3147,7 +3147,7 @@ fn resolve_avatars(context: &ActionContext, plan: &SendRequest) -> Option<SendRe
     Some(resolved)
 }
 
-/// 群聊目标上的 `[CQ:stream]`：按 Go 群链口径**静默忽略**该码。
+/// 群聊目标上的 `[CQ:stream]`：按 Go 群链标准**静默忽略**该码。
 ///
 /// Go 默认链在解析期就把码吞掉（`handlers/cqparse/handlers_content.go:157-176` 的 resolveStream：
 /// `type` 或 `qq` 任一非空即 `Replacement: ""`），产出的 `foundItems["stream"]` 又被群发送链原样
@@ -3322,7 +3322,7 @@ fn avatar_url(context: &ActionContext, qq: &str) -> Result<String> {
 
 /// 本阶段仍不支持的消息段；返回第一个命中的段名。
 ///
-/// `keyboard` / `music` / `stream` / `input_notify` 已按 Go 口径落地，不再走这里。
+/// `keyboard` / `music` / `stream` / `input_notify` 已按 Go 标准落地，不再走这里。
 /// `avatar` 同样不在候选表：它在 [`execute_inner`] 判空之前就被 [`resolve_avatars`] 折成
 /// 图片（失败则丢掉），不存在「整条拒发」的形态。
 fn unsupported_segment(plan: &OutboundPlan) -> Option<&'static str> {
@@ -4125,7 +4125,7 @@ mod tests {
     }
 
     /// 取数失败 → 替换 `fallback`（默认空串，即整段消失）+ WARN，不 `1400`
-    /// （`handlers_groupinfo.go:88-101`）；私聊无群上下文同口径（`:57-66`，不发起查询）。
+    /// （`handlers_groupinfo.go:88-101`）；私聊无群上下文同标准（`:57-66`，不发起查询）。
     #[tokio::test]
     async fn group_info_failure_falls_back_to_the_param() {
         let group_api = Arc::new(FakeQqApi::default().with_send("MSG-GI"));
@@ -4284,7 +4284,7 @@ mod tests {
         assert!(path.exists(), "本地原文件不能被删除");
     }
 
-    /// 媒体来源超限（下载上限）按 Go 的降级口径：丢该段、回执 `message_id 0` + 错误文案，
+    /// 媒体来源超限（下载上限）按 Go 的降级标准：丢该段、回执 `message_id 0` + 错误文案，
     /// 不再整条 `1400`（`send_group_msg.go:888-898` 只记日志）。
     #[tokio::test]
     async fn local_image_over_limit_degrades_to_ok_receipt() {
@@ -4574,7 +4574,7 @@ mod tests {
         );
     }
 
-    /// 本地封面图上传失败 → 终值仍是本地路径 → 卡片字段非法 → **丢卡片**（Go 同口径），
+    /// 本地封面图上传失败 → 终值仍是本地路径 → 卡片字段非法 → **丢卡片**（Go 同标准），
     /// 不再整条 `1400`；纯卡片的计划此时没有别的正文，因此确定不调上游（回执 `message_id 0`）。
     #[tokio::test]
     async fn card_local_pic_upload_failure_drops_the_card() {
@@ -5089,7 +5089,7 @@ mod tests {
 
     #[tokio::test]
     async fn c2c_keyboard_permission_is_normalized_to_everyone() {
-        // Go `TestNormalizeC2CKeyboardPermissionAllTypes`：单聊只支持 type=2，其余一律归一
+        // Go `TestNormalizeC2CKeyboardPermissionAllTypes`：单聊只支持 type=2，其余一律统一转成
         let cases: [(i64, Vec<&str>); 5] = [
             (0, vec!["openid-a"]),
             (0, Vec::new()),
@@ -5251,8 +5251,8 @@ mod tests {
 
     #[tokio::test]
     async fn c2c_keyboard_virtual_user_id_becomes_openid_after_type_normalization() {
-        // C2C 同一条链：先转虚拟号（早于占位符与类型归一），再 `__USER_ID__` → 对方 OpenID，
-        // 最后 type 归一为 2；两步互不覆盖（解析结果非数字）
+        // C2C 同一条链：先转虚拟号（早于占位符与类型统一转成），再 `__USER_ID__` → 对方 OpenID，
+        // 最后 type 统一转成 2；两步互不覆盖（解析结果非数字）
         let (_idmap_dir, idmap) = idmap_store();
         let virtual_id = idmap
             .retrieve_virtual_value(MEMBER_OPENID)
@@ -5622,7 +5622,7 @@ mod tests {
     /// 群聊目标带 `[CQ:stream]`：Go 群链**静默忽略**该码——解析期 cqparse 已吞码
     /// （`handlers/cqparse/handlers_content.go:157-176`），群发送链 `SendFoundItemsGroup`
     /// （`handlers/outbound_bridge.go:484-630`）里没有任何 `foundItems["stream"]` 分支 ⇒
-    /// 码消失、正文照发、`retcode 0`（纯码消息则 `message_id 0`，同 `:542` 的空正文口径）。
+    /// 码消失、正文照发、`retcode 0`（纯码消息则 `message_id 0`，同 `:542` 的空正文标准）。
     /// Rust 此前整条回 `1400`（旧用例 `stream_in_group_is_a_request_error`）。
     #[tokio::test]
     async fn stream_in_group_is_silently_ignored_like_go() {
@@ -5663,7 +5663,7 @@ mod tests {
 
     // ---- music ----
 
-    /// `get_song_detail_yqq` 的最小响应（字段口径同 Go `track_info`）。
+    /// `get_song_detail_yqq` 的最小响应（字段标准同 Go `track_info`）。
     const MUSIC_JSON: &str = r#"{"songinfo":{"data":{"track_info":{"mid":"003OUlho2HcRHC","name":"晴天","singer":[{"name":"周杰伦"}],"album":{"mid":"000MkMni19ClKG"}}}}}"#;
 
     fn music_json_media(body: &str) -> MediaRuntime {
@@ -5875,7 +5875,7 @@ mod tests {
     }
 
     /// P80 改写（原 P79 `unconsumable_avatar_and_music_are_sent_as_literal_text`）：
-    /// 带 `qq` 的 avatar 段已改走「发真图」口径（见下方 P80 段用例），字面形态只剩
+    /// 带 `qq` 的 avatar 段已改走「发真图」标准（见下方 P80 段用例），字面形态只剩
     /// **无 `qq`** 的 avatar 与**形态不命中**的 music（Go cqparse 的 `Replacement: tok.Raw`，
     /// `handlers/cqparse/handlers_media.go:122-124`）。按生产链 `MessageOut::from_content`
     /// 构造（旧用例手工把整条原文塞回 `text`，会把已消费的段重复留在正文里）。
@@ -5897,10 +5897,10 @@ mod tests {
         assert_eq!(sent[0].content.as_deref(), Some(text), "字面逐字节保留");
     }
 
-    // ---- P80：avatar 出站图片化（Go 段路径 / cqparse 口径） ----
+    // ---- P80：avatar 出站图片化（Go 段路径 / cqparse 标准） ----
 
     /// `[CQ:avatar,qq=<虚拟号>]` → 反查 openid → `q.qlogo.cn` 真图（`handlers/get_avatar.go:87-91`
-    /// 的 URL 模板即唯一定型的金样；出站请求体含运行时 `file_info`，无法离线固化）。
+    /// 的 URL 模板即唯一定型的标准答案样例；出站请求体含运行时 `file_info`，无法离线固化）。
     ///
     /// 走真握手（`SendRequest` serde 往返）：`OutboundPlan` 没有 serde derive，线上形态是
     /// `plan.to_segments()`，字段不进 `to_segments` 就会在这里静默消失。
@@ -6071,7 +6071,7 @@ mod tests {
         }
     }
 
-    /// `auto_escape = true` 不解析 CQ 码（与 Go 同口径）：avatar 码原样发出、不下载。
+    /// `auto_escape = true` 不解析 CQ 码（与 Go 同标准）：avatar 码原样发出、不下载。
     #[tokio::test]
     async fn auto_escape_keeps_avatar_code_verbatim() {
         let api = Arc::new(FakeQqApi::default().with_send("MSG-1"));
@@ -6251,7 +6251,7 @@ mod tests {
         }
     }
 
-    /// 缺 `title` 的卡片按 Go「跳过卡片消息发送」的降级口径：丢卡片、正文照发、回执 ok。
+    /// 缺 `title` 的卡片按 Go「跳过卡片消息发送」的降级标准：丢卡片、正文照发、回执 ok。
     #[tokio::test]
     async fn card_without_title_is_dropped_and_body_is_sent() {
         let api = Arc::new(FakeQqApi::default().with_send("MSG-1"));
@@ -6284,7 +6284,7 @@ mod tests {
     }
 
     /// 纯卡片消息（无正文）的 `pic_url` 不是 https（现场插件发 `qqbot-media://image/v1/…`）⇒
-    /// 卡片按 Go 口径丢弃后，计划里已无任何可发内容。
+    /// 卡片按 Go 标准丢弃后，计划里已无任何可发内容。
     ///
     /// Go 的判空在**处理之后**：`handlers/send_group_msg.go:537-542`（正文 trim 后为空且
     /// `foundItems` 空 ⇒ 回执成功、不调 API）；纯卡片走 `:725-767` 的独立分支，pic/url 为空时
@@ -6809,7 +6809,7 @@ mod tests {
 
     #[tokio::test]
     async fn whitespace_at_everyone_counts_once_per_day() {
-        // 空白写法归一后同样只计 1 次额度：同日第二次（换一种空白写法）回 1400
+        // 空白写法统一转成后同样只计 1 次额度：同日第二次（换一种空白写法）回 1400
         let api = Arc::new(FakeQqApi::default().with_send("MSG-1"));
         let (_dir, context) = context(Arc::clone(&api));
         let (_idmap_dir, idmap) = idmap_store();
@@ -6935,7 +6935,7 @@ mod tests {
         let (_idmap_dir, idmap) = idmap_store();
         let context = context.with_idmap(Arc::clone(&idmap));
         let media = no_media();
-        // 正文同时带字面标签与 `[CQ:at,qq=all]`，文本侧还有一个：归一后只能留一个
+        // 正文同时带字面标签与 `[CQ:at,qq=all]`，文本侧还有一个：统一转成后只能留一个
         let mut plan = text_plan(SendTarget::Group(OPENID.to_owned()), "[CQ:at,qq=all] 开会");
         plan.message.plan = markdown_plan("<qqbot-at-everyone /> 议题 [CQ:at,qq=all]");
 
@@ -6991,7 +6991,7 @@ mod tests {
 
     #[tokio::test]
     async fn at_everyone_with_space_before_comma_is_normalized() {
-        // `[CQ:at ,qq=all]` / `[CQ:at , qq = ALL]`：空白形态同样归一为标签并计 1 次额度；
+        // `[CQ:at ,qq=all]` / `[CQ:at , qq = ALL]`：空白形态同样统一转成标签并计 1 次额度；
         // `[CQ: at,...]`（`[CQ:` 与 `at` 之间的空白）同批钉桩，防止识别层漏判再次静默丢
         for (text, expected) in [
             ("[CQ:at ,qq=all] 开会", "<qqbot-at-everyone /> 开会"),
@@ -7070,7 +7070,7 @@ mod tests {
 
     #[tokio::test]
     async fn text_at_with_space_before_comma_still_resolves() {
-        // `[CQ:at ,qq=N]` 与紧凑写法同口径：照样反查成 `<@openid>`；
+        // `[CQ:at ,qq=N]` 与紧凑写法同标准：照样反查成 `<@openid>`；
         // 裸 at 段（`[CQ:at ]`）仍按缺 qq 原样透传
         let api = Arc::new(FakeQqApi::default().with_send("MSG-1"));
         let (_dir, context) = context(Arc::clone(&api));
@@ -7099,7 +7099,7 @@ mod tests {
 
     // ---- AppID ⇄ BotID ----
 
-    /// 正文里的 AppID 换成 BotID，群聊与私聊同一口径（Go 两条 `transformMessageTextAt*`）。
+    /// 正文里的 AppID 换成 BotID，群聊与私聊同一标准（Go 两条 `transformMessageTextAt*`）。
     #[tokio::test]
     async fn text_replaces_app_id_with_bot_id_for_group_and_private() {
         let api = Arc::new(FakeQqApi::default().with_send("MSG-1").with_send("MSG-2"));
@@ -7270,7 +7270,7 @@ mod tests {
 
     #[tokio::test]
     async fn text_at_mention_accepts_whitespace_params() {
-        // 键名/取值两侧空白要照样解析（与 Go `cqAtNumRe` 的 `\s*` 同口径）
+        // 键名/取值两侧空白要照样解析（与 Go `cqAtNumRe` 的 `\s*` 同标准）
         let api = Arc::new(FakeQqApi::default().with_send("MSG-1"));
         let (_dir, context) = context(Arc::clone(&api));
         let (_idmap_dir, idmap) = idmap_store();
@@ -7511,7 +7511,7 @@ mod tests {
 
     #[tokio::test]
     async fn markdown_at_mention_accepts_whitespace_params() {
-        // markdown 侧同一口径：键名/取值空白仍要渲染成 <qqbot-at-user>
+        // markdown 侧同一标准：键名/取值空白仍要渲染成 <qqbot-at-user>
         let api = Arc::new(FakeQqApi::default().with_send("MSG-1"));
         let (_dir, context) = context(Arc::clone(&api));
         let (_idmap_dir, idmap) = idmap_store();
@@ -7716,7 +7716,7 @@ mod tests {
 
     #[tokio::test]
     async fn markdown_prefix_non_numeric_qq_keeps_cq_code() {
-        // 前缀与正文同一口径：openid 形态的 `qq` 不反查，CQ 码原样进 markdown 头部
+        // 前缀与正文同一标准：openid 形态的 `qq` 不反查，CQ 码原样进 markdown 头部
         let api = Arc::new(FakeQqApi::default().with_send("MSG-1"));
         let (_dir, context) = context(Arc::clone(&api));
         let media = no_media();
@@ -7737,7 +7737,7 @@ mod tests {
 
     #[tokio::test]
     async fn markdown_prefix_at_mention_keeps_code_when_resolution_fails() {
-        // 反查失败与 Go 的 `return m` 同口径：前缀原样保留 CQ 码，不吞文本、整条不 1400
+        // 反查失败与 Go 的 `return m` 同标准：前缀原样保留 CQ 码，不吞文本、整条不 1400
         let api = Arc::new(FakeQqApi::default().with_send("MSG-1"));
         let (_dir, context) = context(Arc::clone(&api));
         let media = no_media();
@@ -8073,7 +8073,7 @@ mod tests {
         assert!(events.try_recv().is_err(), "非 wakeup 不应有任何推送");
     }
 
-    /// 收件人还原失败的早退不推（Go 该路径早退也不推，口径一致）。
+    /// 收件人还原失败的早退不推（Go 该路径早退也不推，标准一致）。
     #[tokio::test]
     async fn wakeup_target_resolution_failure_pushes_no_notice() {
         let api = Arc::new(FakeQqApi::default());
@@ -9365,7 +9365,7 @@ mod tests {
 
     // ---- 错误分类与重试分支（Go `handlers/retry_policy.go:18-30`，P57-①） ----
 
-    /// 分类谓词按已归一的数字码分派：频控走 SSM、事件过期走清空重发、其余两者皆否。
+    /// 分类谓词按已统一转成的数字码分派：频控走 SSM、事件过期走清空重发、其余两者皆否。
     #[test]
     fn upstream_codes_split_into_the_three_branches() {
         let rate_limited = Error::Upstream {
@@ -9400,7 +9400,7 @@ mod tests {
         assert!(!is_ssm_retry(&network));
     }
 
-    /// 直接喂给发送收口一份带 `event_id` 的消息体，绕开被动身份解析（那半另有用例覆盖）。
+    /// 直接喂给发送收敛修复一份带 `event_id` 的消息体，绕开被动身份解析（那半另有用例覆盖）。
     fn event_message(text: &str) -> MessageToCreate {
         MessageToCreate {
             content: Some(text.to_owned()),

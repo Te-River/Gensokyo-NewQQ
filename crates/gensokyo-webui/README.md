@@ -88,7 +88,7 @@ WebUI 静态资源不参与 action 热路径；同机同负载下 Rust 主链与
 | P99 | 11.02 ms | **3.43 ms** | ≈3.2× 更低 |
 | RSS | 43.4 MB | **10.8 MB** | ≈4.0× 更低 |
 
-完整口径见仓库根 [readme.md](../../readme.md#性能) 与 [docs/rust-perf.md](../../docs/rust-perf.md)。
+完整标准见仓库根 [readme.md](../../readme.md#性能) 与 [docs/rust-perf.md](../../docs/rust-perf.md)。
 
 ## M3 明确不做
 

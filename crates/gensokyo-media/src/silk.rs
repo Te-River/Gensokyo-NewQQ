@@ -75,7 +75,7 @@ pub const DEFAULT_PTS: &str = "pts";
 
 /// Go `silk.HeaderAmr`：AMR 文件头。
 pub const AMR_HEADER: &[u8] = b"#!AMR";
-/// Go `silk.HeaderSilk`：Silk v3 文件头（**带**前导 `0x02`，与 Go `IsAMRorSILK` 同口径）。
+/// Go `silk.HeaderSilk`：Silk v3 文件头（**带**前导 `0x02`，与 Go `IsAMRorSILK` 同标准）。
 pub const SILK_HEADER: &[u8] = b"\x02#!SILK_V3";
 
 /// 是否已是 AMR / Silk（Go `silk.IsAMRorSILK`）：是则无需转码。

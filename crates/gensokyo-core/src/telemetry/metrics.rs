@@ -104,7 +104,7 @@ pub fn render_prometheus_text() -> String {
         ERRORS.get(),
         SLOW_EVENTS.get(),
     );
-    // 取不到内存口径的平台上只输出 HELP/TYPE（Prometheus 允许空样本的指标族），不编造 0。
+    // 取不到内存标准的平台上只输出 HELP/TYPE（Prometheus 允许空样本的指标族），不编造 0。
     if let Some(bytes) = memory_allocated_bytes() {
         out.push_str(&format!("gensokyo_memory_allocated_bytes {bytes}\n"));
     }

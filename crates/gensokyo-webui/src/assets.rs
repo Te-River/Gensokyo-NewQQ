@@ -6,7 +6,7 @@
 //! - `/` 与非 API 的 SPA 路径（末段不含 `.`）→ `index.html`；
 //! - 形如文件的未命中路径（末段含 `.`）→ 404；
 //! - 未注册的 `/api`、`/api/*` → 404，**不回退 `index.html`**（否则前端会把 404 当正常页面）；
-//!   剥掉 `/webui` 前缀后的 `/webui/api/*` 同此口径（Go 实测同样不回 index，见 `serve_path`）。
+//!   剥掉 `/webui` 前缀后的 `/webui/api/*` 同此标准（Go 实测同样不回 index，见 `serve_path`）。
 //!
 //! `webui/dist` 只有 `build.ps1` 的占位文件（还没跑前端构建）时，首页由 [`FALLBACK_INDEX`]
 //! 兜底，避免 `/` 直接 404——Go 版同样把整块 `webui/dist` 交给静态服务。
@@ -64,7 +64,7 @@ fn serve_path(method: Method, raw_path: &str) -> Response {
 
     let path = raw_path.trim_start_matches('/');
     if path == "api" || path.starts_with("api/") {
-        // 未注册的 API 路径不能落到 index.html（`/webui/api/*` 同此口径：Go 那一支进
+        // 未注册的 API 路径不能落到 index.html（`/webui/api/*` 同此标准：Go 那一支进
         // `CombinedMiddleware` 的 API 分支，实测不回 index）。
         return not_found();
     }

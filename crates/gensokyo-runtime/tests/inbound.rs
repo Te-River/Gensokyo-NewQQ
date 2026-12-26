@@ -144,7 +144,7 @@ fn numeric_mode_without_idmap_falls_back_to_raw_strings() {
     let Event::Message(message) = &events[0] else {
         panic!("应为 message 事件");
     };
-    // 没有 idmap 时不能伪造数字：原样字符串（模块文档承诺的口径）。
+    // 没有 idmap 时不能伪造数字：原样字符串（模块文档承诺的标准）。
     assert_eq!(message.group_id.as_ref(), Some(&Ob11Id::str("G1")));
     assert_eq!(message.user_id, Ob11Id::str("U1"));
     assert_eq!(message.self_id, Ob11Id::num(12345), "self_id 恒为数字");
@@ -721,7 +721,7 @@ fn array_value_parses_plain_text_into_text_segment() {
     assert_eq!(raw, "hi", "raw_message 恒为字符串");
 }
 
-/// P73 收位后的口径：段数组路径的正文段**只**来自 `revert_mentions` 的 NUL 哨兵与
+/// P73 收位后的标准：段数组路径的正文段**只**来自 `revert_mentions` 的 NUL 哨兵与
 /// 附件 / 事件结构化段，整条路径不解析正文里的 CQ——所以手打的 `[CQ:at,…]` 与
 /// `[CQ:face,…]` 一样，按原文留在同一条 text 段里（对齐 Go `ConvertToSegmentedMessage`
 /// `handlers/message_parser.go:2253-2334`：只做整段切片 + `<@OpenID>` 正则）。
@@ -970,7 +970,7 @@ fn array_value_applies_to_private_message() {
 
 /// 段数组路径的图片段：`file` 删掉 `{` `}` `.png` `.jpg` `.gif` `-` 后加 `.image`，
 /// `url` 原样（Go `handlers/message_parser.go:2214-2235`）；字符串路径另走
-/// `strip_extension` 口径 + 补协议头（同文件 `:2137-2154`）。
+/// `strip_extension` 标准 + 补协议头（同文件 `:2137-2154`）。
 #[test]
 fn array_value_maps_image_attachment_to_image_segment() {
     let payload = json!({
@@ -1574,7 +1574,7 @@ fn string_form_trims_surrounding_whitespace() {
 
 #[test]
 fn lone_slash_and_space_survives_trim_and_prefix_removal() {
-    // 字符串路径把 "/ " 归一成 " "（Go `message_parser.go:1832`），既不再 trim 也不去 `/`。
+    // 字符串路径把 "/ " 统一转成 " "（Go `message_parser.go:1832`），既不再 trim 也不去 `/`。
     let settings = format!("{AT_BASE}  remove_prefix: true\n  remove_at: true\n");
     let (inbound, _vids, _dir) = at_inbound(&settings, &[]);
     let (raw, _) = at_text(

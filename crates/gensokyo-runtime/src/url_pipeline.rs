@@ -5,9 +5,9 @@
 //!   原位替换、不 trim 周围空白。
 //! - [`UrlMint`]：短链铸造两分派——本地 [`LocalMint`]（Go `GenerateShortURL` 的
 //!   `lotus=false` 分支 + `GetBaseURL` 拼接）与远程 [`LotusMint`]（`lotus=true` 分支，
-//!   token 口径同 Go `url/shorturl.go:151-157` 的 `hex(HMAC-SHA256(lotus_password, 长链))`，
+//!   token 标准同 Go `url/shorturl.go:151-157` 的 `hex(HMAC-SHA256(lotus_password, 长链))`，
 //!   与服务端 `crate::http_api` 的 `ring::hmac` 实现同 key 同消息同编码）。
-//! - 失败口径逐字对齐 Go：lotus 分支 mint 失败替换为空串（五个失败分支逐分支 `warn`，
+//! - 失败标准逐字对齐 Go：lotus 分支 mint 失败替换为空串（五个失败分支逐分支 `warn`，
 //!   Go `shorturl.go` 每分支同样有日志）；本地分支 mint 失败仍拼
 //!   `https://{server_dir}/url/` 悬空链接（Go 怪癖照抄，见 [`local_link`]，修复另立任务）。
 //!   `mint` 传 `None`（未装配）时**保留原文不改写**，整次 [`transform`] 调用最多一条
@@ -48,11 +48,11 @@ pub enum UrlMint {
 }
 
 impl UrlMint {
-    /// 铸造一条短链。失败口径分分支：lotus 失败返回空串（Go 直接 `return shortURL`）；
+    /// 铸造一条短链。失败标准分分支：lotus 失败返回空串（Go 直接 `return shortURL`）；
     /// 本地失败返回悬空 base（Go 调用方无条件拼 base，见 [`local_link`]）。
     ///
     /// 拼接用的 `server_dir` / `port` / `force_ssl` / `lotus_password` 一律现读 `cfg`
-    /// （Go `GenerateShortURL` 每次 `config.GetXxx()` 同口径）：`port` 与 `force_ssl`
+    /// （Go `GenerateShortURL` 每次 `config.GetXxx()` 同标准）：`port` 与 `force_ssl`
     /// 不在重启表（`gensokyo-config/src/diff.rs`）内，热改后必须立刻生效，固化进 mint
     /// 会让每次请求都打旧端口/旧协议而必然失败。
     pub async fn mint(&self, long_url: &str, cfg: &Settings) -> String {
@@ -80,11 +80,11 @@ impl LocalMint {
     }
 }
 
-/// `create` 结果 → 替换文本的纯映射（Err 口径单独可测）。
+/// `create` 结果 → 替换文本的纯映射（Err 标准单独可测）。
 ///
 /// Err 分支**逐字照抄 Go 缺陷**（`message_parser.go:1784-1789`）：`GenerateShortURL` 失败
 /// 返回 `""` 后，调用方仍无条件拼 `GetBaseURL()+"/url/"+code`，替换文本是悬空链接
-/// `https://{server_dir}/url/`。与 HTTP 无 token 缺陷同口径——**修复另立任务**，这里
+/// `https://{server_dir}/url/`。与 HTTP 无 token 缺陷同标准——**修复另立任务**，这里
 /// 不得「顺手改好」成空串（parity 基准是 Go 的实际行为，不是它的应然行为）。
 fn local_link(result: Result<String, StorageError>, server_dir: &str) -> String {
     let code = result.unwrap_or_default();
@@ -103,12 +103,12 @@ pub struct LotusMint {
 }
 
 impl LotusMint {
-    /// 按 Go 口径构造客户端（含 30s 超时）。reqwest 只用无 feature 门槛的核心 API：
+    /// 按 Go 标准构造客户端（含 30s 超时）。reqwest 只用无 feature 门槛的核心 API：
     /// body 手写 urlencoded（[`form_encode`]）、响应 [`reqwest::Response::text`] +
     /// serde_json，不开 `form`/`json` feature（workspace 声明 default-features=false）。
     ///
     /// 构造前先预检进程级 `CryptoProvider`（同 `gensokyo-storage` 的
-    /// `idmap/http_remote.rs` spawn 预检口径）：reqwest 0.13.5 无 provider 时
+    /// `idmap/http_remote.rs` spawn 预检标准）：reqwest 0.13.5 无 provider 时
     /// `Client::builder().build()` 直接 **panic**（`async_impl/client.rs:2501`）而非
     /// 返回 `Err`，workspace 又是 `panic = "abort"`（根 `Cargo.toml`）——库嵌入方
     /// （`main.rs` 文档路径）配 `lotus=true` 会在 boot 期终止进程。provider 未安装时
@@ -235,14 +235,14 @@ fn lotus_request_url(port_value: &str, force_ssl: bool, server_dir: &str) -> Str
 
 /// token 计算（Go `shorturl.go:152-154`）：`hex(HMAC-SHA256(key=password, msg=长链))`，
 /// 与服务端 `crate::http_api::is_valid_token` 同用 `ring::hmac::HMAC_SHA256` +
-/// [`gensokyo_storage::hex_lower`]（服务端的自指比较口径是 Go 缺陷的忠实移植，与本客户端
+/// [`gensokyo_storage::hex_lower`]（服务端的自指比较标准是 Go 缺陷的忠实移植，与本客户端
 /// 无关——Go 两端从来就不同串，密码非空时服务端恒 400、mint 恒空串，本包按 Go 行为对齐）。
 fn lotus_token(password: &str, long_url: &str) -> String {
     let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, password.as_bytes());
     hex_lower(ring::hmac::sign(&key, long_url.as_bytes()).as_ref())
 }
 
-/// `application/x-www-form-urlencoded` 值编码（Go `url.QueryEscape` 口径：字母数字与
+/// `application/x-www-form-urlencoded` 值编码（Go `url.QueryEscape` 标准：字母数字与
 /// `-_.~` 原样、空格 `+`、其余 `%XX` 大写十六进制；服务端按标准 urlencoded 解码）。
 fn form_encode(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
@@ -278,7 +278,7 @@ pub async fn transform(text: &str, cfg: &Settings, mint: Option<&UrlMint>) -> Ur
             qr_urls: Vec::new(),
         };
     }
-    // Go `net.ParseIP` 口径：带端口的字符串不是 IP（Rust `IpAddr` 解析同口径）。
+    // Go `net.ParseIP` 标准：带端口的字符串不是 IP（Rust `IpAddr` 解析同标准）。
     let is_ip = cfg.get_server_dir().parse::<IpAddr>().is_ok();
     let hide_ip = is_ip && !cfg.get_visible_ip();
     let to_qr = cfg.get_url_to_qrimage();
@@ -350,12 +350,12 @@ mod tests {
 
     use gensokyo_storage::short_url::hashed_code;
 
-    /// 生产入口用的 URL（xurls T1 金样已验证能被 `find_urls` 扫到）。
+    /// 生产入口用的 URL（xurls T1 标准答案样例已验证能被 `find_urls` 扫到）。
     const URL1: &str = "http://a.com";
     const URL2: &str = "https://b.org/p";
 
     fn base_settings() -> Settings {
-        // 测试构造沿用 webhook.rs 的 pub 字段直改口径（结构体更新语法过 clippy）。
+        // 测试构造沿用 webhook.rs 的 pub 字段直改标准（结构体更新语法过 clippy）。
         Settings {
             transfer_url: true,
             server_dir: "example.com".to_owned(),
@@ -462,7 +462,7 @@ mod tests {
     #[tokio::test]
     async fn inplace_replacement_keeps_surrounding_text() {
         // Go 的 ReplaceAllStringFunc 语义：URL 删空，周围一个字符都不多动。
-        // 含全角括号紧邻（xurls 金样口径：（https://a.com/x）只取括号内的 URL）与多字节
+        // 含全角括号紧邻（xurls 标准答案样例标准：（https://a.com/x）只取括号内的 URL）与多字节
         // 中文混排，逐 span 替换后偏移不错位。
         let mut settings = base_settings();
         settings.url_to_qrimage = true;
@@ -521,7 +521,7 @@ mod tests {
         let settings = lotus_settings(&stub.port(), "");
         let mint = UrlMint::Lotus(LotusMint::try_new().expect("构造 lotus client"));
         const EXPECTED: &str = "看 https://s.cn/x9 好";
-        // 连接层重试（环境缓解，非产品行为；同 tests/url_pipeline.rs 的 P70 口径）：
+        // 连接层重试（环境缓解，非产品行为；同 tests/url_pipeline.rs 的 P70 标准）：
         // 每轮前清空 stub 记录，最后一轮仍被掐断就按原诊断失败。
         let mut attempt = 0u64;
         let result = loop {
@@ -554,8 +554,8 @@ mod tests {
 
     #[test]
     fn local_link_error_keeps_go_dangling_base() {
-        // 真库（tempfile + redb）的 create 没有对外可触发的错误路径，错误口径在纯映射
-        // 函数上断言。**Go 缺陷照抄（同 HTTP 无 token 口径，修复另立任务）**：
+        // 真库（tempfile + redb）的 create 没有对外可触发的错误路径，错误标准在纯映射
+        // 函数上断言。**Go 缺陷照抄（同 HTTP 无 token 标准，修复另立任务）**：
         // GenerateShortURL 失败返回 "" 后调用方仍无条件拼 base+"/url/"+code →
         // 替换文本是悬空链接而不是空串（message_parser.go:1784-1789）。
         let err = StorageError::RetriesExhausted("测试注入".to_owned());
@@ -595,7 +595,7 @@ mod tests {
 
     /// 连接层失败指纹（环境缓解，非产品行为）：本机安全软件会间歇性中止环回 TCP
     /// 连接，stub 连请求行都收不到（或不完整，已在 `handle_conn` 里丢弃）。产品侧
-    /// `LotusMint::mint` 按 Go 口径把发送失败吞成空串（`tracing::warn` 不回调用方），
+    /// `LotusMint::mint` 按 Go 标准把发送失败吞成空串（`tracing::warn` 不回调用方），
     /// 用例能观测到的连接层信号只剩「操作失败 + stub 没收到完整 `POST /url`」。
     /// stub 正常收下完整请求后的失败（非 200 / JSON 坏 / 缺 shortURL）是业务错误，
     /// 本判据不成立，不重试。
@@ -603,7 +603,7 @@ mod tests {
         failed && stub.requests().is_empty()
     }
 
-    /// `rustls-no-provider` 口径（media/runtime dev-dep 注释同款）：构建 reqwest Client
+    /// `rustls-no-provider` 标准（media/runtime dev-dep 注释同款）：构建 reqwest Client
     /// 纯 HTTP 也需要进程级 provider，测试里自行安装（生产由二进制 startup 装）。
     fn ensure_crypto_provider() {
         let _ = rustls::crypto::ring::default_provider().install_default();
@@ -768,7 +768,7 @@ mod tests {
         assert_eq!(mint.mint(URL1, &settings).await, "");
     }
 
-    // ---------- 手写 HTTP stub（沿用 idmap/http_remote.rs 测试的口径） ----------
+    // ---------- 手写 HTTP stub（沿用 idmap/http_remote.rs 测试的标准） ----------
 
     /// 测试专用端口分配器：http_remote 同款的专用段（20000–32767），从 22000 起避开
     /// idmap stub 的占位段；bind 失败递增重试。
@@ -828,7 +828,7 @@ mod tests {
         }
 
         /// 清空已记录请求：连接层重试前调用，避免上一轮的残缺条目污染「恰好一次
-        /// POST /url」与请求体断言（同 storage `retry_seq` 的 P70 口径）。
+        /// POST /url」与请求体断言（同 storage `retry_seq` 的 P70 标准）。
         fn clear(&self) {
             self.requests.lock().unwrap().clear();
         }

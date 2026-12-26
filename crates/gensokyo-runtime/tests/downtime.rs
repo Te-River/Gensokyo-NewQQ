@@ -1,6 +1,6 @@
 //! `downtime_message` 兜底回复（P26，Go `Processor/Processor.go:374-399`）。
 //!
-//! 触发口径：`!http_only_bot` + 没有任何 OneBot 下游订阅者 + `downtime_message` 非空，
+//! 触发标准：`!http_only_bot` + 没有任何 OneBot 下游订阅者 + `downtime_message` 非空，
 //! 且事件是 @ 机器人的群消息或单聊消息。回复形态与 Go 一致：被动消息
 //! （`msg_id` = 原始消息 ID、`msg_seq = 1`、`msg_type = 0`），失败只 warn。
 

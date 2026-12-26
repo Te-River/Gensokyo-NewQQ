@@ -151,7 +151,7 @@ impl Runtime {
     ///
     /// 建好（或复用）后一并挂进 [`ActionContext`]：`delete_msg` / `[CQ:reply]` 要把发送回执里的
     /// 虚拟号反查回真实 ID，而 handler 捕获的是注册时的 `Arc<ActionContext>`，只能整份重建再重注册
-    /// （与 [`Runtime::attach_idmap_inner`] 同口径）。
+    /// （与 [`Runtime::attach_idmap_inner`] 同标准）。
     fn attach_echo(state: AppState) -> AppState {
         let state = if state.echo().is_some() {
             state
@@ -300,9 +300,9 @@ impl Runtime {
     /// 本处只固化**变体**：`lotus` 在重启表内（`gensokyo-config/src/diff.rs`），热改它
     /// 本就整体冻结快照，固化无可观测差异。mint 的拼接参数（`server_dir` / `port` /
     /// `force_ssl` / `lotus_password`）由 [`crate::url_pipeline::UrlMint::mint`] 逐调用
-    /// 现读 live 快照，与 Go `GenerateShortURL` 每次 `config.GetXxx()` 同口径——其中
+    /// 现读 live 快照，与 Go `GenerateShortURL` 每次 `config.GetXxx()` 同标准——其中
     /// `port`、`force_ssl` 不在重启表内，固化会让热改后每次 mint 都打旧端口而必然失败。
-    /// 残留差异只剩 config 层既有口径：Go 重启项变更会**自动重启**
+    /// 残留差异只剩 config 层既有标准：Go 重启项变更会**自动重启**
     /// （`config/config.go:166-173`），Rust 需手动重启。已注入时原样返回（测试先注入
     /// 临时库）。
     fn attach_url_mint(state: AppState) -> AppState {
@@ -392,7 +392,7 @@ impl Runtime {
         // 锚定 uptime 起点：Go 在包初始化时记 `mylog.StartTime`，这里贴近进程启动（幂等）。
         gensokyo_core::telemetry::metrics::mark_start();
         // Go `main.go:167-169`：配置加载后、任何数据库打开前完成 idmap 族路径解析 / 可达性
-        // 探测 / 迁移裁决。失败按 Go `Fatalf` 口径拒绝启动——绝不静默回退本地，避免本地与
+        // 探测 / 迁移裁决。失败按 Go `Fatalf` 标准拒绝启动——绝不静默回退本地，避免本地与
         // 目标两侧数据分叉。
         let boot_settings = state.config().snapshot();
         if let Err(err) = db_location::setup(
@@ -490,7 +490,7 @@ impl Runtime {
             crate::upload_http::router(state.clone(), idmap_grpc.is_none() && !idmap_remote);
 
         // 短链库（Go `url.init()` 打开 `gensokyo.db`，失败 `panic`）：打不开只 warn，
-        // `/url` 的 handler 回 500，其余功能照常——与各 `attach_*` 的口径一致。
+        // `/url` 的 handler 回 500，其余功能照常——与各 `attach_*` 的标准一致。
         let short_url = crate::http_api::short_url_router(state.clone());
 
         // 先把两个 listener 都绑好再 spawn：任一绑定失败时，已绑定的 socket 随局部变量
@@ -1164,7 +1164,7 @@ fn idmap_grpc_bind(settings: &Settings) -> Result<Option<String>, String> {
     let port = settings.get_lotus_grpc_port();
     let port = u16::try_from(port)
         .map_err(|_| format!("lotus_grpc_port={port} 不是合法端口（0~65535）"))?;
-    // Go 的 `":port"` 监听全接口；这里显式写 `0.0.0.0`，与正向 WS 的绑定口径一致。
+    // Go 的 `":port"` 监听全接口；这里显式写 `0.0.0.0`，与正向 WS 的绑定标准一致。
     Ok(Some(format!("0.0.0.0:{port}")))
 }
 
@@ -1173,7 +1173,7 @@ fn idmap_grpc_bind(settings: &Settings) -> Result<Option<String>, String> {
 ///
 /// 返回 `None` 表示没起来（idmap 未装配 / 监听失败）：调用方据此继续挂载本地 `/getid`，
 /// 否则被隐藏的这条路由会连同 gRPC 一起消失。Go 该分支监听失败直接 `Fatalf`；这里与其它
-/// attach 口径一致，可选能力失败只 `warn`。
+/// attach 标准一致，可选能力失败只 `warn`。
 ///
 /// # 与 Go 的差异
 ///
@@ -1376,7 +1376,7 @@ fn attach_grpc_remote(store: IdMapStore, settings: &Settings) -> (IdMapStore, bo
 /// 端口语义映射：Go 的主服务器 `r` ↔ Rust 主 listener（正向 WS，`/uploadpic*` / `/getid`
 /// 挂在其上，见 [`crate::upload_http`] 模块文档）。`enable_ws_server=false` 时主 listener
 /// 缺席，主路由落 HTTP API 端口——`http_address` 对应 Go 的 `hr`，不受 lotus 影响，
-/// `backup_port` 只替换 `port` 的用途。空/非法值的口径与 `port` 一致：不另设校验，
+/// `backup_port` 只替换 `port` 的用途。空/非法值的标准与 `port` 一致：不另设校验，
 /// 原样交给绑定层处理。
 fn main_listener_port(settings: &Settings) -> &str {
     if settings.get_lotus() {

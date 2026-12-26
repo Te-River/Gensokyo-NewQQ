@@ -81,7 +81,7 @@ saphyr = "0.2.2"
 
 # 存储
 redb = "4.4.0"
-# 行号派生：Go `idmap.GenerateRowID` 用 MD5，虚拟行号迁移/对拍必须逐位一致
+# 行号派生：Go `idmap.GenerateRowID` 用 MD5，虚拟行号迁移/交叉核对必须逐位一致
 # 关闭默认特性：只需要摘要核心，不需要 oid（const-oid）与 alloc
 md-5 = { version = "0.11.0", default-features = false }
 # JSONL 导入器的整文件校验（`end` 行的 sha256）：rust-embed-utils 已把它带进依赖图
@@ -146,9 +146,9 @@ opt-level = 3
 strip = "symbols"
 panic = "abort"
 
-# bench 与 release 同档：基准必须测发布口径的优化等级，否则数字没有意义。
+# bench 与 release 同档：基准必须测发布标准的优化等级，否则数字没有意义。
 # 不写 panic = "abort"：cargo 对 bench profile 直接忽略该字段并打 warning，
-# 基准口径的展开语义由 `cargo bench` 自己决定（与 release 的差别仅此一项）。
+# 基准配置的展开语义由 `cargo bench` 自己决定（与 release 的差别仅此一项）。
 [profile.bench]
 lto = "fat"
 codegen-units = 1

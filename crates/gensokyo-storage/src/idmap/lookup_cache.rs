@@ -32,7 +32,7 @@ use std::time::{Duration, Instant};
 /// 缓存键：两类纯读各一种。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) enum LookupKey {
-    /// 归一化身份 key（`openid:QQ:<AppID>:<raw>` / `ruin:…` / `raw:…`）。
+    /// 统一转换身份 key（`openid:QQ:<AppID>:<raw>` / `ruin:…` / `raw:…`）。
     Identity(String),
     /// 十进制 vUIN。
     Vuin(i64),

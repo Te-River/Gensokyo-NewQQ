@@ -9,12 +9,12 @@
 //! - **只读响应头**：请求带 `Range: bytes=0-0`，拿到响应立即丢弃正文；出站只需要 URL。
 //! - **逐跳手动跟随**：必须先关掉 `reqwest` 的自动重定向，才能对每一跳目标做 SSRF 判定。
 //! - **每跳校验**：只允许 http(s)；host 解析不出、或解析到私有 / 回环 / 链路本地地址即拒绝
-//!   （域名先解析、逐个 IP 判定，解析失败也拒绝）。口径同 Go `isPrivateOrLoopback`，
+//!   （域名先解析、逐个 IP 判定，解析失败也拒绝）。标准同 Go `isPrivateOrLoopback`，
 //!   另加 `0.0.0.0` / `::`（Go 未列，属于更严格的补充）。IP 判定复用
 //!   `gensokyo_core::net`（RFC1918 + 可组合的回环 / 链路本地 / 未指定 / ULA）；
 //!   短链校验只用 RFC1918，是刻意差异（它要逐字节对齐 Go 的放行行为），见该模块文档。
 //! - **上限**：最多跟随 [`MAX_REDIRECTS`] 跳，整链总超时 [`RESOLVE_TIMEOUT`]。
-//! - **必须真的发生重定向**：末跳 2xx 且地址与入参不同才算成功（Go 同口径；把原短链交回去
+//! - **必须真的发生重定向**：末跳 2xx 且地址与入参不同才算成功（Go 同标准；把原短链交回去
 //!   没有意义，交给调用方走降级语义）。
 //!
 //! # 残余风险
@@ -44,10 +44,10 @@ const SHORT_LIVED_HOST_SUFFIXES: &[&str] = &["chatglm.cn"];
 /// 通用下载路径（`fetch::HttpTransport`）共用同一上限。
 pub(crate) const MAX_REDIRECTS: usize = 5;
 
-/// 整条解析链的总超时（Go `resolveTimeout` 是 10s，这里按 P25 口径收紧到 5s）。
+/// 整条解析链的总超时（Go `resolveTimeout` 是 10s，这里按 P25 标准收紧到 5s）。
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// `Range` 头：图床至多回 1 字节，正文一个字节都不读（Go `ResolveRedirectURL` 同口径）。
+/// `Range` 头：图床至多回 1 字节，正文一个字节都不读（Go `ResolveRedirectURL` 同标准）。
 const RANGE_HEADER_VALUE: &str = "bytes=0-0";
 
 /// 一次不跟随重定向的响应，只需要状态码与 `Location`。
@@ -168,7 +168,7 @@ fn url_host(raw: &str) -> Option<String> {
 /// 把短签名外链解析为末跳直链；任何失败（SSRF 拒绝 / 超时 / 跳数超限 / 末跳非 2xx /
 /// 未发生重定向）一律返回 `None`，由调用方保留原 URL。
 ///
-/// `probe` 是网络出口的接缝；生产用 [`LazyHttpProbe`]。
+/// `probe` 是网络出口的衔接处；生产用 [`LazyHttpProbe`]。
 pub async fn resolve_redirect(probe: &dyn RedirectProbe, raw: &str) -> Option<String> {
     tokio::time::timeout(RESOLVE_TIMEOUT, follow(probe, raw))
         .await
@@ -311,7 +311,7 @@ pub(crate) mod fixtures {
             self
         }
 
-        /// 预置 `host` 解析失败（SSRF 口径：解析失败即拒绝）。
+        /// 预置 `host` 解析失败（SSRF 标准：解析失败即拒绝）。
         pub(crate) fn fail_resolve(self, host: &str) -> Self {
             self.failures.lock().unwrap().push(host.to_owned());
             self

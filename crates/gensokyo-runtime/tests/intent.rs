@@ -1,6 +1,6 @@
 //! `text_intent` → botgo intent 位（[`gensokyo_runtime::IntentPlan`]）。
 //!
-//! 口径来源：Go `main.go:316-353`（名字 → handler → `RegisterHandlers` 换位）与
+//! 标准来源：Go `main.go:316-353`（名字 → handler → `RegisterHandlers` 换位）与
 //! `main.go:333-340` / `913-955`（`discover_unknown_events` / 摘位策略）。
 
 mod support;

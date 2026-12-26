@@ -28,7 +28,7 @@
 //! `get_friend_list` 的 `user_id` 是表内原串，Go 不做虚拟号转换，这里恒按 JSON 字符串输出
 //! （不读 `string_ob11`）。`get_stranger_info` / `send_like` 的 `user_id` 回填请求值（虚拟号
 //! 形态由配置 `string_ob11` 决定），真实 `user_openid` 放在附加字段 `user_openid` 里——与
-//! [`crate::group`] 的成员信息同一口径。
+//! [`crate::group`] 的成员信息同一标准。
 
 use std::sync::Arc;
 
@@ -290,7 +290,7 @@ mod tests {
         "{\"kind\":\"end\",\"lines\":4,\"sha256\":\"876211fa563c7b6a732c0b3178dd008929c86e8778d31dbf812f1cd3769a3fb3\"}\n",
     );
 
-    /// 全新 idmap 存储（临时目录唯一后缀；与 `group_admin` 测试同口径）。
+    /// 全新 idmap 存储（临时目录唯一后缀；与 `group_admin` 测试同标准）。
     fn fresh_store(tag: &str) -> Arc<IdMapStore> {
         static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
@@ -350,7 +350,7 @@ mod tests {
 
     #[test]
     fn friend_list_without_idmap_still_returns_ok() {
-        // 未装配 idmap：Go 无此态（库恒存在），这里按同一降级口径——warn 后
+        // 未装配 idmap：Go 无此态（库恒存在），这里按同一降级标准——warn 后
         // retcode=0 + `"data":null`，不打 1500
         let (context, api) = context();
         let handler = GetFriendListHandler::new(context);

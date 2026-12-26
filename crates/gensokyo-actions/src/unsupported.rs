@@ -18,7 +18,7 @@
 //!
 //! [`crate::group_admin::RETCODE_ACTION_UNSUPPORTED`]（`100`）留给「Go 也明确回 100」的两个写操作
 //! （`set_group_whole_ban` / `set_group_card`）。本模块的 action 在 Go 里**根本没有实现**，
-//! 与 [`crate::users`] 的同名项同一口径：`1500` + 一句说明，不伪造空数据。
+//! 与 [`crate::users`] 的同名项同一标准：`1500` + 一句说明，不伪造空数据。
 //!
 //! # 参数先于 1500
 //!
@@ -122,7 +122,7 @@ pub(crate) fn unsupported(request: &ActionRequest<Value>, message: &str) -> Acti
 
 /// 参数校验（`# 1400`）通过后回 `1500` 的公共流程：先校验再报「功能不存在」。
 ///
-/// `params` 缺失 / `null` 视为空对象（与 [`params_or_empty`] 同口径），供
+/// `params` 缺失 / `null` 视为空对象（与 [`params_or_empty`] 同标准），供
 /// [`crate::panels`] 与 [`crate::interaction`] 中「端点未落地」的 action 共用。
 pub(crate) fn checked_unsupported(
     request: &ActionRequest<Value>,

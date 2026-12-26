@@ -203,7 +203,7 @@ fn settings_mount(content: &str) -> SettingsMount {
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
-        // 文档标记与 null 标量不算内容（与 [`crate::loader`] 的空文档判定同口径）：
+        // 文档标记与 null 标量不算内容（与 [`crate::loader`] 的空文档判定同标准）：
         // 只有它们的文件仍然可以先补外壳。
         if matches!(trimmed, "---" | "..." | "null" | "Null" | "NULL" | "~") {
             continue;
@@ -240,7 +240,7 @@ struct KeyBlock {
     lines: Vec<String>,
 }
 
-/// 按缩进切出模板的 `settings` 直接子项块（Go `extractMissingConfigLines` 的整块口径）。
+/// 按缩进切出模板的 `settings` 直接子项块（Go `extractMissingConfigLines` 的整块标准）。
 fn settings_child_blocks(template: &str) -> Vec<KeyBlock> {
     let lines: Vec<&str> = template.lines().collect();
     let mut blocks = Vec::new();
@@ -284,7 +284,7 @@ fn settings_child_blocks(template: &str) -> Vec<KeyBlock> {
 /// 文件里出现过的 YAML key 集（Go `extractKeysFromString`：非注释行冒号前、去空白）。
 ///
 /// 与 Go 一样按"任意缩进"收集，因此深层子 key 的同名出现也会让顶层 key 被当成已存在——
-/// 这是 Go 的既有判定口径，保留以免追加出重复块。
+/// 这是 Go 的既有判定方式，保留以免追加出重复块。
 fn extract_keys(content: &str) -> HashSet<String> {
     let mut keys = HashSet::new();
     for line in content.lines() {
@@ -578,7 +578,7 @@ mod tests {
         );
     }
 
-    /// 纯注释文件与空文件同口径，但注释一个字节都不能丢；原文件没有结尾换行时外壳要另起一行。
+    /// 纯注释文件与空文件同标准，但注释一个字节都不能丢；原文件没有结尾换行时外壳要另起一行。
     #[test]
     fn comment_only_file_gets_the_shell_and_keeps_comments() {
         let dir = tempfile::tempdir().expect("临时目录");

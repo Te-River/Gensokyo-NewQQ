@@ -14,7 +14,7 @@
 //! Go 的 `CreateHandleValidationSafe` **每条**请求都校验 `X-Signature-Ed25519`（hex）+
 //! `X-Signature-Timestamp`，待签串是 `timestamp ‖ body`；校验失败（含缺 header）回
 //! `401 {"error":"Invalid signature"}`。Go 没有开关：`main.go:527` 无条件
-//! `server.InitPrivateKey(conf.Settings.ClientSecret)`。这里同口径、始终校验。
+//! `server.InitPrivateKey(conf.Settings.ClientSecret)`。这里同标准、始终校验。
 //!
 //! - 密钥派生照抄 `server.InitPrivateKey`：`seed = client_secret` 反复自我拼接到 ≥32 字节
 //!   后取前 32 字节（**不是** sha256(client_secret)），再作为 ed25519 seed。
@@ -47,7 +47,7 @@
 //!   `http.Transport` 也不从 Header 复制这三个（由请求对象重算），线上结果一致；
 //!   非 UTF-8 的 header 值直接跳过（[`HttpRequest`] 的头值是 `String`）。
 //! - 传输构建失败（二进制未安装 rustls CryptoProvider）只 warn 一次，转发静默不启动；
-//!   生产路径由 `gensokyo-bin` 启动时安装 provider（与 post_url 上报同口径）。
+//!   生产路径由 `gensokyo-bin` 启动时安装 provider（与 post_url 上报同标准）。
 //!
 //! # 其他差异
 //!
@@ -102,7 +102,7 @@ const OVERRIDE_HEADERS: [&str; 3] = ["host", "content-length", "transfer-encodin
 /// Go `unionWebhookHTTPClient` 的 `Timeout`（`main.go:1045`）。
 const UNION_FANOUT_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// webhook 路由；`webhook_path` 的判定与归一化在 [`crate::boot::Runtime`]。
+/// webhook 路由；`webhook_path` 的判定与统一转换在 [`crate::boot::Runtime`]。
 pub(crate) fn router(state: AppState, path: &str) -> Router {
     Router::new().route(path, post(handle)).with_state(state)
 }
@@ -259,7 +259,7 @@ fn derive_key_pair(secret: &str) -> Option<Ed25519KeyPair> {
     Ed25519KeyPair::from_seed_unchecked(&seed).ok()
 }
 
-/// Go `validateSignatureBody`（`webhook.go:163-196`）的同口径实现。
+/// Go `validateSignatureBody`（`webhook.go:163-196`）的同标准实现。
 fn verify_signature(
     keys: &Ed25519KeyPair,
     headers: &HeaderMap,

@@ -11,7 +11,7 @@
 //! `delete_msg` 的**参数翻译与 ID 还原**已完整实现并接到上游；`get_msg` / `get_forward_msg`
 //! 只有参数翻译，缺官方端点。
 //!
-//! # message_id 口径（对齐 Go `DeleteMsg`）
+//! # message_id 标准（对齐 Go `DeleteMsg`）
 //!
 //! `string_ob11 = true` 时请求里的 `message_id` 就是真实消息 ID，原样透传；否则它是虚拟号，
 //! 按两条来源依次反查：本进程发送成功的消息登记在 echo 行号反表（Go `StoreCacheInMemory` →
@@ -442,7 +442,7 @@ mod tests {
         assert!(api.calls().is_empty());
     }
 
-    /// 全新 idmap 存储（临时目录唯一后缀；与 `users` 测试同口径）。
+    /// 全新 idmap 存储（临时目录唯一后缀；与 `users` 测试同标准）。
     fn fresh_store(tag: &str) -> Arc<IdMapStore> {
         use std::sync::atomic::{AtomicUsize, Ordering};
 

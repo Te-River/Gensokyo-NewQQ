@@ -11,7 +11,7 @@
 //! `handlers/retry_policy.go`（`MaxAttempts = 3`、只对投递超时重试、`Backoff(attempt) =
 //! attempt × 1s`），由 `postGroupMessageWithRetry` / `postC2CMessageWithRetry` 使用。因此：
 //! - [`RateLimiter`]、[`should_retry`]、[`backoff`] 是**活路径**，被
-//!   [`crate::deferred::send_body`]（发送唯一收口）直接调用；
+//!   [`crate::deferred::send_body`]（发送唯一收敛修复）直接调用；
 //! - [`SendQueue`] 逐条对齐 `queue.go` 的 worker 语义并给全生命周期（[`SendQueue::close`] ↔
 //!   Go `Queue.Close`），但**默认不启动**——与 Go 同构，启动与否是独立决定，不是本模块的默认
 //!   行为（见 `reports/refactor/17-go-rust-parity.md` 的 B5 条目）。
@@ -29,7 +29,7 @@ use tokio::time::Instant;
 /// `send_delay` 缺省 / 兜底值：Go `StartWorker` 的 `delay <= 0 → 300ms`。
 pub const DEFAULT_SEND_DELAY: Duration = Duration::from_millis(300);
 
-/// 令牌生成速率（Go `rate.NewLimiter(rate.Limit(5), 10)`，按 QQ 官方约 5qps 的频控口径）。
+/// 令牌生成速率（Go `rate.NewLimiter(rate.Limit(5), 10)`，按 QQ 官方约 5qps 的频控标准）。
 pub const QPS: f64 = 5.0;
 
 /// 令牌桶容量（突发允许量，Go 同上 10）。
@@ -156,7 +156,7 @@ impl RateLimiter {
     }
 }
 
-/// `SendQueue` worker 的可调参数；[`QueueOptions::default`] 即 Go 口径。
+/// `SendQueue` worker 的可调参数；[`QueueOptions::default`] 即 Go 标准。
 #[derive(Debug, Clone, Copy)]
 pub struct QueueOptions {
     /// 每条发送前的间隔（Go `StartWorker` 的 `delay`）。
@@ -217,7 +217,7 @@ impl<T: Clone + Send + 'static> SendQueue<T> {
     /// 启动一个 worker 并返回队列句柄与 worker 任务句柄（后者等价 Go `Queue.Wait` 的等待点）。
     ///
     /// `process` 是真正的发送动作：返回 `Ok(message_id)` 即成功，`Err` 走重试。与 Go 一样，
-    /// 队列本身不判断错误类型——重试口径由调用方在 `process` 里决定（活路径用
+    /// 队列本身不判断错误类型——重试标准由调用方在 `process` 里决定（活路径用
     /// [`should_retry`]，只重试投递超时）。
     pub fn spawn<F, Fut>(options: QueueOptions, process: F) -> (Self, JoinHandle<()>)
     where

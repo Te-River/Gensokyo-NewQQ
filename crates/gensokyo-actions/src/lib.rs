@@ -7,10 +7,10 @@
 //! | [`send`] | — | 参数解析 + 出站计划构建：`params` → [`send::SendRequest`]（[`send::SendTarget`] + [`send::MessageOut`]）。`message` 支持 CQ 字符串、消息段数组与单个消息段对象，CQ 解析复用 `gensokyo_protocol` 的 [`gensokyo_protocol::MessageContent`] / [`gensokyo_protocol::OutboundPlan`]；[`send::SendRequest`] 支持序列化 → 反序列化往返，runtime 据此还原计划。 |
 //! | [`handler`] | `send_group_msg`（别名 `send_to_group`）、`send_private_msg`、`send_msg`、`send_group_msg_async`、`send_private_msg_async`、`send_msg_async` | 规划型 [`gensokyo_protocol::Handler`]：成功时返回 `"deferred": true` 的计划，**不发送**；参数缺失 / 非法返回 `retcode = 1400`。三个 `*_async` 与同步版共用同一套规划函数，响应形状逐字段一致。 |
 //! | [`group`] | `get_group_info`、`get_group_member_info`、`get_group_member_list`、`set_group_ban`（别名 `get_group_ban`）、`get_group_bot_state`、`get_group_join_request_list` | 真正调用 QQ 上游的查询 / 管理 action，经 [`qqapi::QqApi`] 抽象，成功回 `data`，参数错误 `1400` / 上游错误 `1500`。 |
-//! | [`group_admin`] | `set_group_whole_ban`（别名 `get_group_whole_ban`）、`set_group_card`、`set_group_kick`、`set_group_leave`、`get_group_list` | 群管理：前两个照 Go 口径固定回 `retcode = 100`（官方无写入路径），`set_group_kick` 走 `POST /v2/groups/{gid}/batch_remove_members`，`set_group_leave` 无官方端点回 `1500`，`get_group_list` 用 idmap 枚举已注册群 + 逐群群信息聚合。 |
+//! | [`group_admin`] | `set_group_whole_ban`（别名 `get_group_whole_ban`）、`set_group_card`、`set_group_kick`、`set_group_leave`、`get_group_list` | 群管理：前两个照 Go 标准固定回 `retcode = 100`（官方无写入路径），`set_group_kick` 走 `POST /v2/groups/{gid}/batch_remove_members`，`set_group_leave` 无官方端点回 `1500`，`get_group_list` 用 idmap 枚举已注册群 + 逐群群信息聚合。 |
 //! | [`messages`] | `delete_msg`、`get_msg`、`get_forward_msg` | `delete_msg` 走官方撤回端点（群 `DELETE /v2/groups/{gid}/messages/{mid}`、C2C `/v2/users/{uid}/messages/{mid}`）；`get_msg` / `get_forward_msg` 官方无端点回 `1500`。 |
 //! | [`users`] | `get_friend_list`、`get_stranger_info`、`send_like` | 好友列表直读 idmap `user_info` 表（P64a 读侧对齐，空态 `data: null` 同 Go）；资料 / 点赞官方无端点回 `1500`。 |
-//! | [`media`] | `get_image`、`get_record` | 纯本地：`file://` 归一成本地路径、其余原样回填进 `{"file": …}`；缺 `file` 回 `1400`。 |
+//! | [`media`] | `get_image`、`get_record` | 纯本地：`file://` 统一转成本地路径、其余原样回填进 `{"file": …}`；缺 `file` 回 `1400`。 |
 //! | [`system`] | `set_restart`、`clean_cache`、`get_cookies`、`get_csrf_token`、`get_credentials` | 运行控制 / 凭证：前两个只记审计日志并回 `{"code": 0}`（不重启、不清缓存），后三个回空凭证。 |
 //! | [`unsupported`] | `get_group_at_all_remain`、`set_group_name`、`set_group_admin`、`set_group_special_title`、`set_group_remark`、`set_qq_profile`、`get_qq_profile`、`get_group_system_msg`、`get_online_clients` | 无上游端点的 action：参数照 OneBot 契约校验后回 `1500`；`get_online_clients` 例外，逐字段照抄 Go 的本地回执 `{"clients": [], "tiny_id": 0}`。 |
 //! | [`panels`] | `create_panel`、`set_panel`、`delete_panel`、`get_panel`、`get_panel_list`、`set_panel_target`、`set_custom_menu`、`get_custom_menu`、`join_approval_strategy_*`（6 个） | 面板 / 自定义菜单 / 自动审批策略：全部走官方端点（`/v2/panels*`、`/v2/menu`、`/v2/groups/join_approval_strategy*`），参数错误 `1400` / 上游错误 `1500`。 |
@@ -71,10 +71,10 @@
 //!
 //! Go 的 `handlers/send_*_msg.go` 一个函数干完「解析 → 上传 → 发送 → 回写 echo」；这里把
 //! **参数解析与 JSON 形状**（可纯本地单测）和 **上游 I/O** 分开：前者在 [`send`] / [`group`] /
-//! [`group_admin`] / [`messages`] / [`users`]，后者只在 [`qqapi`] 一处收口，handler 通过
+//! [`group_admin`] / [`messages`] / [`users`]，后者只在 [`qqapi`] 一处收敛修复，handler 通过
 //! [`qqapi::ActionContext`] 拿依赖。echo 回填由 handler 原样带上（runtime 统一处理的语义不变）。
 
-/// `params` 的公共取值规则（ID 数字/字符串归一），供发送类与查询类共用。
+/// `params` 的公共取值规则（ID 数字/字符串统一转成），供发送类与查询类共用。
 mod params;
 /// 最小 RFC3339 工具（Unix 秒 ⇄ UTC 时间串）。
 mod rfc3339;

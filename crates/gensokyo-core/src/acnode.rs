@@ -519,7 +519,7 @@ mod tests {
         let acnode = scratch.load("*");
 
         assert_eq!(acnode.filter_in("ABC abc"), "ABC *");
-        // 全角字母不是半角字母（Go 不做归一化）
+        // 全角字母不是半角字母（Go 不做统一转换）
         assert_eq!(acnode.filter_in("ａｂｃ"), "ａｂｃ");
     }
 

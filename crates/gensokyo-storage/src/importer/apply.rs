@@ -32,7 +32,7 @@ enum Decision {
 
 /// 导入一条身份的最终决定。
 struct PlannedIdentity<'a> {
-    /// Go 归一化后的身份 key（原样入库，不再归一化）。
+    /// Go 统一转换后的身份 key（原样入库，不再统一转换）。
     key: &'a str,
     /// `vuin_to_identity` 的值（Go `identity.Raw`）。
     raw: &'a str,
@@ -199,7 +199,7 @@ fn resolve_conflict(
     Ok(vuin)
 }
 
-/// 新 vUIN 的取法跟随存储的 `hash_id`（与 Go `allocateVuinTx` 同一口径）。
+/// 新 vUIN 的取法跟随存储的 `hash_id`（与 Go `allocateVuinTx` 同一标准）。
 fn allocate_vuin(
     hash_id: bool,
     raw: &str,

@@ -39,7 +39,7 @@ pub enum Error {
     #[error("请求超时: {0:?}")]
     Timeout(Duration),
     /// SSRF 守卫拒绝：目标命中私网 / 回环 / 链路本地 / 未指定 / ULA，
-    /// 域名解析失败，或协议不在 http(s) 白名单（口径与 redirect 逐跳校验共用）。
+    /// 域名解析失败，或协议不在 http(s) 白名单（标准与 redirect 逐跳校验共用）。
     #[error("SSRF 守卫拒绝: {0}")]
     SsrfBlocked(String),
     /// 重定向次数超过上限（手动逐跳跟随，上限与 redirect 共用）。

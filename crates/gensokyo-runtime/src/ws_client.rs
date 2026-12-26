@@ -391,7 +391,7 @@ fn disable_error_chan(state: &AppState) -> bool {
 
 /// `heart_beat_interval` 秒 → 心跳间隔；非正数（未配置）用 [`DEFAULT_HEARTBEAT_INTERVAL`]。
 ///
-/// 反向 WS 与正向 WS 共用这一份配置口径。
+/// 反向 WS 与正向 WS 共用这一份配置标准。
 pub(crate) fn heartbeat_interval(settings: &Settings) -> Duration {
     let seconds = settings.get_heart_beat_interval();
     if seconds > 0 {
@@ -580,7 +580,7 @@ fn split_host_port(authority: &str) -> Result<(String, u16), String> {
 }
 
 /// 按 URL scheme 选代理：`ws` → `HTTP_PROXY`、`wss` → `HTTPS_PROXY`（Go `httpproxy` 把
-/// `ws`/`wss` 归一成 `http`/`https` 后再查表），`NO_PROXY` 命中时直连。
+/// `ws`/`wss` 统一转成 `http`/`https` 后再查表），`NO_PROXY` 命中时直连。
 fn proxy_for(env: &ProxyEnv, uri: &Uri) -> Result<Option<ProxyEndpoint>, String> {
     let (raw, default_port) = match uri.scheme_str() {
         Some("ws") => (env.http.as_deref(), 80),

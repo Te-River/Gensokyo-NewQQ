@@ -80,5 +80,5 @@ internal/infrastructure/config  →  Snapshot/Manager
 1. 生产接入（逐段 shadow-compare：parser → outbound → inbound → action → repository）
 2. 真实 QQ/OneBot 联调矩阵（V5）+ `docs/testing/manual-matrix.md`
 3. 稳定测试周期
-4. P13 破坏性删除 + P11 全局 getter 收口 + dead code 清理
+4. P13 破坏性删除 + P11 全局 getter 收敛修复 + dead code 清理
 5. Linux race gate + govulncheck（V3）

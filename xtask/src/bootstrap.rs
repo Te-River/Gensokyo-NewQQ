@@ -2,7 +2,7 @@
 //!
 //! 探测顺序 PATH（须通过版本比对）→ `<workspace>/.tools/`（本地缓存，gitignore）→ 按宿主平台从官方 URL
 //! 下载。下载/解压/校验全部走系统工具（curl + tar + certutil/sha256sum），不新增 cargo
-//! 依赖；`.tools/` 齐全时零网络。darwin / MSVC / android 不在引导范围，维持原报错口径。
+//! 依赖；`.tools/` 齐全时零网络。darwin / MSVC / android 不在引导范围，维持原报错标准。
 //! 版本钉死，可用 `GENSOKYO_ZIG_VERSION` / `GENSOKYO_CARGO_ZIGBUILD_VERSION` 覆盖
 //! （见 docs/rust-build.md）。
 

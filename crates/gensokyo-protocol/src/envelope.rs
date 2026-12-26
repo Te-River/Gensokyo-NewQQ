@@ -60,7 +60,7 @@ pub enum CompactData {
     /// 成功也是 `data:null`：Go `sendActionResult` 传的 `nil` Data 在 HTTP body 里没这个
     /// 键，WS 实发帧却有（`structToMap` → map marshal 剥不掉 `nil`；活体 E01/E11/E17/E21/
     /// E33/E43 六次复现）——所以本形态与 [`Self::Null`] 在线上同形，不省略 `data`
-    /// （D-a 口径修正：ad721dc 只给 failed 分支补了键）。
+    /// （D-a 标准修正：ad721dc 只给 failed 分支补了键）。
     Omit,
     /// `data` 恒在，取 handler 的返回值。
     AsIs,

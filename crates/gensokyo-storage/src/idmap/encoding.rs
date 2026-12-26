@@ -1,6 +1,6 @@
-//! 身份归一化与定长整数编码，逐条对齐 Go `idmap/map_service.go`。
+//! 身份统一转换与定长整数编码，逐条对齐 Go `idmap/map_service.go`。
 
-/// 归一化后的身份：`key` 写正表，`raw` 写反表与 `last_seen`。
+/// 统一转换后的身份：`key` 写正表，`raw` 写反表与 `last_seen`。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NormalizedIdentity {
     /// `identity_to_vuin` 的 key。
@@ -12,7 +12,7 @@ pub(crate) struct NormalizedIdentity {
 /// Go `ididentity.IsOpenID`：长度 32 即视为 OpenID。
 pub(crate) const OPENID_LEN: usize = 32;
 
-/// 归一化身份，等价 Go `normalizeIdentity`。
+/// 统一转换身份，等价 Go `normalizeIdentity`。
 ///
 /// - 先按 `uin` 隔离前缀剥离（Go `stripUinPrefix` / `uinPrefix`）；
 /// - `rUIN-<平台>-<序号>-<id>` 形式走 [`parse_ruin`]；

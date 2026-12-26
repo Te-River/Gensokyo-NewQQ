@@ -12,10 +12,10 @@
 //! **有意放宽的 Rust 侧超集**——Go 的 `int` / `int64` / `uint64` 字段额外接受带引号的
 //! 数字字符串（`"5"`）与整值浮点（`5.0`），这些输入 Go yaml.v3 会直接报错。Go 侧是
 //! `string` 的字段（如 `port`，`config.GetPortValue()` 直接返回该字符串）额外接受裸标量，
-//! 并按标量文本归一（`port: 5.0` → `"5.0"`、`port: true` → `"true"`），与 yaml.v3 对
+//! 并按标量文本统一转成（`port: 5.0` → `"5.0"`、`port: true` → `"true"`），与 yaml.v3 对
 //! string 字段保留原文的行为一致。实现分别是 [`de_i64_lenient`] / [`de_u64_lenient`] /
 //! [`de_string_lenient`]；切片字段（`[]int`、`[]string`、`[]int64`、`[]bool`）按元素严格
-//! 解析，与 M0 的 `ws_address` 口径一致。
+//! 解析，与 M0 的 `ws_address` 标准一致。
 
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -685,7 +685,7 @@ fn de_i64_lenient<'de, D: Deserializer<'de>>(deserializer: D) -> Result<i64, D::
         Text(String),
     }
 
-    // 显式 null（如 `log_level:` 空值）在 Go yaml.v3 里等同零值，这里同样归一为 0。
+    // 显式 null（如 `log_level:` 空值）在 Go yaml.v3 里等同零值，这里同样统一转成 0。
     let Some(raw) = Option::<Raw>::deserialize(deserializer)? else {
         return Ok(0);
     };
@@ -739,9 +739,9 @@ fn strip_numeric_underscores(text: &str) -> String {
     text.trim().replace('_', "")
 }
 
-/// 接受 YAML 字符串或裸标量（Go 侧是 `string`，但用户常把数字/布尔写成裸标量）并归一为字符串。
+/// 接受 YAML 字符串或裸标量（Go 侧是 `string`，但用户常把数字/布尔写成裸标量）并统一转成字符串。
 ///
-/// 归一规则：取 YAML 解析后的**规范化标量文本**——整数按十进制、浮点走 ryu（`5.0` 保留
+/// 统一转成规则：取 YAML 解析后的**规范化标量文本**——整数按十进制、浮点走 ryu（`5.0` 保留
 /// 一位小数）、布尔 `true`/`false`；`null` → `""`（Go 零值）；映射/序列写进 string 字段
 /// 一律报错（Go 同样报错）。引号字符串与 `1_000` 这类普通标量原样保留。
 ///
@@ -767,7 +767,7 @@ fn scalar_to_string(value: &serde_norway::Value) -> Result<String, String> {
     }
 }
 
-/// 嵌套结构体字段：显式 null 归一为默认值（Go yaml.v3 对 `cos:` 空值保留零值结构体）。
+/// 嵌套结构体字段：显式 null 统一转成默认值（Go yaml.v3 对 `cos:` 空值保留零值结构体）。
 fn de_default_on_null<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: Deserializer<'de>,
@@ -1116,7 +1116,7 @@ union_webhook:
 "#;
         let settings = parse_str(yaml).expect("解析失败");
 
-        // yaml.v3 把标量原文直接写进 string 字段：`5.0` 不得被归一成 `"5"`
+        // yaml.v3 把标量原文直接写进 string 字段：`5.0` 不得被统一转成 `"5"`
         assert_eq!(settings.port_value(), "5.0");
         assert_eq!(settings.title, "5");
         assert_eq!(settings.backup_port, "5.5");
@@ -1166,7 +1166,7 @@ msgid_ttl_seconds: -1_000
         assert_eq!(settings.app_id, 102_001_234);
         assert_eq!(settings.msgid_ttl_seconds, -1_000);
 
-        // 只去掉下划线，不改变其余校验口径：仍然只认十进制
+        // 只去掉下划线，不改变其余校验标准：仍然只认十进制
         assert!(parse_str("log_level: 1_0x0").is_err());
         assert!(parse_str("app_id: \"0x10\"").is_err());
     }

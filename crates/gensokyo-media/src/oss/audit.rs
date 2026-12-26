@@ -309,7 +309,7 @@ fn xml_int(body: &[u8], tag: &str) -> Option<i64> {
     text[start..end].trim().parse().ok()
 }
 
-/// 非 2xx 一律失败（三家 SDK 同口径）。
+/// 非 2xx 一律失败（三家 SDK 同标准）。
 fn ensure_success(status: u16) -> Result<()> {
     if (200..300).contains(&status) {
         Ok(())

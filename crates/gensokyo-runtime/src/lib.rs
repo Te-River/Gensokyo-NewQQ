@@ -32,10 +32,10 @@
 //! - [`boot::Runtime`]：以上四块与 M1h-a 的 listener 一起装配，全部由
 //!   [`RuntimeHandle::shutdown`] 收摊。
 //!
-//! # 入站金样回放
-//! - `tests/golden_inbound.rs`：以同仓 Go 侧 `Processor/testdata/inbound/` 的金样逐字段回归
-//!   [`inbound::Inbound`]（15 类事件，随 `cargo test` 自动跑，零 Go 依赖）。金样重生成命令、
-//!   `time` 归一化约定与新增事件类型的做法见该文件的模块文档。
+//! # 入站标准答案样例回放
+//! - `tests/golden_inbound.rs`：以同仓 Go 侧 `Processor/testdata/inbound/` 的标准答案样例逐字段回归
+//!   [`inbound::Inbound`]（15 类事件，随 `cargo test` 自动跑，零 Go 依赖）。标准答案样例重生成命令、
+//!   `time` 统一转换约定与新增事件类型的做法见该文件的模块文档。
 //!
 //! # 任务 #70：QQ 上游事件 WS 网关
 //! - [`gateway::GatewayClient`]：`GET /gateway/bot` → Hello → Identify/Resume → 心跳 +
@@ -75,7 +75,7 @@
 //!
 //! # P10 发送队列与限速（`messagequeue/`）
 //! - [`queue::RateLimiter`]：Go `GetRateLimiter` 的 5qps / burst 10 令牌桶 +
-//!   [`queue::WAIT_TIMEOUT`]（5s）；deferred 的发送收口在**每次群消息尝试**前取令牌
+//!   [`queue::WAIT_TIMEOUT`]（5s）；deferred 的发送收敛修复在**每次群消息尝试**前取令牌
 //!   （Go `send_group_msg.go:3065` 的唯一调用点），私聊不过桶（Go 同）。
 //! - 投递超时重试：[`queue::should_retry`] + [`queue::backoff`] 对齐 Go
 //!   `RetryPolicy{MaxAttempts: 3, Backoff: attempt × 1s}`，每次重试前按 Go 重取 `msg_seq`。
@@ -91,7 +91,7 @@
 //!   差异见该模块文档。
 //!
 //! # 未做项（后续里程碑）
-//! - 消息段：`array_value` 已生效（`message` 按 Go `ConvertToSegmentedMessage` 口径成段：
+//! - 消息段：`array_value` 已生效（`message` 按 Go `ConvertToSegmentedMessage` 标准成段：
 //!   正文只做整段切片 + `<@OpenID>` 哨兵展开，**不解析手打 CQ**），image / record /
 //!   ark / reply 段已按 `attachments` 与 `msg_elements` 产出（`inbound` 的
 //!   `image_segments` / `message_event_segments`）；**视频附件**仍不产段（Go M2-B 的
@@ -107,7 +107,7 @@
 //! - WebUI 与 Go 主服务器路由：M1h-a 的 WS 独立监听 `0.0.0.0:{port}`（Go 是挂在主服务器
 //!   同一端口上），后续里程碑合并。
 
-/// @全员：CQ / 字面标签归一 + 每群每自然日 1 次的计数限流。
+/// @全员：CQ / 字面标签统一转成 + 每群每自然日 1 次的计数限流。
 pub mod at_everyone;
 pub mod auth;
 pub mod boot;
