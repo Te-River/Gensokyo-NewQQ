@@ -38,7 +38,7 @@ func BuildSnapshot(data []byte) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := Migrate(root, CurrentSchemaVersion); err != nil {
+	if err := MigrateTree(root); err != nil {
 		return nil, err
 	}
 	var dto ConfigDTO

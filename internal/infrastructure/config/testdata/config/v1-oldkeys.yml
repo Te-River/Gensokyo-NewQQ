@@ -1,0 +1,34 @@
+version: 1
+settings:
+  app_id: 12345
+  uin: 10001
+  token: "old-token"
+  client_secret: "old-secret"
+  record_sampleRate: 24000
+  record_bitRate: 32000
+  No_White_Response: "没有这条指令"
+  AMsgRetryAsPMsg_Count: 50
+  enableChangeWord: true
+  defaultChangeWord: "*"
+  t_COS_BUCKETNAME: "test-bucket"
+  t_COS_REGION: "ap-test"
+  t_COS_SECRETID: "test-secret-id"
+  t_COS_SECRETKEY: "test-secret-key"
+  b_BOS_BUCKETNAME: "test.bcebos.com"
+  b_BCE_AK: "test-ak"
+  b_BCE_SK: "test-sk"
+  a_OSS_EndPoint: "https://oss-test.aliyuncs.com"
+  a_OSS_BucketName: "test-oss-bucket"
+  a_OSS_AccessKeyId: "test-aki"
+  a_OSS_AccessKeySecret: "test-aks"
+  visual_prefixs:
+    - prefix: "工具"
+      whiteList: ["邀请机器人"]
+      No_White_Response: "二级指令白名单"
+  http_address: ""
+  http_version: 11
+  http_timeout: 5
+  oss_type: 0
+  lotus: false
+  lotus_grpc_port: 0
+  use_self_crt: false

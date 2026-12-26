@@ -2,6 +2,7 @@ package webui
 
 import (
 	"embed"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/hoshinonyaruko/gensokyo/config"
+	configbootstrap "github.com/hoshinonyaruko/gensokyo/internal/infrastructure/config"
 	"github.com/hoshinonyaruko/gensokyo/mylog"
 	"github.com/tencent-connect/botgo/openapi"
 )
@@ -286,7 +288,9 @@ func handleDeleteConfig(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// handlePatchConfig 用来处理PATCH请求，更新config.yml文件的内容
+// handlePatchConfig 用来处理PATCH请求，更新config.yml文件的内容：
+// 解析 → 版本低于当前时沿版本链迁移（旧格式内容同样转为新版）→ Validate 校验 → 原子写入。
+// 版本不匹配或内容损坏回 400 且不写盘；磁盘写入失败回 500。
 func handlePatchConfig(c *gin.Context) {
 	// 解析请求体中的JSON数据
 	var jsonBody struct {
@@ -297,9 +301,22 @@ func handlePatchConfig(c *gin.Context) {
 		return
 	}
 
-	// 使用WriteYAMLToFile将content写入config.yml
-	if err := config.WriteYAMLToFile(jsonBody.Content); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to write to config file"})
+	// 与原写入位置保持一致：可执行文件所在目录下的 config.yml
+	exePath, err := os.Executable()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to resolve config path"})
+		return
+	}
+	configPath := filepath.Join(filepath.Dir(exePath), "config.yml")
+
+	// 解析 + 迁移 + 校验 + 原子写；任一步失败均不改动配置文件
+	if err := configbootstrap.SaveConfigContent(configPath, []byte(jsonBody.Content)); err != nil {
+		status := http.StatusBadRequest
+		var ce *configbootstrap.Error
+		if errors.As(err, &ce) && ce.Kind == configbootstrap.KindIO {
+			status = http.StatusInternalServerError
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
 		return
 	}
 

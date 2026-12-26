@@ -6,6 +6,38 @@
 
 ## ✨ 新功能 / 变更
 
+### ⚠️ 破坏性变化：配置文件 schema v2——键名规范化与启动自动迁移（2026-12-26）
+
+`config.yml` schema 升至版本 2：非下划线命名的旧键改为全小写下划线规范名（纯键名规范化，结构不变、不扁平化）；启动时自动原地迁移，任一步失败进程退出。
+
+- **修改**：`internal/infrastructure/config/migrator.go` 新增 v1→v2 迁移器（`yaml.Node` 结构化改名，递归覆盖 `visual_prefixs` 等嵌套结构 + 根 `version: 2`，映射表 `v2KeyRenames` 冻结）与 `MigrateFile(path)` 入口（版本链 0→1→2；版本 ≥2 幂等跳过；原文件备份为同目录 `config.yml.v1.bak`——固定名、已存在则覆盖、权限 0600；临时文件 + rename 原子写）；`main.go` 在旧链 `LoadConfig` 与新链 `Bootstrap` 之前挂钩，失败 `log.Fatalf` 退出；`CurrentSchemaVersion` 1→2；`BuildSnapshot` 与保存管线改走链式 `MigrateTree`；`structs.Settings` / `VisualPrefixConfig` yaml 标签、`template/config_template.go`（含 `version: 2`）、webui 配置保存接口同步换新名
+- **影响**：用户现有 `config.yml` 首次以新版本启动时被原地重写，原文件保留在 `config.yml.v1.bak`——**降级回旧版本必须先恢复备份**（旧程序读到新键名会静默丢值）；网页控制台保存改为 解析 → 迁移 → Validate 校验 → 原子写，版本不匹配 / 内容损坏 / 校验失败回 400 且不写盘，保存不再自动重启进程（热重载接管）；**Rust 重写分支暂不识别 v2 键名**（读新配置会静默丢改名键的值），兼容窗口内勿将 v2 配置交给重写分支
+- **键名映射表**（18 项，冻结于 `v2KeyRenames`；`t_audit` / `b_audit` / `a_audit` / `uploadpicv2_b64` 等本已是小写下划线命名，不在表内）：
+
+| 旧键 | 新键 |
+|--------|--------|
+| `record_sampleRate` | `record_sample_rate` |
+| `record_bitRate` | `record_bit_rate` |
+| `No_White_Response` | `no_white_response` |
+| `AMsgRetryAsPMsg_Count` | `a_msg_retry_as_p_msg_count` |
+| `enableChangeWord` | `enable_change_word` |
+| `defaultChangeWord` | `default_change_word` |
+| `t_COS_BUCKETNAME` | `t_cos_bucket_name` |
+| `t_COS_REGION` | `t_cos_region` |
+| `t_COS_SECRETID` | `t_cos_secret_id` |
+| `t_COS_SECRETKEY` | `t_cos_secret_key` |
+| `b_BOS_BUCKETNAME` | `b_bos_bucket_name` |
+| `b_BCE_AK` | `b_bce_ak` |
+| `b_BCE_SK` | `b_bce_sk` |
+| `a_OSS_EndPoint` | `a_oss_endpoint` |
+| `a_OSS_BucketName` | `a_oss_bucket_name` |
+| `a_OSS_AccessKeyId` | `a_oss_access_key_id` |
+| `a_OSS_AccessKeySecret` | `a_oss_access_key_secret` |
+| `whiteList` | `white_list` |
+
+- **文档**：`readme.md`（配置示例 + 迁移说明）、`docs/cq码/标准CQ码/标准cq码-cq-record.md`、`docs/cq码/标准CQ码/标准cq码-cq-text.md`、`docs/排障-主动消息-40034105.md`、`docs/本版新增功能.md`、`imagehosting/README.md`、`AGENTS.md` 键名同步
+- **测试**：`internal/infrastructure/config` 新增迁移集成（旧形状 → 新配置 + 备份并存 + 逐字段等价 + 幂等）、版本语义（≥2 跳过 / =0 走链 / 高于当前跳过 / 损坏报错）、备份覆盖语义、保存接口往返与拒绝用例
+
 ### 群聊主动消息 40034105 失败自动诊断（2026-12-11）
 
 群聊主动消息（`send_group_msg` 不带 `msg_id` / `event_id`）失败返回 `40034105` 时，自动补查机器人群内状态并输出一行诊断日志，便于区分「群主未打开主动消息开关」与「平台侧问题」：

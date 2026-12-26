@@ -17,7 +17,7 @@ func readFixture(t *testing.T, name string) []byte {
 }
 
 func TestParseValid(t *testing.T) {
-	dto, err := Parse(readFixture(t, "v1-basic.yml"))
+	dto, err := Parse(readFixture(t, "v2-basic.yml"))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}

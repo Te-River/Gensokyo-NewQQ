@@ -47,7 +47,7 @@
 ### 转码流程
 
 1. 获取原始音频数据（本地读取 / URL 下载 / base64 解码）
-2. 使用 silk 编码器转码（采样率和比特率可通过 `record_sampleRate` 和 `record_bitRate` 配置）
+2. 使用 silk 编码器转码（采样率和比特率可通过 `record_sample_rate` 和 `record_bit_rate` 配置）
 3. 转码后的 silk 数据进行 base64 编码
 4. 通过 `CreateAndUploadMediaMessage` 上传至 QQ CDN（`file_type=3`）
 
@@ -111,8 +111,8 @@ await bot.send_group_msg(
 
 | 配置项 | 默认值 | 说明 |
 |--------|--------|------|
-| `record_sampleRate` | `24000` | 语音采样率（Hz），最高 48000 |
-| `record_bitRate` | `24000` | 语音比特率（bps），取值以配置模板为准（`template/config_template.go:71`） |
+| `record_sample_rate` | `24000` | 语音采样率（Hz），最高 48000 |
+| `record_bit_rate` | `24000` | 语音比特率（bps），取值以配置模板为准（`template/config_template.go:71`） |
 
 ## 注意
 

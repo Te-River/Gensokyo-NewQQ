@@ -1,7 +1,7 @@
 package template
 
 const ConfigTemplate = `
-version: 1
+version: 2
 settings:
   #反向ws设置
   ws_address: ["ws://<YOUR_WS_ADDRESS>:<YOUR_WS_PORT>"] # WebSocket服务的地址 支持多个["","",""]
@@ -69,16 +69,16 @@ settings:
 
   #增强配置项                                           
   master_id : ["1","2"]             #群场景尚未开放获取管理员和列表能力,手动从日志中获取需要设置为管理,的user_id并填入(适用插件有权限判断场景)
-  record_sampleRate : 24000         #语音文件的采样率 最高48000 默认24000 单位Khz
+  record_sample_rate : 24000         #语音文件的采样率 最高48000 默认24000 单位Khz
   discover_unknown_events: false    #订阅所有未使用的intent位,用于探测QQ API未文档化的事件（如GROUP_MEMBER_ADD）。日志将输出未知事件类型
   suppress_disallowed_intents: false #开启后仅屏蔽已在text_intent启用的高风险intent位,不自动注册handler
-  record_bitRate : 24000            #语音文件的比特率 默认25000 代表 25 kbps 最高无限 请根据带宽 您发送的实际码率调整
+  record_bit_rate : 24000            #语音文件的比特率 默认25000 代表 25 kbps 最高无限 请根据带宽 您发送的实际码率调整
   card_nick : ""                    #默认为空,连接mirai-overflow时,请设置为非空,这里是机器人对用户称谓,为空为插件获取,mirai不支持
   auto_bind : true                  #测试功能,后期会移除
 
   #发图相关
   # oss_type 仅控制图片上传路径；语音上传不受此选项影响（仍走本机或 1~3 云OSS）
-  # 0=本机上传 1=腾讯云COS(旧t_COS_*) 2=百度云BOS 3=阿里云OSS 4=腾讯云COS自签(image_hosting.cos)
+  # 0=本机上传 1=腾讯云COS(t_cos_*) 2=百度云BOS 3=阿里云OSS 4=腾讯云COS自签(image_hosting.cos)
   # 5=Bilibili 6=QQ频道 7=ChatGLM 8=Ukaka 9=星野 10=Nature
   oss_type : 0                      #请完善后方具体配置; 同时只能选择一个,避免多个图床同时启用导致错误
   image_sizelimit : 0               #代表kb 腾讯api要求图片1500ms完成传输 如果图片发不出 请提升上行或设置此值 默认为0 不压缩
@@ -133,12 +133,12 @@ settings:
   white_bypass : []                 #格式[1,2,3],白名单不生效的群或用户(私聊时),用于设置自己的灰度沙箱群/灰度沙箱私聊,避免开发测试时反复开关白名单的不便,请勿用于生产环境.
   white_enable : [true,true,true,true,true] #指令白名单生效范围,5个分别对应,群,群私聊,以及保留占位,改成false,这个范围就不生效指令白名单(使用场景:群全量,群私聊)
   white_bypass_reverse : false      #反转white_bypass的效果,可仅在white_bypass应用white_prefix_mode,场景:您的不同用户群,可以开放不同层次功能,便于您的运营和规化(测试/正式环境)
-  No_White_Response : ""            #默认不兜底,强烈建议设置一个友善的兜底回复,告知审核机器人已无隐藏指令,如:你输入的指令不对哦,@机器人来获取可用指令
+  no_white_response : ""            #默认不兜底,强烈建议设置一个友善的兜底回复,告知审核机器人已无隐藏指令,如:你输入的指令不对哦,@机器人来获取可用指令
 
   black_prefix_mode : false         #公私域 过审用 指令黑名单模式开关 过滤被审核打回的指令不响应 无需改机器人后端
   black_prefixs : [""]              #可设置多个 比如设置 查询 则查询开头的信息均被拦截 防止审核失败
   alias : ["",""]                   #两两成对,指令替换,"a","b","c","d"代表将a开头替换为b开头,c开头替换为d开头.
-  enters : ["",""]                  #自动md卡片点击直接触发,小众功能,满足以下条件:应用端支持双向echo+设置了visual_prefixs和whiteList
+  enters : ["",""]                  #自动md卡片点击直接触发,小众功能,满足以下条件:应用端支持双向echo+设置了visual_prefixs和white_list
   enters_except : ["",""]           #自动md卡片点击直接触发,例外,对子按钮生效.
   auto_withdraw : []                #仅当应用端实现了双向echo可用.实现不难,可以去找对应开发者去提需求.
   auto_withdraw_time : 30           #30秒
@@ -146,14 +146,14 @@ settings:
 
   visual_prefixs :                  #虚拟前缀 与white_prefixs配合使用 处理流程自动忽略该前缀 remove_prefix remove_at 需为true时生效
   - prefix: ""                      #虚拟前缀开头 例 你有3个指令 帮助 测试 查询 将 prefix 设置为 工具类 后 则可通过 工具类 帮助 触发机器人
-    whiteList: [""]                 #开关状态取决于 white_prefix_mode 为每一个二级指令头设计独立的白名单
-    No_White_Response : ""          #带有*代表不忽略掉,但是应用二级白名单的普通指令   如果  whiteList=邀请机器人 就是邀请机器人按钮                    
+    white_list: [""]                 #开关状态取决于 white_prefix_mode 为每一个二级指令头设计独立的白名单
+    no_white_response : ""          #带有*代表不忽略掉,但是应用二级白名单的普通指令   如果  white_list=邀请机器人 就是邀请机器人按钮                    
   - prefix: ""
-    whiteList: [""]
-    No_White_Response : "" 
+    white_list: [""]
+    no_white_response : "" 
   - prefix: ""
-    whiteList: [""]
-    No_White_Response : "" 
+    white_list: [""]
+    no_white_response : "" 
 
   #开发增强类
   develop_access_token_dir : ""     #开发者测试环境access_token自定义获取地址 默认留空 请留空忽略
@@ -212,10 +212,10 @@ settings:
   lazy_message_id : false           #false=message_id 条条准确对应 true=message_id 按时间范围随机对应(适合主动推送bot)前提,有足够多的活跃信息刷新id池
   ramdom_seq : false                #当多开gensokyo时,如果遇到群信息只能发出一条,请开启每个gsk的此项.(建议使用一个gsk连接多个应用)
   bot_forum_title : "机器人帖子"                      # 机器人发帖子回复默认标题 
-  AMsgRetryAsPMsg_Count : 30        #当主动信息发送失败时,自动转为后续的被动信息发送,需要开启Lazy message id,该配置项为所有群的主动转被动消息队列最大长度,建议30-100,无上限
+  a_msg_retry_as_p_msg_count : 30        #当主动信息发送失败时,自动转为后续的被动信息发送,需要开启Lazy message id,该配置项为所有群的主动转被动消息队列最大长度,建议30-100,无上限
   send_delay : 300                  #单位 毫秒 默认300ms 可以视情况减少到100或者50
-  enableChangeWord : false          #敏感词替换系统,具有IN和OUT两个文本维度,会在运行目录下释放txt文件,一行一个,格式为aaa####bbb,作用是将aaa替换为bbb,输入替换是对用户输入进行替换,输出则是替换机器人发出的文本信息.
-  defaultChangeWord : "*"           #默认替换词,当开启
+  enable_change_word : false          #敏感词替换系统,具有IN和OUT两个文本维度,会在运行目录下释放txt文件,一行一个,格式为aaa####bbb,作用是将aaa替换为bbb,输入替换是对用户输入进行替换,输出则是替换机器人发出的文本信息.
+  default_change_word : "*"           #默认替换词,当开启
 
   #错误临时修复类
   fix_11300: false                  #修复11300报错,需要在develop_bot_id填入自己机器人的appid. 11300原因暂时未知,临时修复方案.
@@ -250,10 +250,10 @@ settings:
   post_retries_interval: [1500]     #重试时间,单位毫秒,0 时立即
 
   #腾讯云配置
-  t_COS_BUCKETNAME : ""             #存储桶名称
-  t_COS_REGION : ""                 #COS_REGION 所属地域()内的复制进来 可以在控制台查看 https://console.cloud.tencent.com/cos5/bucket, 关于地域的详情见 https://cloud.tencent.com/document/product/436/6224
-  t_COS_SECRETID : ""               #用户的 SecretId,建议使用子账号密钥,授权遵循最小权限指引，降低使用风险。子账号密钥获取可参考 https://cloud.tencent.com/document/product/598/37140
-  t_COS_SECRETKEY : ""              #用户的 SECRETKEY 请腾讯云搜索 api密钥管理 生成并填写.妥善保存 避免泄露
+  t_cos_bucket_name : ""             #存储桶名称
+  t_cos_region : ""                 #COS_REGION 所属地域()内的复制进来 可以在控制台查看 https://console.cloud.tencent.com/cos5/bucket, 关于地域的详情见 https://cloud.tencent.com/document/product/436/6224
+  t_cos_secret_id : ""               #用户的 SecretId,建议使用子账号密钥,授权遵循最小权限指引，降低使用风险。子账号密钥获取可参考 https://cloud.tencent.com/document/product/598/37140
+  t_cos_secret_key : ""              #用户的 SECRETKEY 请腾讯云搜索 api密钥管理 生成并填写.妥善保存 避免泄露
   t_audit : false                   #是否审核内容 请先到控制台开启
 
   cos:                            #腾讯云COS自签（oss_type=4，需配置secret_id/secret_key）
@@ -264,16 +264,16 @@ settings:
     domain: ""                    #自定义域名（留空使用COS默认域名）
 
   #百度云配置
-  b_BOS_BUCKETNAME : ""             #百度智能云-BOS控制台-Bucket列表-需要选择的存储桶-域名发布信息-完整官方域名-填入 形如 hellow.gz.bcebos.com
-  b_BCE_AK : ""                     #百度 BCE的 AK 获取方法 https://cloud.baidu.com/doc/BOS/s/Tjwvyrw7a 
-  b_BCE_SK : ""                     #百度 BCE的 SK 
+  b_bos_bucket_name : ""             #百度智能云-BOS控制台-Bucket列表-需要选择的存储桶-域名发布信息-完整官方域名-填入 形如 hellow.gz.bcebos.com
+  b_bce_ak : ""                     #百度 BCE的 AK 获取方法 https://cloud.baidu.com/doc/BOS/s/Tjwvyrw7a 
+  b_bce_sk : ""                     #百度 BCE的 SK 
   b_audit : 0                       #0 不审核 仅使用oss, 1 使用oss+审核, 2 不使用oss 仅审核
 
   #阿里云配置
-  a_OSS_EndPoint : ""               #形如 https://oss-cn-hangzhou.aliyuncs.com 这里获取 https://oss.console.aliyun.com/bucket/oss-cn-shenzhen/sanaee/overview
-  a_OSS_BucketName : ""             #要使用的桶名称,上方EndPoint不包含这个名称,如果有,请填在这里
-  a_OSS_AccessKeyId : ""            #阿里云控制台-最右上角点击自己头像-AccessKey管理-然后管理和生成
-  a_OSS_AccessKeySecret : ""
+  a_oss_endpoint : ""               #形如 https://oss-cn-hangzhou.aliyuncs.com 这里获取 https://oss.console.aliyun.com/bucket/oss-cn-shenzhen/sanaee/overview
+  a_oss_bucket_name : ""             #要使用的桶名称,上方EndPoint不包含这个名称,如果有,请填在这里
+  a_oss_access_key_id : ""            #阿里云控制台-最右上角点击自己头像-AccessKey管理-然后管理和生成
+  a_oss_access_key_secret : ""
   a_audit : false                   #是否审核图片 请先开通阿里云内容安全需企业认证。具体操作 请参见https://help.aliyun.com/document_detail/69806.html
 
   bilibili:                       #B站图床（oss_type=5，需配置Cookie）
