@@ -29,10 +29,10 @@ import (
 	"github.com/hoshinonyaruko/gensokyo/wsclient"
 )
 
-// parityLoadConfig 注入 arch_mode / post_url / convert_other_at 后加载 config 单例。
-func parityLoadConfig(t *testing.T, mode, postURL string, convertOtherAt bool) {
+// parityLoadConfig 注入 post_url / convert_other_at 后加载 config 单例。
+func parityLoadConfig(t *testing.T, postURL string, convertOtherAt bool) {
 	t.Helper()
-	yml := strings.Replace(template.ConfigTemplate, "arch_mode : new", "arch_mode : "+mode, 1)
+	yml := template.ConfigTemplate
 	if postURL != "" {
 		yml = strings.Replace(yml, `post_url: [""]`, `post_url: ["`+postURL+`"]`, 1)
 	}
@@ -51,7 +51,7 @@ func parityLoadConfig(t *testing.T, mode, postURL string, convertOtherAt bool) {
 // TestDispatchInboundPayloadSameInstance 钉死 parity：new 入站送达的 payload 就是
 // legacy 构造的上报 map 本身（同一实例 → 逐字节一致，无字段漂移）。
 func TestDispatchInboundPayloadSameInstance(t *testing.T) {
-	parityLoadConfig(t, "new", "", false)
+	parityLoadConfig(t, "", false)
 	p, f := newArchProcessors()
 	SetInbound(p)
 
@@ -118,7 +118,7 @@ func TestBroadcastInboundAllChannels(t *testing.T) {
 	}))
 	defer wsSrv.Close()
 
-	parityLoadConfig(t, "new", postSrv.URL, false)
+	parityLoadConfig(t, postSrv.URL, false)
 
 	wsURL := "ws" + strings.TrimPrefix(wsSrv.URL, "http")
 	wsc, err := wsclient.NewWebSocketClient(wsURL, 1, nil, nil, 0)
@@ -173,7 +173,7 @@ func TestBroadcastInboundAllChannels(t *testing.T) {
 // TestNormalizeInboundAtOtherOpenID 钉死 <@OpenID>→[CQ:at,qq=虚拟ID]：
 // 非 bot 的 OpenID 经 idmap 反查虚拟 ID（convert_other_at=true）。
 func TestNormalizeInboundAtOtherOpenID(t *testing.T) {
-	parityLoadConfig(t, "new", "", true)
+	parityLoadConfig(t, "", true)
 	p, _ := newArchProcessors()
 	SetInbound(p)
 

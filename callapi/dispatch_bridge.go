@@ -18,7 +18,6 @@ const (
 	ctxKeyEcho ctxKey = iota
 	ctxKeyPostType
 	ctxKeyMessageType
-	ctxKeyShadowDryRun
 )
 
 // handlerFromLegacy 把现有 callapi.HandlerFunc 适配为 action.Handler。
@@ -46,9 +45,6 @@ func handlerFromLegacy(h HandlerFunc, client Client, api, apiv2 openapi.OpenAPI)
 			}
 			if v, ok := ctx.Value(ctxKeyMessageType).(string); ok {
 				msg.MessageType = v
-			}
-			if v, ok := ctx.Value(ctxKeyShadowDryRun).(bool); ok && v {
-				msg.ShadowDryRun = true
 			}
 			return h(client, api, apiv2, msg)
 		},
@@ -80,7 +76,7 @@ func registryFor(client Client, api, apiv2 openapi.OpenAPI) *action.Registry {
 }
 
 // PrewarmRegistry 由 bootstrap 为已知 client 预热 Registry（可选）。
-// 未预热时 CallAPIFromDict 在首次 new 模式调用时惰性构建，行为一致。
+// 未预热时 CallAPIFromDict 在首次调用时惰性构建，行为一致。
 func PrewarmRegistry(client Client, api, apiv2 openapi.OpenAPI) *action.Registry {
 	return registryFor(client, api, apiv2)
 }

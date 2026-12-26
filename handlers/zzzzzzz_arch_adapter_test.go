@@ -25,12 +25,11 @@ import (
 	"github.com/tencent-connect/botgo/openapi"
 )
 
-// adapterLoadConfig 注入 arch_mode 后加载 config 单例。
-func adapterLoadConfig(t *testing.T, mode string) {
+// adapterLoadConfig 以完整模板为基底加载 config 单例。
+func adapterLoadConfig(t *testing.T) {
 	t.Helper()
-	yml := strings.Replace(template.ConfigTemplate, "arch_mode : new", "arch_mode : "+mode, 1)
 	path := filepath.Join(t.TempDir(), "config.yml")
-	if err := os.WriteFile(path, []byte(yml), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(template.ConfigTemplate), 0600); err != nil {
 		t.Fatalf("写入测试配置失败: %v", err)
 	}
 	if _, err := config.LoadConfig(path, false); err != nil {
@@ -69,7 +68,7 @@ func (m *adapterRecordingOpenAPI) PostC2CStreamMessage(_ context.Context, _ stri
 // TestAdapterPrivateInputNotifyAndStream 钉死 new 私聊路径的 input_notify/stream 语义：
 // input_notify 先发 MsgType=6 再发正文；stream 只发流式、不再发正文。
 func TestAdapterPrivateInputNotifyAndStream(t *testing.T) {
-	adapterLoadConfig(t, "new")
+	adapterLoadConfig(t)
 	client := &adapterTestClient{}
 	msg := callapi.ActionMessage{Action: "send_private_msg", Params: callapi.ParamsContent{UserID: "42"}, Echo: "e-notify"}
 
@@ -114,7 +113,7 @@ func (f *fixedIDSender) Send(_ context.Context, _ identity.ResolvedTarget, _ out
 // TestAdapterGroupReceiptVirtualMessageID 钉死回执 parity：含 echo/group_id/虚拟 message_id
 // （非真实 QQ ID），且经 idmap.StoreCachev2 建立映射（副作用保留）。
 func TestAdapterGroupReceiptVirtualMessageID(t *testing.T) {
-	adapterLoadConfig(t, "new")
+	adapterLoadConfig(t)
 	client := &adapterTestClient{}
 	const realID = "REAL-QQ-MSG-ID-1"
 	handlers.SetOutboundService(outbound.NewService(&fixedIDSender{id: realID}, outbound.RetryPolicy{}))
@@ -154,7 +153,7 @@ func TestAdapterGroupReceiptVirtualMessageID(t *testing.T) {
 // TestAdapterGroupSendRecordsLatestBotMsg 钉死副作用 parity：群发送后应记录
 // "机器人最新消息"（delete_group_msg 依赖），与 legacy rememberLatestBotGroupMessageInGroup 对齐。
 func TestAdapterGroupSendRecordsLatestBotMsg(t *testing.T) {
-	adapterLoadConfig(t, "new")
+	adapterLoadConfig(t)
 	client := &adapterTestClient{}
 	const realGroupOpenID = "abcdef0123456789abcdef0123456789"
 	virtual, err := idmap.StoreIDv2(realGroupOpenID)
@@ -179,7 +178,7 @@ func TestAdapterGroupSendRecordsLatestBotMsg(t *testing.T) {
 // TestAdapterGroupNoUserContextClearsMsgID 钉死 legacy 主动推送规则：
 // 无 user 上下文时缓存的 msg_id 视为过期，应清空（legacy send_group_msg.go:289-293）。
 func TestAdapterGroupNoUserContextClearsMsgID(t *testing.T) {
-	adapterLoadConfig(t, "new")
+	adapterLoadConfig(t)
 	const realGroupOpenID = "fedcba9876543210fedcba9876543210"
 	virtual, err := idmap.StoreIDv2(realGroupOpenID)
 	if err != nil {
@@ -211,7 +210,7 @@ func TestAdapterGroupNoUserContextClearsMsgID(t *testing.T) {
 
 // TestAdapterPrivateActiveClearsMsgID 钉死 active 语义：主动推送清空 MsgID/EventID。
 func TestAdapterPrivateActiveClearsMsgID(t *testing.T) {
-	adapterLoadConfig(t, "new")
+	adapterLoadConfig(t)
 	mock := &adapterRecordingOpenAPI{}
 	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)

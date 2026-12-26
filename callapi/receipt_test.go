@@ -99,22 +99,11 @@ func TestLegacyHandlerErrorSendsReceipt(t *testing.T) {
 
 func TestNewUnknownActionSendsReceipt(t *testing.T) {
 	client := &mockClient{}
-	result := callAPIFromDictNew(client, nil, nil, ActionMessage{Action: "no_such_action", Echo: 7}, false)
+	result := callAPIFromDictNew(client, nil, nil, ActionMessage{Action: "no_such_action", Echo: 7})
 
 	assertFailureReceipt(t, []byte(result), 1404, "未知 action: no_such_action", float64(7))
 	if msgs := client.sent(); len(msgs) != 1 {
 		t.Fatalf("SendMessage 调用次数 = %d, want 1", len(msgs))
-	}
-}
-
-// shadow 的 new 对比执行只构造回执、不发送，避免与 legacy 双发。
-func TestNewUnknownActionDryRunDoesNotSend(t *testing.T) {
-	client := &mockClient{}
-	result := callAPIFromDictNew(client, nil, nil, ActionMessage{Action: "no_such_action", Echo: 7}, true)
-
-	assertFailureReceipt(t, []byte(result), 1404, "未知 action: no_such_action", float64(7))
-	if msgs := client.sent(); len(msgs) != 0 {
-		t.Fatalf("dry-run 下 SendMessage 调用次数 = %d, want 0", len(msgs))
 	}
 }
 
@@ -125,7 +114,7 @@ func TestNewHandlerErrorSendsReceipt(t *testing.T) {
 	})
 
 	client := &mockClient{}
-	result := callAPIFromDictNew(client, nil, nil, ActionMessage{Action: action, Echo: "e2"}, false)
+	result := callAPIFromDictNew(client, nil, nil, ActionMessage{Action: action, Echo: "e2"})
 
 	assertFailureReceipt(t, []byte(result), 1500, "boom", "e2")
 	if msgs := client.sent(); len(msgs) != 1 {

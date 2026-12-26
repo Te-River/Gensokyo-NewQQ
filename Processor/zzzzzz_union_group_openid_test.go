@@ -37,10 +37,11 @@ func waitPayload(t *testing.T, f *fakeServerClient) map[string]interface{} {
 }
 
 func TestGroupMemberUnionGroupOpenID(t *testing.T) {
-	archLoadConfig(t, "legacy")
+	archLoadConfig(t)
 
 	t.Run("带字段", func(t *testing.T) {
 		p, f := newArchProcessors()
+		SetInbound(p)
 		p.ProcessGroupMember(&dto.GroupMemberEvent{
 			EventID:          "e-mem-1",
 			GroupOpenID:      "group-openid-mem",
@@ -56,6 +57,7 @@ func TestGroupMemberUnionGroupOpenID(t *testing.T) {
 
 	t.Run("不带字段", func(t *testing.T) {
 		p, f := newArchProcessors()
+		SetInbound(p)
 		p.ProcessGroupMember(&dto.GroupMemberEvent{
 			EventID:      "e-mem-2",
 			GroupOpenID:  "group-openid-mem2",
@@ -70,10 +72,11 @@ func TestGroupMemberUnionGroupOpenID(t *testing.T) {
 }
 
 func TestGroupJoinRequestUnionGroupOpenID(t *testing.T) {
-	archLoadConfig(t, "legacy")
+	archLoadConfig(t)
 
 	t.Run("带字段", func(t *testing.T) {
 		p, f := newArchProcessors()
+		SetInbound(p)
 		p.ProcessGroupJoinRequest(&dto.GroupJoinRequestEvent{
 			JoinRequestID:    "jr-1",
 			GroupOpenID:      "group-openid-jr",
@@ -89,6 +92,7 @@ func TestGroupJoinRequestUnionGroupOpenID(t *testing.T) {
 
 	t.Run("不带字段", func(t *testing.T) {
 		p, f := newArchProcessors()
+		SetInbound(p)
 		p.ProcessGroupJoinRequest(&dto.GroupJoinRequestEvent{
 			JoinRequestID: "jr-2",
 			GroupOpenID:   "group-openid-jr2",
@@ -103,7 +107,7 @@ func TestGroupJoinRequestUnionGroupOpenID(t *testing.T) {
 }
 
 func TestGroupMessageUnionGroupOpenID(t *testing.T) {
-	archLoadConfig(t, "legacy")
+	archLoadConfig(t)
 
 	newMsg := func(groupID, union string) *dto.WSGroupATMessageData {
 		return &dto.WSGroupATMessageData{
@@ -117,6 +121,7 @@ func TestGroupMessageUnionGroupOpenID(t *testing.T) {
 
 	t.Run("带字段", func(t *testing.T) {
 		p, f := newArchProcessors()
+		SetInbound(p)
 		if err := p.ProcessGroupMessage(newMsg("group-openid-msg", "ug-msg-1")); err != nil {
 			t.Fatalf("ProcessGroupMessage 失败: %v", err)
 		}
@@ -127,6 +132,7 @@ func TestGroupMessageUnionGroupOpenID(t *testing.T) {
 
 	t.Run("不带字段", func(t *testing.T) {
 		p, f := newArchProcessors()
+		SetInbound(p)
 		if err := p.ProcessGroupMessage(newMsg("group-openid-msg2", "")); err != nil {
 			t.Fatalf("ProcessGroupMessage 失败: %v", err)
 		}

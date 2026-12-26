@@ -150,9 +150,9 @@ OneBot 后端 → handlers/ (出站 API 调用) → parseMessageContent → foun
 - **入站**（QQ API → 后端）：`Processor/` 目录处理各类事件，将 `<@OpenID>` 转换为 `[CQ:at,qq=虚拟ID]`，建立 idmap 映射
 - **出站**（后端 → QQ API）：`handlers/` 目录处理 OneBot 请求，核心入口 `parseMessageContent()` 解析消息，产出 `foundItems` map 供后续发送
 
-### 分层架构（internal/ + adapter/，arch_mode 切换）
+### 分层架构（internal/ + adapter/，一律新链）
 
-生产主链已接入 `internal/` + `adapter/` 分层架构，与 legacy 两路同时装配，按 `arch_mode` 逐请求切换，**legacy 保留回退**：
+生产主链已接入 `internal/` + `adapter/` 分层架构，消息链路一律走新链。`arch_mode` 三模式开关已删除（字段/访问器/模式分支/影子对比日志全部移除）；旧 `config.yml` 含 `arch_mode` 行按非严格 yaml 正常解析、静默忽略；legacy 业务实现代码保留未删（不可达代码），待专项清理：
 
 | 目录 | 分层 |
 |------|------|
@@ -161,13 +161,7 @@ OneBot 后端 → handlers/ (出站 API 调用) → parseMessageContent → foun
 | `internal/infrastructure/` | 基础设施：`config/`（快照 + 热重载 + bootstrap） |
 | `adapter/` | 适配层：`qq/`、`onebot/`、`media/`、`state/`、`identity/` |
 
-`arch_mode` 取值 `legacy|shadow|new`，默认 `new`；逐请求读取、热重载即时生效，空值/非法值回退 `new`：
-
-- `new`：走 `internal/` + `adapter/` 新链。
-- `shadow`：新旧链并行，差异仅日志上报，行为仍走 legacy。
-- `legacy`：全走旧链，行为零变化，**一键回退**。
-
-六个衔接处（新旧链路对接的位置；新链未注入/失败时自动落回 legacy）：
+六个衔接处（新旧链路对接的位置，一律不做模式判断）：
 
 | 衔接处 | 桥文件 |
 |------|--------|
@@ -178,7 +172,7 @@ OneBot 后端 → handlers/ (出站 API 调用) → parseMessageContent → foun
 | config | `internal/infrastructure/config/bootstrap.go` |
 | media | `handlers/media_bridge.go` |
 
-装配点在 `main.go`：`configbootstrap.Bootstrap("config.yml")` 加载配置快照并注入新旧两路；bootstrap 失败时降级 legacy 语义（不 panic）。
+装配点在 `main.go`：`configbootstrap.Bootstrap("config.yml")` 加载配置快照并注入出站/媒体服务；bootstrap 失败时记录错误日志并退出进程（fail-fast，不再降级 legacy 语义）。
 
 ### 连接模式与 Processor 初始化
 

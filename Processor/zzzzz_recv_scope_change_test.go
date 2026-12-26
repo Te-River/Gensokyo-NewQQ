@@ -39,8 +39,9 @@ func TestProcessGroupBotRecvScopeChangeDirection(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			archLoadConfig(t, "legacy")
+			archLoadConfig(t)
 			p, f := newArchProcessors()
+			SetInbound(p)
 
 			data := &dto.GroupBotRecvScopeChangeEvent{
 				EventID:                "evt-1",
@@ -82,8 +83,9 @@ func TestProcessGroupBotRecvScopeChangeDirection(t *testing.T) {
 // TestProcessGroupBotRecvScopeChangeEmptyGroupOpenID 钉住边界：GroupOpenID 为空时
 // 直接返回 nil，且不产生任何广播上报。
 func TestProcessGroupBotRecvScopeChangeEmptyGroupOpenID(t *testing.T) {
-	archLoadConfig(t, "legacy")
+	archLoadConfig(t)
 	p, f := newArchProcessors()
+	SetInbound(p)
 
 	data := &dto.GroupBotRecvScopeChangeEvent{
 		EventID:        "evt-2",

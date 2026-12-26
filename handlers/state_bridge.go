@@ -9,7 +9,7 @@ import (
 
 // 本文件是 D 包（state 衔接处）的桥：把 echo 仓储实现注入 handlers。
 // new 路径的 msgseq 递增经 nextMappingSeq 走注入的 SequenceRepository；
-// legacy 仍直调 echo（两者底层同为 echo.NextMappingSeq，结果一致）。
+// 仓储未注入时直调 echo（两者底层同为 echo.NextMappingSeq，结果一致）。
 
 var (
 	seqRepo appstate.SequenceRepository
@@ -29,14 +29,12 @@ func SequenceRepository() appstate.SequenceRepository { return seqRepo }
 func MessageContextRepository() appstate.MessageContextRepository { return ctxRepo }
 
 // nextMappingSeq 原子递增并返回 msgseq。
-// arch_mode=new（非 legacy）且仓储已注入时经 SequenceRepository.Next；
+// 仓储已注入时经 SequenceRepository.Next；
 // 否则回退 echo.IncrementMappingSeq。两者底层同为 echo.NextMappingSeq，结果逐字节一致。
 func nextMappingSeq(key string) int {
-	if ArchMode() != "legacy" {
-		if repo := SequenceRepository(); repo != nil {
-			if v, err := repo.Next(context.Background(), key); err == nil {
-				return int(v)
-			}
+	if repo := SequenceRepository(); repo != nil {
+		if v, err := repo.Next(context.Background(), key); err == nil {
+			return int(v)
 		}
 	}
 	return echo.IncrementMappingSeq(key)

@@ -1,8 +1,6 @@
 package Processor
 
 // 本文件是 tester 对入站衔接处（B 包）的独立验证网：
-//   - legacy：dispatchInbound 只走 legacyBroadcast，不触发 new 发布；
-//   - shadow：legacyBroadcast 保留，并打印 "[arch] shadow inbound" 标记，不发布；
 //   - new：不走 legacyBroadcast，经 BroadcastSender 发布到 forward-WS 客户端；
 //   - B 语义：Normalize 产出的 Message 为单一 TextPart。
 //
@@ -10,8 +8,6 @@ package Processor
 // 而本文件经 LoadConfig 注入单例，故必须最后运行（Go 按文件名字母序执行）。
 
 import (
-	"bytes"
-	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -29,12 +25,11 @@ import (
 	"github.com/tencent-connect/botgo/dto"
 )
 
-// archLoadConfig 以完整模板为基底注入指定 arch_mode 并加载 config 单例。
-func archLoadConfig(t *testing.T, mode string) {
+// archLoadConfig 以完整模板为基底加载 config 单例。
+func archLoadConfig(t *testing.T) {
 	t.Helper()
-	yml := strings.Replace(template.ConfigTemplate, "arch_mode : new", "arch_mode : "+mode, 1)
 	path := filepath.Join(t.TempDir(), "config.yml")
-	if err := os.WriteFile(path, []byte(yml), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(template.ConfigTemplate), 0600); err != nil {
 		t.Fatalf("写入测试配置失败: %v", err)
 	}
 	if _, err := config.LoadConfig(path, false); err != nil {
@@ -62,12 +57,6 @@ func (f *fakeServerClient) SendMessage(m map[string]interface{}) error {
 
 func (f *fakeServerClient) Close() error { return nil }
 
-func (f *fakeServerClient) count() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.msgs)
-}
-
 func newArchProcessors() (*Processors, *fakeServerClient) {
 	f := &fakeServerClient{ch: make(chan struct{}, 4)}
 	p := &Processors{WsServerClients: []callapi.WebSocketServerClienter{f}, Settings: &structs.Settings{}}
@@ -83,70 +72,10 @@ func archGroupMsg() *dto.WSGroupMessageData {
 	}
 }
 
-// captureStdout 捕获 fn 执行期间写入 os.Stdout 的内容（mylog 走 fmt.Println）。
-func captureStdout(fn func()) string {
-	old := os.Stdout
-	r, w, err := os.Pipe()
-	if err != nil {
-		panic(err)
-	}
-	os.Stdout = w
-	done := make(chan string, 1)
-	go func() {
-		var b bytes.Buffer
-		_, _ = io.Copy(&b, r)
-		done <- b.String()
-	}()
-	fn()
-	_ = w.Close()
-	os.Stdout = old
-	return <-done
-}
-
-// TestDispatchInboundLegacy 验证 legacy 分支：只走 legacyBroadcast，不触发 new 发布。
-func TestDispatchInboundLegacy(t *testing.T) {
-	archLoadConfig(t, "legacy")
-	p, f := newArchProcessors()
-	SetInbound(p)
-
-	called := 0
-	p.dispatchInbound(archGroupMsg(), nil, func() { called++ })
-
-	if called != 1 {
-		t.Fatalf("legacy 应调用 legacyBroadcast 恰好一次: got %d", called)
-	}
-	time.Sleep(50 * time.Millisecond)
-	if n := f.count(); n != 0 {
-		t.Fatalf("legacy 不应走 new 发布: got %d 条", n)
-	}
-}
-
-// TestDispatchInboundShadow 验证 shadow 分支：保留 legacy 广播 + 打印标记，不发布。
-func TestDispatchInboundShadow(t *testing.T) {
-	archLoadConfig(t, "shadow")
-	p, f := newArchProcessors()
-	SetInbound(p)
-
-	called := 0
-	out := captureStdout(func() {
-		p.dispatchInbound(archGroupMsg(), nil, func() { called++ })
-	})
-
-	if called != 1 {
-		t.Fatalf("shadow 应保留 legacyBroadcast: got %d", called)
-	}
-	if !strings.Contains(out, "[arch] shadow inbound") {
-		t.Fatalf("shadow 应打印标记 [arch] shadow inbound: got %q", out)
-	}
-	if n := f.count(); n != 0 {
-		t.Fatalf("shadow 入站不应发布: got %d 条", n)
-	}
-}
-
 // TestDispatchInboundNew 验证 new 分支：不走 legacy 广播，把 legacy payload 逐字节
 // 透传到 forward-WS 客户端（parity：字段集与 legacy 一致）。
 func TestDispatchInboundNew(t *testing.T) {
-	archLoadConfig(t, "new")
+	archLoadConfig(t)
 	p, f := newArchProcessors()
 	SetInbound(p)
 
@@ -188,7 +117,7 @@ func TestDispatchInboundNew(t *testing.T) {
 // TestNormalizeInboundSingleTextPart 钉死 B 语义：Normalize 产出单一 TextPart，
 // 且 <@OpenID> 经 CQ 转换（parity：与 legacy 入站一致）。
 func TestNormalizeInboundSingleTextPart(t *testing.T) {
-	archLoadConfig(t, "new")
+	archLoadConfig(t)
 	p, _ := newArchProcessors()
 	SetInbound(p)
 
@@ -220,7 +149,7 @@ func TestNormalizeInboundSingleTextPart(t *testing.T) {
 
 // TestNormalizeInboundUnsupportedFallsBack 验证未覆盖事件回退 legacy 广播。
 func TestNormalizeInboundUnsupportedFallsBack(t *testing.T) {
-	archLoadConfig(t, "new")
+	archLoadConfig(t)
 	p, _ := newArchProcessors()
 	SetInbound(p)
 

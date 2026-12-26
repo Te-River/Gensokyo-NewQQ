@@ -343,7 +343,7 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 			return HandleSendPrivateMsgWakeup(client, api, apiv2, message)
 		}
 
-		// A 包出站衔接处：arch_mode=new 走统一出站服务；shadow 执行并 diff；legacy 原逻辑。
+		// A 包出站衔接处：一律走统一出站服务；未接管时由下方 legacy 段继续。
 		if handled, ret := TryOutbound(client, api, apiv2, message, messageText, foundItems, identity.TargetPrivate, false); handled {
 			return ret, nil
 		}

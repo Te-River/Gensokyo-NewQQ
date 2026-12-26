@@ -11,8 +11,8 @@ package handlers_test
 // 关键：动作码要走到 cqparse 的 pending 路径（进而调用 pickCQEventID），
 // 必须 cq_parse_mode=new；模板默认 cq_parse_mode=legacy 时动作码由
 // cqcode.go 的正则管道处理，那条路径直接写穿指针、天然无此缺陷。
-// 故 new 用例取 arch_mode=new + cq_parse_mode=new，
-// legacy 基线取模板默认 arch_mode=legacy + cq_parse_mode=legacy。
+// 故 new 用例取 cq_parse_mode=new（注入出站服务，一律新链），
+// legacy 基线取模板默认 cq_parse_mode=legacy（不注入出站服务，走 legacy 段）。
 // 期望值取自 legacy 实跑结果，而非测试臆造。
 
 import (
@@ -44,12 +44,11 @@ const (
 	seqEventID = "EV-SEQ"
 )
 
-// seqLoadConfig 注入 arch_mode + lazy_message_id=true（2000 主动推送场景需要）；
+// seqLoadConfig 注入 lazy_message_id=true（2000 主动推送场景需要）；
 // mode=="new" 时额外置 cq_parse_mode=new，使动作型 CQ 码走 cqparse pending 路径。
 func seqLoadConfig(t *testing.T, mode string) {
 	t.Helper()
-	yml := strings.Replace(template.ConfigTemplate, "arch_mode : new", "arch_mode : "+mode, 1)
-	yml = strings.Replace(yml, "lazy_message_id : false", "lazy_message_id : true", 1)
+	yml := strings.Replace(template.ConfigTemplate, "lazy_message_id : false", "lazy_message_id : true", 1)
 	if mode == "new" {
 		yml = strings.Replace(yml, "cq_parse_mode : legacy", "cq_parse_mode : new", 1)
 	}

@@ -13,17 +13,17 @@ import (
 	"github.com/tencent-connect/botgo/dto"
 )
 
-// 入站新路径的装配件；由 SetInbound 注入，nil 时 new 路径回退 legacy 广播。
+// 入站新链的装配件；由 SetInbound 注入，未注入时回退 legacy 广播（生产侧 bootstrap fail-fast 保证注入）。
 var (
 	inboundNormalizer inbound.EventNormalizer
 	inboundPublisher  inbound.EventPublisher
 )
 
-// errInboundNotConfigured 表示 SetInbound 尚未调用，new 路径回退 legacy。
+// errInboundNotConfigured 表示 SetInbound 尚未调用，入站新链未注入时回退 legacy 广播。
 var errInboundNotConfigured = errors.New("Processor: inbound new path not configured (SetInbound not called)")
 
 // SetInbound 装配入站新路径（Normalizer + Publisher + BroadcastSender）。
-// 由 bootstrap（main.go）在构造 Processors 后调用一次；未调用时 new 路径回退 legacy。
+// 由 bootstrap（main.go）在构造 Processors 后调用一次；未调用时入站新链未注入，回退 legacy 广播。
 func SetInbound(p *Processors) {
 	if p == nil {
 		return
@@ -32,25 +32,14 @@ func SetInbound(p *Processors) {
 	inboundPublisher = onebot.NewPublisher(onebot.NewBroadcastSender(p), config.GetArrayValue())
 }
 
-// dispatchInbound 按 arch_mode 选择入站上报路径。
-//   legacy: 执行 legacyBroadcast（逐字节不变）。
-//   new:    Normalize → Publisher.Publish；payload 为 legacy 构造的上报 map（逐字节复用）。
-//   shadow: 执行 legacyBroadcast，并额外 Normalize 记录（结果不生效）。
+// dispatchInbound 分派入站上报路径：Normalize → Publisher.Publish；
+// payload 为 legacy 构造的上报 map（逐字节复用）。
+// Normalizer 未覆盖的事件类型（及 SetInbound 未调用时）回退 legacyBroadcast。
 func (p *Processors) dispatchInbound(data interface{}, payload map[string]interface{}, legacyBroadcast func()) {
-	mode := config.GetArchMode()
-	if mode == "legacy" {
-		legacyBroadcast()
-		return
-	}
 	ev, err := p.normalizeInbound(data)
 	if err != nil {
 		// 未覆盖的事件类型（inline search / join request / reject / friend 等）回退 legacy 广播。
 		legacyBroadcast()
-		return
-	}
-	if mode == "shadow" {
-		legacyBroadcast()
-		mylog.Printf("[arch] shadow inbound: source=%d id=%s (legacy broadcast kept)", ev.Source, ev.ID)
 		return
 	}
 	ev.Payload = payload

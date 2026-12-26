@@ -20,10 +20,10 @@ import (
 )
 
 // 本文件是 A 包（出站衔接处）的桥：把 legacy 产物（messageText + foundItems）
-// 反向组装为 outbound.OutboundCommand，并按 arch_mode 在 handler 内分支。
-// legacy 一行不删；new 走统一出站服务；shadow 执行 new 并 diff 上报。
+// 反向组装为 outbound.OutboundCommand，handler 一律走统一出站服务。
+// legacy 一行不删（不可达代码，待专项清理）；出站服务未注入时 TryOutbound 返回未接管，legacy 段继续。
 
-// outboundSvc 由 main.go bootstrap 注入；nil 时 new 路径回退 legacy。
+// outboundSvc 由 main.go bootstrap 注入；未注入（测试）时 TryOutbound 返回未接管，legacy 段继续。
 var outboundSvc *outbound.OutboundService
 
 // SetOutboundService 注入统一出站服务（main.go 装配调用）。
@@ -86,9 +86,6 @@ func outboundMsgCtxFor(msg callapi.ActionMessage) outboundMsgCtx {
 	return c
 }
 
-// ArchMode 返回当前分层架构模式（legacy|shadow|new），逐请求读、热重载生效。
-func ArchMode() string { return config.GetArchMode() }
-
 // wakeupMarker 是 bridge 编码 wakeup 语义的 Parts 标记。
 // outbound.QQSender.Send 只接收 (target, msg)，DeliveryPolicy 不经其传递，
 // 故 wakeup 以 UnknownPart 标记随 Parts 携带，由 adapter 识别。
@@ -146,8 +143,8 @@ func resolveOpenID(id string) string {
 	return id
 }
 
-// TryOutbound 在 arch_mode=new/shadow 时尝试走统一出站服务。
-// 返回 (handled, retmsg)：new 成功时 handled=true；shadow 的 legacy 执行返回 false（legacy 继续）。
+// TryOutbound 尝试走统一出站服务。
+// 返回 (handled, retmsg)：成功时 handled=true；出站服务未注入或目标无法解析时返回 false（legacy 段继续）。
 // 回执复用 legacy 发送核心（SendResponse/SendC2CResponse）主动回发，保证 echo/group_id/虚拟 message_id
 // 与 StoreCachev2/botstats/自动撤回副作用与 legacy 等价。
 func TryOutbound(client callapi.Client, api, apiv2 openapi.OpenAPI, msg callapi.ActionMessage, messageText string, foundItems map[string][]string, kind identity.TargetKind, wakeup bool) (bool, string) {
@@ -159,8 +156,7 @@ func TryOutbound(client callapi.Client, api, apiv2 openapi.OpenAPI, msg callapi.
 // eventID 注入群 msg_id/event_id 解析（member add 的被动回复，legacy cqcode.go:270-280）；
 // eventIDSet 标记 CQ 是否显式决定过 eventID（remove 为显式清空，禁止 2000 分支回填）。
 func TryOutboundWithCQ(client callapi.Client, api, apiv2 openapi.OpenAPI, msg callapi.ActionMessage, messageText string, foundItems map[string][]string, kind identity.TargetKind, wakeup bool, realGroupID, eventID string, eventIDSet bool) (bool, string) {
-	mode := ArchMode()
-	if mode == "legacy" || outboundSvc == nil {
+	if outboundSvc == nil {
 		return false, ""
 	}
 	target, ok := ResolveOutboundTarget(msg, kind)
@@ -180,17 +176,6 @@ func TryOutboundWithCQ(client callapi.Client, api, apiv2 openapi.OpenAPI, msg ca
 	if _, ok := foundItems["active"]; ok {
 		delivery.Mode = message.ModeActive
 	}
-	if mode == "shadow" {
-		// shadow：new 对比执行只 diff、不发送（避免与 legacy 双发）；legacy 执行不发送（legacy 自行发送）。
-		// dry-run 为 per-request（msg.ShadowDryRun 由 dispatch_bridge 从 ctx 回填），并发请求互不串读。
-		if msg.ShadowDryRun {
-			cmd := BuildOutboundCommand(messageText, cloneFoundItems(foundItems), target, delivery)
-			runOutboundShadow(messageText, foundItems, cmd)
-			return true, ""
-		}
-		return false, ""
-	}
-
 	// legacy 上下文（虚拟 ID/echo/预执行 event_id/原群）随 ctx 传入发送链，供 msg_id/event_id 解析复用 legacy 语义。
 	c := outboundMsgCtxFor(msg)
 	c.eventID = eventID
@@ -308,32 +293,6 @@ func buildOutboundResponse(res outbound.SendResult) string {
 		return `{"status":"ok","retcode":0}`
 	}
 	return string(b)
-}
-
-// runOutboundShadow 把 new 路径的产物（Parts 往返）与 legacy foundItems diff 上报。
-func runOutboundShadow(messageText string, foundItems map[string][]string, cmd outbound.OutboundCommand) {
-	rtText, rtFound := PartsToFoundItems(cmd.Message.Parts)
-	if rtText != messageText {
-		mylog.Printf("[outbound-shadow] text diff: legacy=%q new=%q", messageText, rtText)
-	}
-	for k, v := range foundItems {
-		if k == "active" || k == "active_type" || k == "active_sub_type" || k == "wakeup" {
-			continue
-		}
-		nv, ok := rtFound[k]
-		if !ok {
-			mylog.Printf("[outbound-shadow] key %q 在 new 产物中缺失 (legacy=%v)", k, v)
-			continue
-		}
-		if strings.Join(v, "\x00") != strings.Join(nv, "\x00") {
-			mylog.Printf("[outbound-shadow] key %q 值不一致: legacy=%v new=%v", k, v, nv)
-		}
-	}
-	for k := range rtFound {
-		if _, ok := foundItems[k]; !ok {
-			mylog.Printf("[outbound-shadow] key %q 在 legacy 中不存在 (new=%v)", k, rtFound[k])
-		}
-	}
 }
 
 // ---- foundItems ↔ Parts 反向转换（ToLegacyFoundItems 只有正向） ----
@@ -904,15 +863,6 @@ func resolvePrivateMessageContext(ctx context.Context, userOpenID string, foundI
 		messageID, eventID = "", ""
 	}
 	return messageID, eventID
-}
-
-// cloneFoundItems 深拷贝 foundItems（slice 独立底层数组）。
-func cloneFoundItems(foundItems map[string][]string) map[string][]string {
-	out := make(map[string][]string, len(foundItems))
-	for k, v := range foundItems {
-		out[k] = append([]string(nil), v...)
-	}
-	return out
 }
 
 func pickSingleImage(foundItems map[string][]string) (string, string, int) {

@@ -105,7 +105,7 @@ func TestReplyUnparseableMessageReceipt(t *testing.T) {
 	}
 }
 
-// 没有可用的 client 时仍要返回回执字符串，且不能 panic（新链/shadow 可能没注入 client）。
+// 没有可用的 client 时仍要返回回执字符串，且不能 panic（新链可能没注入 client）。
 func TestReplyUnparseableMessageNilClient(t *testing.T) {
 	raw := []byte(`{"echo":"no-client","action":"put_interaction","post_type":true}`)
 	var message ActionMessage
