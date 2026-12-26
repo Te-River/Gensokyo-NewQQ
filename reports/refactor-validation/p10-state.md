@@ -1,5 +1,7 @@
 # P10 — idmap/echo 仓储化 验证报告
 
+> 📝 2026-12-26：应维护者要求做过平实化改写（黑话换成白话），事实、数字与结论未变。
+
 ```
 PHASE: P10（idmap/echo 仓储化）
 STATUS: PASS
@@ -84,4 +86,4 @@ msgseq 只允许原子 Next；TTL 统一；清理走显式 Start/Close（禁止 
 
 ## NEXT_PHASE
 
-- P11 全局配置依赖收口（domain/application 不再读 config.GetXxx()）。
+- P11 全局配置依赖统一收敛（domain/application 不再读 config.GetXxx()）。

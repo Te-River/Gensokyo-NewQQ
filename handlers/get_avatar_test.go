@@ -2,7 +2,7 @@ package handlers
 
 // get_avatar 契约测试：user_id 既可能是虚拟号也可能是插件手里的 32 位原生 openid。
 // 改前：只走 idmap 反查，插件传真实 openid 一律回 1400「无法反查用户 OpenID」；
-// 改后：32 位 openid 直通（与 get_user_info / get_group_info 同口径），虚拟号仍反查。
+// 改后：32 位 openid 直通（与 get_user_info / get_group_info 同一标准），虚拟号仍反查。
 
 import (
 	"encoding/json"

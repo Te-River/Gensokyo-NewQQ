@@ -69,7 +69,7 @@ func HandleSendPrivateMsgWakeup(client callapi.Client, api openapi.OpenAPI, apiv
 		mylog.Printf("[cqparse] wakeup 私聊路径拦截 %d 个动作码,不执行不发送", len(msgPendings))
 	}
 
-	// A 包出站接缝：arch_mode=new 走统一出站服务（wakeup 语义）；shadow 执行并 diff；legacy 原逻辑。
+	// A 包出站衔接处：arch_mode=new 走统一出站服务（wakeup 语义）；shadow 执行并 diff；legacy 原逻辑。
 	if handled, ret := TryOutbound(client, api, apiv2, message, messageText, foundItems, identity.TargetPrivate, true); handled {
 		return ret, nil
 	}
@@ -188,7 +188,7 @@ func HandleSendPrivateMsgWakeup(client callapi.Client, api openapi.OpenAPI, apiv
 
 		if groupMessage, ok := groupReply.(*dto.MessageToCreate); ok {
 			// 复用私聊共用装配：markdown 内嵌 keyboard / 独立 [CQ:keyboard] 一并附加
-			// （含 __USER_ID__ 占位符替换与 C2C 权限归一），并从 foundItems 消费掉
+			// （含 __USER_ID__ 占位符替换与 C2C 权限统一转换），并从 foundItems 消费掉
 			applyPrivateMarkdownKeyboard(groupMessage, foundItems, userID, apiv2)
 			// 如果有 [CQ:card]，改为卡片消息 (msg_type=8，官方 2026-10-28 起单聊支持)
 			if cardItems, ok := foundItems["card"]; ok && len(cardItems) > 0 && groupMessage.MsgType != 2 {

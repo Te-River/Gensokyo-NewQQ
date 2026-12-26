@@ -7,7 +7,7 @@ import (
 	appstate "github.com/hoshinonyaruko/gensokyo/internal/application/state"
 )
 
-// 本文件是 D 包（state 接缝）的桥：把 echo 仓储实现注入 handlers。
+// 本文件是 D 包（state 衔接处）的桥：把 echo 仓储实现注入 handlers。
 // new 路径的 msgseq 递增经 nextMappingSeq 走注入的 SequenceRepository；
 // legacy 仍直调 echo（两者底层同为 echo.NextMappingSeq，结果一致）。
 

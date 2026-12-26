@@ -61,7 +61,7 @@ func GetUserInfo(client callapi.Client, api openapi.OpenAPI, apiv2 openapi.OpenA
 	return sendUserInfoResult(client, message, data, "", 0)
 }
 
-// resolveUserOpenID 虚拟号反查真实 OpenID；32 位原生 OpenID 直接使用（与 get_avatar 同口径）
+// resolveUserOpenID 虚拟号反查真实 OpenID；32 位原生 OpenID 直接使用（与 get_avatar 同一标准）
 func resolveUserOpenID(userID string) (string, error) {
 	if len(userID) == 32 {
 		return userID, nil

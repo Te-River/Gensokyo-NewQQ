@@ -54,7 +54,7 @@ func (a *ActionMessage) UnmarshalJSON(data []byte) error {
 		if err == nil {
 			a.PostType = strValue
 		} else if a.Action == "put_interaction" {
-			// 数字与字符串等价：0 与 "0" 都归一成 "0"，沿用 handler 的 case "0" 分支；
+			// 数字与字符串等价：0 与 "0" 都统一转成 "0"，沿用 handler 的 case "0" 分支；
 			// 其它类型（对象/布尔…）仍按解析失败返回，由收包层回 1400。
 			var numValue json.Number
 			if numErr := json.Unmarshal(rawPostType, &numValue); numErr != nil {
@@ -146,7 +146,7 @@ type ParamsContent struct {
 
 // StringList 柔性字符串数组:OneBot 客户端对 user_id 类字段习惯发数字数组(JSON 数值),
 // 固定 []string 会在整请求 Unmarshal 阶段报错、消息被 wsclient 静默丢弃(客户端收不到任何回执)。
-// 元素级归一化:字符串直通、数字转十进制字符串、其他类型跳过。
+// 元素级统一转换:字符串直通、数字转十进制字符串、其他类型跳过。
 type StringList []string
 
 // UnmarshalJSON 兼容 ["123"] / [123] / 混合 / null 四种输入

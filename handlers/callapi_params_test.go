@@ -9,7 +9,7 @@ import (
 )
 
 // TestStringListUnmarshalJSON 表驱动验证 M1 修复:数字数组/字符串数组/混合/null 四种输入
-// 均能元素级归一化,不再因数字元素导致整请求 Unmarshal 失败。
+// 均能元素级统一转换,不再因数字元素导致整请求 Unmarshal 失败。
 func TestStringListUnmarshalJSON(t *testing.T) {
 	tests := []struct {
 		name    string

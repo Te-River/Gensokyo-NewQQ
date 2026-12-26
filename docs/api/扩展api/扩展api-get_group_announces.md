@@ -18,7 +18,7 @@
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
-| `announces` | array | 公告列表；上游返回 nil 时归一为 `[]`。 |
+| `announces` | array | 公告列表；上游返回 nil 时统一转成 `[]`。 |
 | `next_cursor` | string | 下一页游标；空串表示无更多。 |
 
 `announces[]` 元素（`GroupAnnouncement`）：

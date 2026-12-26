@@ -1,7 +1,7 @@
 ﻿package handlers
 
-// 本文件是 tester 独立复核用的对拍网（对应验证清单 3/4）：
-//   1) 三路径对拍（new 模式）：同一逻辑动作以 字符串 CQ 码 / 消息段数组 / TRSS map
+// 本文件是 tester 独立复核用的交叉核对网（对应验证清单 3/4）：
+//   1) 三路径交叉核对（new 模式）：同一逻辑动作以 字符串 CQ 码 / 消息段数组 / TRSS map
 //      三种输入走 cqparse.Parse，断言 foundItems / pendings / 最终文本等价；
 //   2) 三模式行为矩阵：md+kb 相邻输入（C1 场景）在 legacy（现状钉死，C1 仍在）、
 //      new（正确拆分不吞噬）、shadow（diff 日志实证）下的行为差异。
@@ -34,7 +34,7 @@ func trssJSON(t *testing.T, s string) map[string]interface{} {
 	return m
 }
 
-// ---------- 三路径对拍（new 模式） ----------
+// ---------- 三路径交叉核对（new 模式） ----------
 
 // normPending 剥离 Raw 后比较（Raw 在字符串路径为原文、段路径为规范重渲染，
 // 两路径 Raw 本就允许不同；Action/Params/Scope/DefaultGroupID 必须逐字段一致）。
@@ -84,7 +84,7 @@ func assertThreePathEq(t *testing.T, str, seg, mp cqparse.Input, d *cqparse.Deps
 	return strRes, segRes, mapRes
 }
 
-// TestCQParseThreePathKick_SetGroupUserIDs 对拍 set_group kick 带 user_ids。
+// TestCQParseThreePathKick_SetGroupUserIDs 交叉核对 set_group kick 带 user_ids。
 func TestCQParseThreePathKick_SetGroupUserIDs(t *testing.T) {
 	str := regStrIn(`[CQ:set_group,action=kick,group_id=100,user_ids=111&#44;222&#44;333,add_blacklist=true]`)
 	seg := regSegIn([]map[string]interface{}{
@@ -98,7 +98,7 @@ func TestCQParseThreePathKick_SetGroupUserIDs(t *testing.T) {
 
 	_, _, _ = assertThreePathEq(t, str, seg, mp, regDeps(nil, nil))
 
-	// 钉死 kick 参数语义：user_ids 逗号合并（C3）、add_blacklist 布尔归一（M8）
+	// 钉死 kick 参数语义：user_ids 逗号合并（C3）、add_blacklist 布尔统一转换（M8）
 	str2, _, pend, err := cqparse.Parse(str, regDeps(nil, nil))
 	if err != nil {
 		t.Fatalf("Parse 失败: %v", err)
@@ -112,7 +112,7 @@ func TestCQParseThreePathKick_SetGroupUserIDs(t *testing.T) {
 	}
 }
 
-// TestCQParseThreePathGroupInfo_MultiField 对拍 group_info 多 field。
+// TestCQParseThreePathGroupInfo_MultiField 交叉核对 group_info 多 field。
 func TestCQParseThreePathGroupInfo_MultiField(t *testing.T) {
 	const name, memo = "苍之group", "备忘录"
 	const count = 42
@@ -168,7 +168,7 @@ func TestCQParseThreePathGroupInfo_MultiField(t *testing.T) {
 		t.Errorf("TRSS 路径 field=all 展开: text=%q calls=%d pend=%v items=%v", mapText, gi3.calls, mapPend, mapItems)
 	}
 
-	// memo 字段三路径等价兜底对拍
+	// memo 字段三路径等价兜底交叉核对
 	strM := regStrIn(`[CQ:group_info,field=memo]`)
 	segM := regSegIn([]map[string]interface{}{{"type": "group_info", "data": map[string]interface{}{"field": "memo"}}}, regGroupID)
 	mapM := regMapIn(trssJSON(t, `{"type":"group_info","data":{"field":"memo"}}`), regGroupID)
@@ -178,7 +178,7 @@ func TestCQParseThreePathGroupInfo_MultiField(t *testing.T) {
 	}
 }
 
-// TestCQParseThreePathVoice_RecordKeys C-fix 对拍：voice 与 record 同义，
+// TestCQParseThreePathVoice_RecordKeys C-fix 交叉核对：voice 与 record 同义，
 // 三输入形态（字符串 CQ 码 / 消息段数组 / TRSS map）foundItems 键统一为
 // *_record（legacy 与下游 send_group_msg/send_private_msg 只认 record 系键），
 // 不再产出 url_voice/base64_voice 等错位键。
@@ -194,7 +194,7 @@ func TestCQParseThreePathVoice_RecordKeys(t *testing.T) {
 		t.Errorf("voice 码应从正文移除: str=%q seg=%q map=%q", strText, segText, mapText)
 	}
 
-	// 键名归一断言：产出 url_records、无 *_voice 键
+	// 键名统一转换断言：产出 url_records、无 *_voice 键
 	_, items, _, err := cqparse.Parse(str, regDeps(nil, nil))
 	if err != nil {
 		t.Fatalf("Parse 失败: %v", err)
@@ -203,7 +203,7 @@ func TestCQParseThreePathVoice_RecordKeys(t *testing.T) {
 	regNoKeys(t, items, "url_voice", "url_voices", "base64_voice", "local_voice", "unknown_voice")
 }
 
-// TestCQParseThreePathRemove_PendingOnly 对拍 remove 撤回码（Parse 只产出 pending）。
+// TestCQParseThreePathRemove_PendingOnly 交叉核对 remove 撤回码（Parse 只产出 pending）。
 func TestCQParseThreePathRemove_PendingOnly(t *testing.T) {
 	rec := &runActionRecorder{}
 	str := regStrIn(`[CQ:remove,user_id=111,msg_id=555]`)
@@ -366,7 +366,7 @@ func TestCQParseThreeModeMatrix_NestedDataWrapperSegment(t *testing.T) {
 		runCQParseShadow(params, msg, nil, nil, nil, legacyText, legacyItems)
 	})
 
-	// --- payload 三模式逐字节一致（foundItems 直接对拍） ---
+	// --- payload 三模式逐字节一致（foundItems 直接交叉核对） ---
 	if !reflect.DeepEqual(legacyItems["markdown"], newItems["markdown"]) {
 		t.Errorf("markdown payload 三模式不一致:\n  legacy=%v\n  new=%v", legacyItems["markdown"], newItems["markdown"])
 	}

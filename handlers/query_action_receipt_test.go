@@ -26,7 +26,7 @@ func TestGetGroupMemberListUnmappedGroupIDReplies(t *testing.T) {
 	assertFailedReceipt(t, client, raw, sendParamRetCode, "echo-unmapped-member-list")
 }
 
-// TestGetGroupInfoUnmappedGroupIDReplies 未映射的 group_id → 仍下发失败回执（历史口径 retcode 100）。
+// TestGetGroupInfoUnmappedGroupIDReplies 未映射的 group_id → 仍下发失败回执（历史标准 retcode 100）。
 func TestGetGroupInfoUnmappedGroupIDReplies(t *testing.T) {
 	client := &contractTestClient{}
 	msg := callapi.ActionMessage{
@@ -42,7 +42,7 @@ func TestGetGroupInfoUnmappedGroupIDReplies(t *testing.T) {
 	if client.last == nil {
 		t.Fatalf("客户端未收到任何 SendMessage 回执（静默无响应）: raw=%s", raw)
 	}
-	// sendGroupInfoError 沿用历史口径 100（见 set_group_add_request.go 常量注释）
+	// sendGroupInfoError 沿用历史标准 100（见 set_group_add_request.go 常量注释）
 	if client.last["retcode"] != float64(100) || client.last["status"] != "failed" {
 		t.Errorf("回执头不符: %v", client.last)
 	}

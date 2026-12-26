@@ -68,7 +68,7 @@ func TestGetUserInfoMissingUserID(t *testing.T) {
 	}
 }
 
-// TestGetUserInfoNumericUserID 入参 user_id 为数字时经 ParamsContent 归一为字符串
+// TestGetUserInfoNumericUserID 入参 user_id 为数字时经 ParamsContent 统一转为字符串
 func TestGetUserInfoNumericUserID(t *testing.T) {
 	var msg callapi.ActionMessage
 	if err := json.Unmarshal([]byte(`{"action":"get_user_info","params":{"user_id":12345}}`), &msg); err != nil {

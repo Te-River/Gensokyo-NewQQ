@@ -228,7 +228,7 @@ func TestShortLivedGroupImagesBranchAcceptsSchemedValue(t *testing.T) {
 	assertBytesUploaded(t, mock.groupMsgs[0], base64.StdEncoding.EncodeToString(slPNG()))
 }
 
-// TestShortLivedPrivateImageSelfFetch 单聊消费点同口径（createAndUploadMediaMessagePrivate）。
+// TestShortLivedPrivateImageSelfFetch 单聊消费点同一标准（createAndUploadMediaMessagePrivate）。
 func TestShortLivedPrivateImageSelfFetch(t *testing.T) {
 	imgURL := newShortLivedUpstream(t)
 	withShortLivedSeams(t, slMatcher(imgURL))
@@ -488,7 +488,7 @@ func TestShortLivedSelfFetchSSRFRejectsPrivateTarget(t *testing.T) {
 	if len(mock.groupMsgs) != 0 {
 		t.Fatal("SSRF 拒绝路径不得触达字节上传链")
 	}
-	// Markdown/keyboard 消费点同口径
+	// Markdown/keyboard 消费点同一标准
 	if ref, done := selfFetchToStableImageURL(mock, imgURL); done || ref != "" {
 		t.Fatalf("Markdown 入口同样必须拒绝私有/回环目标: ref=%q ok=%v", ref, done)
 	}
@@ -570,7 +570,7 @@ func TestSendFoundItemsGroupSelfFetchSendsSingleMessage(t *testing.T) {
 	}
 }
 
-// TestSendFoundItemsPrivateSelfFetchSendsSingleMessage 私聊预投递的对称点，口径同群聊。
+// TestSendFoundItemsPrivateSelfFetchSendsSingleMessage 私聊预投递的对称点，标准同群聊。
 func TestSendFoundItemsPrivateSelfFetchSendsSingleMessage(t *testing.T) {
 	slLoadTemplateConfig(t)
 	imgURL := newShortLivedUpstream(t)

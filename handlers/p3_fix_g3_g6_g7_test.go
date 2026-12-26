@@ -45,7 +45,7 @@ func drainMyLog() []string {
 // ---------- G3：唤醒消息的 keyboard ----------
 
 // TestWakeupStandaloneKeyboardAttached 独立 [CQ:keyboard] 必须随召回消息下发，
-// 且保持 wakeup 语义（is_wakeup=true、msg_id/event_id 为空）、C2C 权限归一为 type=2。
+// 且保持 wakeup 语义（is_wakeup=true、msg_id/event_id 为空）、C2C 权限统一转为 type=2。
 func TestWakeupStandaloneKeyboardAttached(t *testing.T) {
 	mock := &mockMDSendOpenAPI{}
 	client := &mdGateTestClient{}
@@ -230,7 +230,7 @@ func TestUnsupportedCQCodesStrippedPipeline(t *testing.T) {
 	}
 }
 
-// TestUnsupportedCQCodesStrippedCQParse 新解析器（cqparse）同口径：剥离 + warn，字面量不泄漏。
+// TestUnsupportedCQCodesStrippedCQParse 新解析器（cqparse）同一标准：剥离 + warn，字面量不泄漏。
 func TestUnsupportedCQCodesStrippedCQParse(t *testing.T) {
 	cases := []struct{ name, code string }{
 		{"contact", "[CQ:contact,type=qq,id=10001]"},

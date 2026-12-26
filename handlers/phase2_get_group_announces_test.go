@@ -157,14 +157,14 @@ func TestGetGroupAnnouncesSuccessData(t *testing.T) {
 	if first["content"] != "入群须知" || first["type"] != "instruction" {
 		t.Errorf("首项公告字段丢失: %v", first)
 	}
-	// 客户端回执与返回体同口径
+	// 客户端回执与返回体同一标准
 	if client.last == nil || client.last["retcode"] != float64(0) {
 		t.Errorf("客户端应收到 retcode 0 回执: %v", client.last)
 	}
 }
 
 // TestGetGroupAnnouncesUpstreamError 上游失败 → 100/failed，message 带真实错误码。
-// （历史 handler 沿用旧口径 100，见 set_group_add_request.go 回执码注释。）
+// （历史 handler 沿用旧标准 100，见 set_group_add_request.go 回执码注释。）
 func TestGetGroupAnnouncesUpstreamError(t *testing.T) {
 	mock := &mockAnnouncesOpenAPI{err: errors.New(`GetGroupAnnounces failed: {"code":40062003,"message":"无操作权限"}`)}
 	client := &contractTestClient{}

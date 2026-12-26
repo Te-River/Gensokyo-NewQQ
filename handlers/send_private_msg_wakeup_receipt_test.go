@@ -97,7 +97,7 @@ func TestWakeupUpstreamFailureRepliesAndNotifies(t *testing.T) {
 	}
 }
 
-// TestWakeupSuccessReceiptUnchanged 成功路径保持既有口径：字面量回执 + 一条 notice，不多发回执。
+// TestWakeupSuccessReceiptUnchanged 成功路径保持既有标准：字面量回执 + 一条 notice，不多发回执。
 func TestWakeupSuccessReceiptUnchanged(t *testing.T) {
 	mock := &mockMDSendOpenAPI{}
 	client := &wakeupRecClient{}

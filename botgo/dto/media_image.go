@@ -133,11 +133,11 @@ func (m *MediaImage) UnmarshalJSON(data []byte) error {
 type MediaImageList struct {
 	Images     []*MediaImage `json:"images"`
 	NextCursor string        `json:"next_cursor"`
-	Total      int           `json:"total"` // 与单机器人 100 张上限同口径
+	Total      int           `json:"total"` // 与单机器人 100 张上限同一标准
 }
 
 // UnmarshalJSON 宽容解析 total（flexInt64，issue #56：线上实发 "total":"36" 即本缺陷原文）。
-// int 在所有受支持平台上为 64 位，100 上限口径下截断风险为零。
+// int 在所有受支持平台上为 64 位，100 上限标准下截断风险为零。
 func (l *MediaImageList) UnmarshalJSON(data []byte) error {
 	type rawMediaImageList MediaImageList
 	var raw struct {

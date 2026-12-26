@@ -233,7 +233,7 @@ func main() {
 			log.Println("创建 沙箱 apiv2 成功")
 		}
 
-		// state 接缝：注入 echo 仓储实现（与 config bootstrap 无关，始终可用）。
+		// state 衔接处：注入 echo 仓储实现（与 config bootstrap 无关，始终可用）。
 		handlers.SetStateRepositories(staterepo.NewEchoSequenceRepository(), staterepo.NewEchoContextRepository())
 
 		// 分层架构装配：加载 config 快照并注入新旧两路（arch_mode 逐请求切换）。

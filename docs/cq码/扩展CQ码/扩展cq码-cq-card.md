@@ -32,7 +32,7 @@
 
 ## 校验与失败行为
 
-卡片载荷在解析阶段只做「参数收集 → JSON 编码」，三条解析链各有一个构造点（字符串 legacy 管道 `handlers/cqcode_pipeline.go:119` 的 `processCQCardPipeline`、cqparse 新解析器 `handlers/cqparse/handlers_content.go:115` 的 `resolveCard`、数组消息段 `handlers/message_parser.go:1005-1027`），最终统一由 `handlers/outbound_bridge.go:1057-1082` 的 `applyGroupCard`（新链）与 `handlers/send_group_msg.go:628`、`:740`（legacy 链）组装成 `card{type:"tuwen"}`。Gensokyo 侧不做本地字符数与 URL 格式校验，失败口径如下：
+卡片载荷在解析阶段只做「参数收集 → JSON 编码」，三条解析链各有一个构造点（字符串 legacy 管道 `handlers/cqcode_pipeline.go:119` 的 `processCQCardPipeline`、cqparse 新解析器 `handlers/cqparse/handlers_content.go:115` 的 `resolveCard`、数组消息段 `handlers/message_parser.go:1005-1027`），最终统一由 `handlers/outbound_bridge.go:1057-1082` 的 `applyGroupCard`（新链）与 `handlers/send_group_msg.go:628`、`:740`（legacy 链）组装成 `card{type:"tuwen"}`。Gensokyo 侧不做本地字符数与 URL 格式校验，失败时的处理方式如下：
 
 | 失败场景 | 结果 |
 |----------|------|
@@ -66,7 +66,7 @@
 
 与群聊的差异：
 
-- **markdown + 卡片**：`MsgType=2` 时内联转换被跳过（`handlers/send_private_msg.go:602` 的 `MsgType != 2` 守卫），卡片改由纯卡片分支作为独立 `msg_type=8` 消息补发，共 2 次发送（`TestSendPrivateMsgMarkdownCardSentSeparately`）。群聊侧维持「markdown 优先、卡片丢弃」口径。
+- **markdown + 卡片**：`MsgType=2` 时内联转换被跳过（`handlers/send_private_msg.go:602` 的 `MsgType != 2` 守卫），卡片改由纯卡片分支作为独立 `msg_type=8` 消息补发，共 2 次发送（`TestSendPrivateMsgMarkdownCardSentSeparately`）。群聊侧维持「markdown 优先、卡片丢弃」的既有做法。
 - **wakeup 占位回退**：卡片因 `pic`/`url` 缺失被跳过时，末尾仍发出一条占位唤醒（`Content=" "`、`IsWakeup=true`，`handlers/send_private_msg_wakeup.go:379-387`），与纯 `[CQ:active]` 无内容场景一致（`TestSendPrivateMsgWakeupCardMissingPicFallsBackToPlaceholder`）。
 - **suggest_prompt 不附带**：文本 + `[CQ:card]` 转为 `MsgType=8` 后不携带 `suggest_prompt`，防止越契约载荷被官方 `40061001`（请求参数无效）拒整条（legacy `handlers/send_private_msg.go:631-634`、新链 `handlers/outbound_bridge.go:711-719` 的 `MsgType != 8` 守卫）。
 

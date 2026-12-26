@@ -122,7 +122,7 @@ Co-Authored-By: Agent <noreply@example.com>
   - 四段：`## ✨ 新功能 / 变更`、`## 🐛 修复`、`## 📝 工程与文档变更`、`## ✅ 提交记录`，段落间用 `---` 分隔
   - 每个条目一个 `###` 子节：先一两句概述，再用 **修改**/**影响**/**测试** 等粗体引导 bullet 展开；技术细节（配置名/错误码/数值上限/文件路径）零删减
   - `✅ 提交记录` 为 fenced code block：`<hash>  <subject>`（hash 后两个空格），新到旧；只收录有实质信息的提交（排除 merge、网页端 readme 微调、仓库卫生提交）
-- **封版流程**：changelog 定稿 → 顶部加 `> 🚀 **已封版**：ReleaseNNN 已封版，后续变更请记录到 [CHANGELOG_vNNN+1.md](./CHANGELOG_vNNN+1.md)。` → 新建下一版 stub（标题 + `> 自 ReleaseNNN 以来的所有变更。` + `---`）→ 打轻量 tag `ReleaseNNN` 并推送 → `.\build.ps1`（版本串经 ldflags 注入，无 tag-before-build 顺序依赖）。
+- **封版流程**（封版＝确定最终版并发布：changelog 锁定、打版本号）：changelog 定稿 → 顶部加 `> 🚀 **已封版**：ReleaseNNN 已封版，后续变更请记录到 [CHANGELOG_vNNN+1.md](./CHANGELOG_vNNN+1.md)。` → 新建下一版 stub（标题 + `> 自 ReleaseNNN 以来的所有变更。` + `---`）→ 打轻量 tag `ReleaseNNN` 并推送 → `.\build.ps1`（版本串经 ldflags 注入，无 tag-before-build 顺序依赖）。
 
 ### docs/ 与代码对齐
 
@@ -167,9 +167,9 @@ OneBot 后端 → handlers/ (出站 API 调用) → parseMessageContent → foun
 - `shadow`：新旧链并行，差异仅日志上报，行为仍走 legacy。
 - `legacy`：全走旧链，行为零变化，**一键回退**。
 
-六个接缝（新链未注入/失败时自动落回 legacy）：
+六个衔接处（新旧链路对接的位置；新链未注入/失败时自动落回 legacy）：
 
-| 接缝 | 桥文件 |
+| 衔接处 | 桥文件 |
 |------|--------|
 | 出站 | `handlers/outbound_bridge.go` |
 | 入站 | `Processor/inbound_bridge.go` |
@@ -346,7 +346,7 @@ Handler 签名：`func(client callapi.Client, api openapi.OpenAPI, apiv2 openapi
 - **`arrayValue` 模式**：`GetArrayValue()` 控制消息以消息段数组（`[]interface{}`）还是字符串形式上报，影响 `ConvertToSegmentedMessage` 的调用
 - **`msg_type` 字段**：`MsgType=0` 是普通文本，`MsgType=2` 是 Markdown，`MsgType=6` 是输入状态（仅单聊），`MsgType=7` 是图文混合，`MsgType=8` 是卡片消息（群聊/单聊；单聊自 2026-12 支持，`[CQ:card]` 内联/纯卡片/wakeup 卡三路）
 - **`IsWakeup` 字段**：`send_private_msg_wakeup` 的 `MessageToCreate` 必须设置 `IsWakeup=true` 且 `MsgID`/`EventID` 为空（互斥）
-- **键盘按钮权限归一化**：私聊（C2C）出站键盘的 `permission.type != 2` 一律归一为 `2`（`NormalizeC2CKeyboardPermission`，QQ 单聊仅支持所有人可点）；群聊保留插件原始 `permission.type`；`specify_user_ids` 中的 `__USER_ID__` 由 `ResolvePlaceholderUserIDs` 在私聊替换为对方 OpenID
+- **键盘按钮权限统一转换**：私聊（C2C）出站键盘的 `permission.type != 2` 一律转为 `2`（`NormalizeC2CKeyboardPermission`，QQ 单聊仅支持所有人可点）；群聊保留插件原始 `permission.type`；`specify_user_ids` 中的 `__USER_ID__` 由 `ResolvePlaceholderUserIDs` 在私聊替换为对方 OpenID
 
 ## 📁 关键目录结构
 

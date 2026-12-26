@@ -1,5 +1,7 @@
 # P2 — 配置系统重构 验证报告
 
+> 📝 2026-12-26：应维护者要求做过平实化改写（黑话换成白话），事实、数字与结论未变。
+
 ```
 PHASE: P2（配置系统重构）
 STATUS: PASS
@@ -110,7 +112,7 @@ semantic validation、atomic write、backup、拒绝坏配置、reload 保留旧
 
 ## LEGACY_REMAINING
 
-- 旧 `config/` 全局 singleton 及其 getter 全部保留（P11 收口）。
+- 旧 `config/` 全局 singleton 及其 getter 全部保留（P11 统一收敛）。
 - 旧文本式补全/去重（`ensureConfigComplete`/`cleanupDuplicateSettings`）保留（后续阶段替换）。
 
 ---

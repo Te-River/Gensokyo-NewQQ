@@ -153,7 +153,7 @@ func resolveInputNotify(tok Token) Outcome {
 	return Outcome{Replacement: "", Found: []FoundItem{{Key: "input_notify", Value: string(encoded)}}}
 }
 
-// resolveStream 参数 JSON 化（m2：= 与冒号语法均已在 tokenizer 归一）。
+// resolveStream 参数 JSON 化（m2：= 与冒号语法均已在 tokenizer 统一转换）。
 func resolveStream(tok Token) Outcome {
 	streamData := map[string]string{}
 	if v := tok.Params["type"]; v != "" {

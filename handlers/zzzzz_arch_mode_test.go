@@ -1,8 +1,8 @@
 package handlers
 
-// 本文件是 tester 对 handlers 侧接缝（A/D 包）的独立验证网：
+// 本文件是 tester 对 handlers 侧衔接处（A/D 包）的独立验证网：
 //   - handlers.ArchMode() 逐请求反映 config.GetArchMode()（legacy|shadow|new）；
-//   - D 包 state 接缝：SetStateRepositories 注入后 getter 可读回，且仓储可用；
+//   - D 包 state 衔接处：SetStateRepositories 注入后 getter 可读回，且仓储可用；
 //   - A 包回执：new 路径回执为最小 {"status":"ok",...}，非 legacy ServerResponse 形态。
 //
 // 文件名 zzzzz 前缀：本包 zzzz_inbound_at_order_test.go 已注入 config 单例，
@@ -47,7 +47,7 @@ func TestHandlersArchModeReflectsConfig(t *testing.T) {
 	}
 }
 
-// TestStateSeamInjectedAndReadable 验证 D 包接缝：注入后 getter 可读回且仓储可用。
+// TestStateSeamInjectedAndReadable 验证 D 包衔接处：注入后 getter 可读回且仓储可用。
 func TestStateSeamInjectedAndReadable(t *testing.T) {
 	seq := staterepo.NewEchoSequenceRepository()
 	ctxRepo := staterepo.NewEchoContextRepository()

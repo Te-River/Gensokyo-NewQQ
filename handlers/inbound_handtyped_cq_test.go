@@ -2,7 +2,7 @@ package handlers
 
 // 入站 array 上报：用户手打的 CQ 码原样留在 text 段，不做类型化解析。
 //
-// 依据（P72/P73 与 Rust 侧 array_value 对齐的口径）：ConvertToSegmentedMessage
+// 依据（P72/P73 与 Rust 侧 array_value 对齐的标准）：ConvertToSegmentedMessage
 // （message_parser.go:2182）对正文只做整段切片 + 入站 <@OpenID> 正则替换，
 // 完全不解析用户手打的 CQ；array_value 开关由调用方 Processor 决定是否走该函数
 // （如 ProcessGroupNormalMessage.go:176-179），函数本身没有开关参数——

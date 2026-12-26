@@ -15,7 +15,7 @@ import (
 )
 
 // decodeActionMessage 走线上同一条 JSON 路径构造 ActionMessage：
-// ParamsContent.UnmarshalJSON 会把缺失字段归一为 ""（非 nil），这是缺陷复现的前提。
+// ParamsContent.UnmarshalJSON 会把缺失字段统一转为 ""（非 nil），这是缺陷复现的前提。
 func decodeActionMessage(t *testing.T, raw string) callapi.ActionMessage {
 	t.Helper()
 	var msg callapi.ActionMessage

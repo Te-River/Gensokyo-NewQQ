@@ -1,11 +1,13 @@
 # 媒体链路审计
 
+> 📝 2026-12-26：应维护者要求做过平实化改写（黑话换成白话），事实、数字与结论未变。
+
 ## 当前链路
 
 ```text
 OneBot segment/CQ
  → foundItems 字符串值
- → local/url/base64 归一化
+ → local/url/base64 统一转换
  → 下载或 Base64 decode 得到 []byte
  → 图片压缩 / 语音 Silk / 分片上传 / OSS 或 imagehosting
  → QQ API DTO

@@ -220,7 +220,7 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 		// 当 message.Echo 是字符串类型时执行此块
 		msgType = echo.GetMsgTypeByKey(echoStr)
 	}
-	// ParamsContent.UnmarshalJSON 会把缺失字段归一为 ""（非 nil），空串既不是 nil
+	// ParamsContent.UnmarshalJSON 会把缺失字段统一转为 ""（非 nil），空串既不是 nil
 	// 也不等于 "0"，所以「有效 id」必须显式排除空串，否则缺参 action 会绕过下面的守卫。
 	userIDStr := paramsID(message.Params.UserID)
 	groupIDStr := paramsID(message.Params.GroupID)
@@ -343,7 +343,7 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 			return HandleSendPrivateMsgWakeup(client, api, apiv2, message)
 		}
 
-		// A 包出站接缝：arch_mode=new 走统一出站服务；shadow 执行并 diff；legacy 原逻辑。
+		// A 包出站衔接处：arch_mode=new 走统一出站服务；shadow 执行并 diff；legacy 原逻辑。
 		if handled, ret := TryOutbound(client, api, apiv2, message, messageText, foundItems, identity.TargetPrivate, false); handled {
 			return ret, nil
 		}
@@ -555,7 +555,7 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 			                     }
 			                     if kb != nil {
 			                      // 替换 keyboard 中 __USER_ID__ 占位符为实际用户 OpenID，
-			                      // 并把 C2C 不支持的 permission.type（0/1/3）统一归一为 type=2（所有人）
+			                      // 并把 C2C 不支持的 permission.type（0/1/3）统一转为 type=2（所有人）
 			                      userOpenID := idmap.ResolveOriginalID(UserID)
 			                      ResolvePlaceholderUserIDs(kb, userOpenID)
 			                      NormalizeC2CKeyboardPermission(kb)
@@ -584,7 +584,7 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 			           mylog.Printf("[CQ:keyboard] 解析键盘数据失败: %v", err)
 			          } else {
 			           // 替换 keyboard 中 __USER_ID__ 占位符为实际用户 OpenID，
-			           // 并把 C2C 不支持的 permission.type 统一归一为 type=2（所有人）
+			           // 并把 C2C 不支持的 permission.type 统一转为 type=2（所有人）
 			           userOpenID := idmap.ResolveOriginalID(UserID)
 			           ResolvePlaceholderUserIDs(kb, userOpenID)
 			           NormalizeC2CKeyboardPermission(kb)
@@ -747,7 +747,7 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 						          mylog.Printf("[CQ:keyboard] 解析键盘数据失败: %v", err)
 						         } else {
 						          // 替换 keyboard 中 __USER_ID__ 占位符为实际用户 OpenID，
-						          // 并把 C2C 不支持的 permission.type 统一归一为 type=2（所有人）
+						          // 并把 C2C 不支持的 permission.type 统一转为 type=2（所有人）
 						          userOpenID := idmap.ResolveOriginalID(UserID)
 						          ResolvePlaceholderUserIDs(kb, userOpenID)
 						          NormalizeC2CKeyboardPermission(kb)

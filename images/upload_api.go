@@ -421,7 +421,7 @@ func isPublicAddress(addr string) bool {
 }
 
 // isPrivateOrLoopbackURL 短签名外链直链解析的 SSRF 判据：URL 指向私有/回环/链路本地地址即拒。
-// 与 handlers.isPrivateOrLoopback 同口径（包依赖方向是 handlers → images，无法反向复用）；
+// 与 handlers.isPrivateOrLoopback 同一标准（包依赖方向是 handlers → images，无法反向复用）；
 // 解析失败也按拒绝处理——宁可降级本地公网 URL，也不发无防护的请求。
 func isPrivateOrLoopbackURL(rawURL string) bool {
 	parsed, err := url.Parse(rawURL)

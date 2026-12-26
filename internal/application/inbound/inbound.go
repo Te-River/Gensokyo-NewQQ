@@ -1,4 +1,4 @@
-// Package inbound 定义入站事件管线：QQ Adapter → 归一化 → DomainEvent → OneBot Publisher。
+// Package inbound 定义入站事件管线：QQ Adapter → 统一转换 → DomainEvent → OneBot Publisher。
 package inbound
 
 import (
@@ -8,7 +8,7 @@ import (
 	"github.com/hoshinonyaruko/gensokyo/internal/domain/message"
 )
 
-// EventNormalizer 把 QQ SDK DTO 归一化为 DomainEvent。
+// EventNormalizer 把 QQ SDK DTO 统一转换为 DomainEvent。
 // 只有 QQ Adapter 允许 import botgo；本接口在 application 层。
 type EventNormalizer interface {
 	Normalize(raw interface{}) (event.DomainEvent, error)
