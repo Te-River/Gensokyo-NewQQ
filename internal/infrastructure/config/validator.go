@@ -29,12 +29,21 @@ func ValidateSchema(dto ConfigDTO) error {
 			fmt.Sprintf("invalid address %q (want host:port or URL)", s.HttpAddress))
 	}
 	for i, addr := range s.WsAddress {
+		// 空串条目=不启用（模板注释将 "" 列为合法列表项），与 legacy allEmpty 语义对齐
+		if strings.TrimSpace(addr) == "" {
+			continue
+		}
 		if !strings.HasPrefix(addr, "ws://") && !strings.HasPrefix(addr, "wss://") {
 			return newValidationError(fmt.Sprintf("config.transport.ws_address[%d]", i),
 				fmt.Sprintf("must be ws:// or wss:// URL, got %q", addr))
 		}
 	}
 	for i, u := range s.PostUrl {
+		// 空串条目=不启用（模板默认值 post_url: [""]，注释「为空代表不开启」），
+		// 与 legacy Processor allEmpty 语义对齐
+		if strings.TrimSpace(u) == "" {
+			continue
+		}
 		if !validHTTPURL(u) {
 			return newValidationError(fmt.Sprintf("config.transport.post_url[%d]", i),
 				fmt.Sprintf("invalid http(s) URL %q", u))

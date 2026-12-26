@@ -47,6 +47,56 @@ func TestValidateSchemaRejectsInvalidURL(t *testing.T) {
 	assertValidationError(t, err, "config.transport.post_url[0]")
 }
 
+func TestValidateAcceptsEmptyPostURL(t *testing.T) {
+	// 模板默认值 post_url: [""]（为空代表不开启）必须通过 schema 与语义全链校验
+	dto := ConfigDTO{Version: CurrentSchemaVersion}
+	dto.Settings.AppID = 12345
+	dto.Settings.PostUrl = []string{""}
+	if err := Validate(dto); err != nil {
+		t.Fatalf("empty post_url rejected: %v", err)
+	}
+}
+
+func TestValidateSchemaAcceptsMixedPostURL(t *testing.T) {
+	// 空串条目跳过，非空条目照常校验且原样保留在 DTO 中
+	dto := ConfigDTO{Version: CurrentSchemaVersion}
+	dto.Settings.AppID = 12345
+	dto.Settings.PostUrl = []string{"", "http://127.0.0.1:5789"}
+	if err := ValidateSchema(dto); err != nil {
+		t.Fatalf("mixed post_url rejected: %v", err)
+	}
+	if len(dto.Settings.PostUrl) != 2 || dto.Settings.PostUrl[1] != "http://127.0.0.1:5789" {
+		t.Fatalf("valid entries not preserved: %v", dto.Settings.PostUrl)
+	}
+}
+
+func TestValidateSchemaAcceptsEmptyWsAddress(t *testing.T) {
+	// 模板注释 ws_address 支持 ["","",""]，空串条目=不启用
+	dto := ConfigDTO{Version: CurrentSchemaVersion}
+	dto.Settings.AppID = 12345
+	dto.Settings.WsAddress = []string{""}
+	if err := ValidateSchema(dto); err != nil {
+		t.Fatalf("empty ws_address rejected: %v", err)
+	}
+}
+
+func TestValidateSchemaAcceptsBlankPostURL(t *testing.T) {
+	// 纯空白条目与空串同视：跳过不校验
+	dto := ConfigDTO{Version: CurrentSchemaVersion}
+	dto.Settings.AppID = 12345
+	dto.Settings.PostUrl = []string{" "}
+	if err := ValidateSchema(dto); err != nil {
+		t.Fatalf("blank post_url rejected: %v", err)
+	}
+}
+
+func TestValidateUserShapedEmptyTransport(t *testing.T) {
+	// 镜像用户实际配置形态（version:1 + post_url:[""] + post_secret:[""]），decode+validate 全链不得报错
+	if err := Validate(decodeFixture(t, "empty-post-url.yml")); err != nil {
+		t.Fatalf("user-shaped empty transport config rejected: %v", err)
+	}
+}
+
 func TestValidateSchemaRejectsEmptyAppID(t *testing.T) {
 	err := ValidateSchema(ConfigDTO{Version: CurrentSchemaVersion})
 	assertValidationError(t, err, "config.qq.app_id")
