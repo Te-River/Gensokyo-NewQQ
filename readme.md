@@ -381,9 +381,11 @@ Gensokyo 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 
 ## 完整配置示例
 
 > 全部配置项以首次运行自动生成的 `config.yml` 为准，以下为常见用法的完整示例：
+>
+> 配置 schema 当前为版本 2：启动时检测到低版本配置会自动原地迁移（原文件备份为 `config.yml.v1.bak`，任一步失败进程退出）；v2 为纯键名规范化，改名映射表见 `release_log/CHANGELOG_v017.md`。
 
 ```yaml
-version: 1
+version: 2
 settings:
   #── 基础设置 ────────────────────────────────────────
   app_id: 123456789                    # QQ 开放平台应用 ID
@@ -461,16 +463,16 @@ settings:
 
   #── 云存储 / 图床 ──────────────────────────────────
   # oss_type 仅控制图片上传路径；语音上传不受此选项影响（仍走本机或 1~3 云OSS）
-  # 0=本机上传 1=腾讯云COS(旧t_COS_*) 2=百度云BOS 3=阿里云OSS 4=腾讯云COS自签(cos.*)
+  # 0=本机上传 1=腾讯云COS(t_cos_*) 2=百度云BOS 3=阿里云OSS 4=腾讯云COS自签(cos.*)
   # 5=Bilibili 6=QQ频道 7=ChatGLM 8=Ukaka 9=星野 10=Nature
   # ⚠️ 2026-11-07 实测：8=Ukaka、9=星野 上传链路已失效（签名服务器上游凭证断链）；
   #    7=ChatGLM 上传可用但外链带两层短签名（约30分钟/15分钟），QQ 转存拉取易失败导致图片不显示
   oss_type: 0                         # 请根据需求选择一个，同时只能启用一个
 
   #── 腾讯云配置 ──────────────────────────────────────
-  t_COS_BUCKETNAME : ""               # 存储桶名称
-  t_COS_SECRETID : ""                 # 用户的 SecretId
-  t_COS_SECRETKEY : ""                # 用户的 SecretKey
+  t_cos_bucket_name : ""               # 存储桶名称
+  t_cos_secret_id : ""                 # 用户的 SecretId
+  t_cos_secret_key : ""                # 用户的 SecretKey
   t_audit : false                     # 是否审核内容
   cos:                                # 腾讯云COS自签（oss_type=4）
     secret_id: ""                   # 腾讯云 API SecretId
@@ -480,15 +482,15 @@ settings:
     domain: ""                      # 自定义域名（留空使用COS默认域名）
 
   #── 百度云配置 ──────────────────────────────────────
-  b_BOS_BUCKETNAME : ""               # 存储桶域名
-  b_BCE_AK : ""                       # BCE AK
-  b_BCE_SK : ""                       # BCE SK
+  b_bos_bucket_name : ""               # 存储桶域名
+  b_bce_ak : ""                       # BCE AK
+  b_bce_sk : ""                       # BCE SK
 
   #── 阿里云配置 ──────────────────────────────────────
-  a_OSS_EndPoint : ""                 # EndPoint
-  a_OSS_BucketName : ""               # 存储桶名称
-  a_OSS_AccessKeyId : ""              # AccessKeyId
-  a_OSS_AccessKeySecret : ""          # AccessKeySecret
+  a_oss_endpoint : ""                 # EndPoint
+  a_oss_bucket_name : ""               # 存储桶名称
+  a_oss_access_key_id : ""              # AccessKeyId
+  a_oss_access_key_secret : ""          # AccessKeySecret
   a_audit : false                     # 是否审核图片
   # 图床凭证（oss_type=5~10）
   bilibili:                           # B站图床（oss_type=5）

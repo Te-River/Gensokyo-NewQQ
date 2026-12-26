@@ -2,6 +2,9 @@ package config
 
 import (
 	"fmt"
+	"log"
+	"os"
+	"path/filepath"
 
 	"gopkg.in/yaml.v3"
 )
@@ -19,6 +22,7 @@ type legacyMigrator struct{}
 func (legacyMigrator) CanMigrate(from, to int) bool { return from < 1 && to == 1 }
 
 // Migrate 在根 mapping 补上 version: 1（结构化的节点操作）。
+// 显式 version: 0 与缺失等价，直接更新为目标版本。
 func (legacyMigrator) Migrate(root *yaml.Node, from, to int) error {
 	if root.Kind != yaml.DocumentNode || len(root.Content) == 0 {
 		return fmt.Errorf("invalid document node")
@@ -27,8 +31,11 @@ func (legacyMigrator) Migrate(root *yaml.Node, from, to int) error {
 	if mapping.Kind != yaml.MappingNode {
 		return fmt.Errorf("config root must be a mapping")
 	}
-	if hasKey(mapping, "version") {
-		return nil
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == "version" {
+			setVersionValue(mapping.Content[i+1], to)
+			return nil
+		}
 	}
 	mapping.Content = append([]*yaml.Node{
 		{Kind: yaml.ScalarNode, Tag: "!!str", Value: "version"},
@@ -37,19 +44,94 @@ func (legacyMigrator) Migrate(root *yaml.Node, from, to int) error {
 	return nil
 }
 
-func hasKey(mapping *yaml.Node, key string) bool {
+// v1ToV2Migrator 处理 v1 → v2：纯键名规范化（不做结构扁平化）。
+// settings 子树内非下划线命名的旧键按 v2KeyRenames 递归改名（含 visual_prefixs
+// 等嵌套结构），根 version 改为 2；其余内容（值/注释/未知字段）原样保留。
+type v1ToV2Migrator struct{}
+
+func (v1ToV2Migrator) CanMigrate(from, to int) bool { return from == 1 && to == 2 }
+
+func (v1ToV2Migrator) Migrate(root *yaml.Node, from, to int) error {
+	if root.Kind != yaml.DocumentNode || len(root.Content) == 0 {
+		return fmt.Errorf("invalid document node")
+	}
+	mapping := root.Content[0]
+	if mapping.Kind != yaml.MappingNode {
+		return fmt.Errorf("config root must be a mapping")
+	}
+	var settings, version *yaml.Node
 	for i := 0; i+1 < len(mapping.Content); i += 2 {
-		if mapping.Content[i].Value == key {
-			return true
+		switch mapping.Content[i].Value {
+		case "settings":
+			settings = mapping.Content[i+1]
+		case "version":
+			version = mapping.Content[i+1]
 		}
 	}
-	return false
+	if version == nil {
+		return fmt.Errorf("v1 config has no version key")
+	}
+	if settings == nil || settings.Kind != yaml.MappingNode {
+		return fmt.Errorf("v1 config has no settings mapping")
+	}
+	renameV2Keys(settings)
+	setVersionValue(version, to)
+	return nil
 }
 
-// migrators 已注册的迁移器（后续 v1→v2 在此追加）。
-var migrators = []Migrator{legacyMigrator{}}
+// v2KeyRenames 是 v1→v2 键名规范化映射表（冻结，勿增删）：
+// 非全小写下划线命名的旧键 → 全小写下划线 + 语义忠实旧名；只改键名，结构不变。
+// t_audit / b_audit / a_audit / uploadpicv2_b64 等本已是小写下划线命名，不在表内。
+// No_White_Response 在 Settings 与 VisualPrefixConfig 各出现一次，同名单条目覆盖两处。
+var v2KeyRenames = map[string]string{
+	"record_sampleRate":     "record_sample_rate",
+	"record_bitRate":        "record_bit_rate",
+	"No_White_Response":     "no_white_response",
+	"AMsgRetryAsPMsg_Count": "a_msg_retry_as_p_msg_count",
+	"enableChangeWord":      "enable_change_word",
+	"defaultChangeWord":     "default_change_word",
+	"t_COS_BUCKETNAME":      "t_cos_bucket_name",
+	"t_COS_REGION":          "t_cos_region",
+	"t_COS_SECRETID":        "t_cos_secret_id",
+	"t_COS_SECRETKEY":       "t_cos_secret_key",
+	"b_BOS_BUCKETNAME":      "b_bos_bucket_name",
+	"b_BCE_AK":              "b_bce_ak",
+	"b_BCE_SK":              "b_bce_sk",
+	"a_OSS_EndPoint":        "a_oss_endpoint",
+	"a_OSS_BucketName":      "a_oss_bucket_name",
+	"a_OSS_AccessKeyId":     "a_oss_access_key_id",
+	"a_OSS_AccessKeySecret": "a_oss_access_key_secret",
+	"whiteList":             "white_list",
+}
 
-// Migrate 将节点树迁移到目标版本；已在目标版本时为空操作。
+// renameV2Keys 递归将子树中的旧键按 v2KeyRenames 改为规范名。
+func renameV2Keys(node *yaml.Node) {
+	switch node.Kind {
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			if newName, ok := v2KeyRenames[node.Content[i].Value]; ok {
+				node.Content[i].Value = newName
+			}
+			renameV2Keys(node.Content[i+1])
+		}
+	case yaml.SequenceNode:
+		for _, child := range node.Content {
+			renameV2Keys(child)
+		}
+	}
+}
+
+// setVersionValue 将 version 标量节点置为目标版本号。
+func setVersionValue(node *yaml.Node, to int) {
+	node.Tag = "!!int"
+	node.Value = fmt.Sprintf("%d", to)
+}
+
+// migrators 已注册的迁移器（均为单步：from→to）。
+var migrators = []Migrator{legacyMigrator{}, v1ToV2Migrator{}}
+
+// Migrate 将节点树从当前版本单步迁移到目标版本；已在目标版本时为空操作。
+// 多步升级（0→1→2）由调用处经 MigrateTree 循环链完成。
 func Migrate(node *yaml.Node, to int) error {
 	from := detectVersion(node)
 	if from >= to {
@@ -64,6 +146,17 @@ func Migrate(node *yaml.Node, to int) error {
 		}
 	}
 	return newMigrationError(fmt.Errorf("no migrator from %d to %d", from, to))
+}
+
+// MigrateTree 是各调用处共用的链式入口：Migrate 只迁移单步（from→to），
+// 此处沿版本链（0→1→2）逐步推进到 CurrentSchemaVersion；已达当前版本时空操作。
+func MigrateTree(node *yaml.Node) error {
+	for v := detectVersion(node); v < CurrentSchemaVersion; v++ {
+		if err := Migrate(node, v+1); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // detectVersion 读取根节点 version；缺失视为 0（legacy）。
@@ -82,4 +175,39 @@ func detectVersion(root *yaml.Node) int {
 		}
 	}
 	return 0
+}
+
+// v1BackupName 是 v1 原文件的固定备份名（同目录；已存在则覆盖）。
+const v1BackupName = "config.yml.v1.bak"
+
+// MigrateFile 将 path 配置文件原地迁移到 CurrentSchemaVersion（启动自动迁移入口）：
+//   - 版本已 ≥ 当前版本：空操作（幂等，不写盘不备份；高于当前版本时另记一条警告日志）
+//   - 版本低于当前版本：沿版本链逐步迁移，原文件备份为同目录 config.yml.v1.bak
+//     （0600，已存在则覆盖），再原子写新版（临时文件 + rename）
+//   - 任一步失败返回错误：启动路径（main.go）log.Fatalf 退出；热重载路径记录日志并跳过本次重载
+func MigrateFile(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return newIOError(err)
+	}
+	root, err := ParseNode(data)
+	if err != nil {
+		return err
+	}
+	v := detectVersion(root)
+	if v > CurrentSchemaVersion {
+		log.Printf("config: 检测到配置版本 v%d 高于当前支持的 v%d，跳过迁移（请确认配置是否由更新版本的程序写入）", v, CurrentSchemaVersion)
+		return nil
+	}
+	if v >= CurrentSchemaVersion {
+		return nil
+	}
+	if err := MigrateTree(root); err != nil {
+		return err
+	}
+	out, err := marshalNode(root)
+	if err != nil {
+		return newParseError(err)
+	}
+	return atomicWriteWithBackup(path, out, filepath.Join(filepath.Dir(path), v1BackupName))
 }

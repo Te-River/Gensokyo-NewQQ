@@ -805,28 +805,6 @@ func UpdateConfig(conf *Config, path string) error {
 	return os.WriteFile(path, data, 0600)
 }
 
-// WriteYAMLToFile 将YAML格式的字符串写入到指定的文件路径
-func WriteYAMLToFile(yamlContent string) error {
-	// 获取当前执行的可执行文件的路径
-	exePath, err := os.Executable()
-	if err != nil {
-		log.Println("Error getting executable path:", err)
-		return err
-	}
-
-	// 获取可执行文件所在的目录
-	exeDir := filepath.Dir(exePath)
-
-	// 构建config.yml的完整路径
-	configPath := filepath.Join(exeDir, "config.yml")
-
-	// 写入文件
-	os.WriteFile(configPath, []byte(yamlContent), 0600)
-
-	sys.RestartApplication()
-	return nil
-}
-
 // DeleteConfig 删除配置文件并创建一个新的配置文件模板
 func DeleteConfig() error {
 	// 获取当前执行的可执行文件的路径
@@ -1916,14 +1894,14 @@ func GetQrSize() int {
 // 	// 定义新的 visual_prefixs 部分
 // 	newVisualPrefixs := `  visual_prefixs :                  #虚拟前缀 与white_prefixs配合使用 处理流程自动忽略该前缀 remove_prefix remove_at 需为true时生效
 //   - prefix: ""                      #虚拟前缀开头 例 你有3个指令 帮助 测试 查询 将 prefix 设置为 工具类 后 则可通过 工具类 帮助 触发机器人
-//     whiteList: [""]                 #开关状态取决于 white_prefix_mode 为每一个二级指令头设计独立的白名单
-//     No_White_Response : ""
+//     white_list: [""]                 #开关状态取决于 white_prefix_mode 为每一个二级指令头设计独立的白名单
+//     no_white_response : ""
 //   - prefix: ""
-//     whiteList: [""]
-//     No_White_Response : ""
+//     white_list: [""]
+//     no_white_response : ""
 //   - prefix: ""
-//     whiteList: [""]
-//     No_White_Response : "" `
+//     white_list: [""]
+//     no_white_response : "" `
 
 // 	// 将 byte 数组转换为字符串
 // 	configStr := string(configData)

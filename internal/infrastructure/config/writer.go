@@ -1,6 +1,8 @@
 package config
 
 import (
+	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +13,12 @@ import (
 // AtomicWrite 以 临时文件 + fsync + 前置校验 + 备份 + rename 方式安全写入配置。
 // 写失败时原配置保持可用；覆盖前会保留一份 config.yml.bak。
 func AtomicWrite(path string, data []byte) error {
+	return atomicWriteWithBackup(path, data, path+".bak")
+}
+
+// atomicWriteWithBackup 是 AtomicWrite 的备份路径可定制版本
+// （启动迁移场景使用固定备份名 config.yml.v1.bak）。
+func atomicWriteWithBackup(path string, data []byte, backup string) error {
 	// 写入前校验内容可解析，拒绝用坏配置覆盖有效配置
 	if _, err := Parse(data); err != nil {
 		return newValidationError("config", "refusing to write unparsable config: "+err.Error())
@@ -40,7 +48,7 @@ func AtomicWrite(path string, data []byte) error {
 
 	// 备份现有配置（拷贝而非 rename，保证 rename 失败时原文件仍可用）
 	if _, err := os.Stat(path); err == nil {
-		if err := copyFile(path, path+".bak"); err != nil {
+		if err := copyFile(path, backup); err != nil {
 			os.Remove(tmp)
 			return newIOError(err)
 		}
@@ -61,6 +69,49 @@ func WriteYAML(path string, dto ConfigDTO) error {
 		return newParseError(err)
 	}
 	return AtomicWrite(path, data)
+}
+
+// SaveConfigContent 是网页控制台配置保存管线：解析 → 版本低于当前时沿版本链迁移
+// （旧格式内容同样转为新版）→ Validate 校验 → 原子写入。
+// 版本高于当前、内容损坏或校验失败均返回错误且不写盘（调用方不得静默写错格式）。
+func SaveConfigContent(path string, content []byte) error {
+	root, err := ParseNode(content)
+	if err != nil {
+		return err
+	}
+	if v := detectVersion(root); v > CurrentSchemaVersion {
+		return newValidationError("config.version",
+			fmt.Sprintf("config version %d is newer than supported version %d", v, CurrentSchemaVersion))
+	}
+	if err := MigrateTree(root); err != nil {
+		return err
+	}
+	var dto ConfigDTO
+	if err := root.Decode(&dto); err != nil {
+		return newParseError(err)
+	}
+	if err := Validate(dto); err != nil {
+		return err
+	}
+	out, err := marshalNode(root)
+	if err != nil {
+		return newParseError(err)
+	}
+	return AtomicWrite(path, out)
+}
+
+// marshalNode 以 2 空格缩进序列化节点树（与配置模板风格一致），注释随节点保留。
+func marshalNode(root *yaml.Node) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(root); err != nil {
+		return nil, err
+	}
+	if err := enc.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 func readFile(path string) ([]byte, error) { return os.ReadFile(path) }

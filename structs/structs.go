@@ -49,8 +49,8 @@ type Settings struct {
 	LotusGrpcPort         int    `yaml:"lotus_grpc_port"`
 	//增强配置
 	MasterID         []string `yaml:"master_id"`
-	RecordSampleRate int      `yaml:"record_sampleRate"`
-	RecordBitRate    int      `yaml:"record_bitRate"`
+	RecordSampleRate int      `yaml:"record_sample_rate"`
+	RecordBitRate    int      `yaml:"record_bit_rate"`
 	CardAndNick      string   `yaml:"card_nick"`
 	AutoBind         bool     `yaml:"auto_bind"`
 	//发图相关
@@ -110,7 +110,7 @@ type Settings struct {
 	WhiteBypass         []int64              `yaml:"white_bypass"`
 	WhiteEnable         []bool               `yaml:"white_enable"`
 	WhiteBypassRevers   bool                 `yaml:"white_bypass_reverse"`
-	NoWhiteResponse     string               `yaml:"No_White_Response"`
+	NoWhiteResponse     string               `yaml:"no_white_response"`
 	BlackPrefixMode     bool                 `yaml:"black_prefix_mode"`
 	BlackPrefixs        []string             `yaml:"black_prefixs"`
 	Alias               []string             `yaml:"alias"`
@@ -170,10 +170,10 @@ type Settings struct {
 	LazyMessageId     bool   `yaml:"lazy_message_id"`
 	RamDomSeq         bool   `yaml:"ramdom_seq"`
 	BotForumTitle     string `yaml:"bot_forum_title"`
-	AtoPCount         int    `yaml:"AMsgRetryAsPMsg_Count"`
+	AtoPCount         int    `yaml:"a_msg_retry_as_p_msg_count"`
 	SendDelay         int    `yaml:"send_delay"`
-	EnableChangeWord  bool   `yaml:"enableChangeWord"`
-	DefaultChangeWord string `yaml:"defaultChangeWord"`
+	EnableChangeWord  bool   `yaml:"enable_change_word"`
+	DefaultChangeWord string `yaml:"default_change_word"`
 	//错误临时修复类
 	Fix11300          bool `yaml:"fix_11300"`
 	HttpOnlyBot       bool `yaml:"http_only_bot"`
@@ -202,21 +202,21 @@ type Settings struct {
 	PostMaxRetries      []int    `yaml:"post_max_retries"`
 	PostRetriesInterval []int    `yaml:"post_retries_interval"`
 	//腾讯云配置
-	TencentBucketName   string `yaml:"t_COS_BUCKETNAME"`
-	TencentBucketRegion string `yaml:"t_COS_REGION"`
-	TencentCosSecretid  string `yaml:"t_COS_SECRETID"`
-	TencentSecretKey    string `yaml:"t_COS_SECRETKEY"`
+	TencentBucketName   string `yaml:"t_cos_bucket_name"`
+	TencentBucketRegion string `yaml:"t_cos_region"`
+	TencentCosSecretid  string `yaml:"t_cos_secret_id"`
+	TencentSecretKey    string `yaml:"t_cos_secret_key"`
 	TencentAudit        bool   `yaml:"t_audit"`
 	//百度云配置
-	BaiduBOSBucketName string `yaml:"b_BOS_BUCKETNAME"`
-	BaiduBCEAK         string `yaml:"b_BCE_AK"`
-	BaiduBCESK         string `yaml:"b_BCE_SK"`
+	BaiduBOSBucketName string `yaml:"b_bos_bucket_name"`
+	BaiduBCEAK         string `yaml:"b_bce_ak"`
+	BaiduBCESK         string `yaml:"b_bce_sk"`
 	BaiduAudit         int    `yaml:"b_audit"`
 	//阿里云配置
-	AliyunEndpoint        string `yaml:"a_OSS_EndPoint"`
-	AliyunBucketName      string `yaml:"a_OSS_BucketName"`
-	AliyunAccessKeyId     string `yaml:"a_OSS_AccessKeyId"`
-	AliyunAccessKeySecret string `yaml:"a_OSS_AccessKeySecret"`
+	AliyunEndpoint        string `yaml:"a_oss_endpoint"`
+	AliyunBucketName      string `yaml:"a_oss_bucket_name"`
+	AliyunAccessKeyId     string `yaml:"a_oss_access_key_id"`
+	AliyunAccessKeySecret string `yaml:"a_oss_access_key_secret"`
 	AliyunAudit           bool   `yaml:"a_audit"`
 	// 额外 intent 位探测（用于发现未文档化的事件位）
 	ExtraIntents []int `yaml:"extra_intents"`
@@ -227,8 +227,8 @@ type Settings struct {
 
 type VisualPrefixConfig struct {
 	Prefix          string   `yaml:"prefix"`
-	WhiteList       []string `yaml:"whiteList"`
-	NoWhiteResponse string   `yaml:"No_White_Response"`
+	WhiteList       []string `yaml:"white_list"`
+	NoWhiteResponse string   `yaml:"no_white_response"`
 }
 
 // ImageHostingCOS 腾讯云 COS 配置

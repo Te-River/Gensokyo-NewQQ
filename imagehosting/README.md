@@ -5,9 +5,9 @@
 | oss_type | 后端 | 说明 |
 |----------|------|------|
 | 0 | 本机 | 上传到 Gensokyo 本地 HTTP 服务器（默认） |
-| 1 | 腾讯云 COS | 旧 `t_COS_*` 字段，走 `oss/tencent.go` |
-| 2 | 百度云 BOS | `b_BOS_*` 字段，走 `oss/baidu.go` |
-| 3 | 阿里云 OSS | `a_OSS_*` 字段，走 `oss/aliyun.go` |
+| 1 | 腾讯云 COS | `t_cos_*` 字段，走 `oss/tencent.go` |
+| 2 | 百度云 BOS | `b_bos_*` 字段，走 `oss/baidu.go` |
+| 3 | 阿里云 OSS | `a_oss_*` 字段，走 `oss/aliyun.go` |
 | 4 | COS 自签 | `cos.*` 字段，走本包 `cos.go` |
 | 5 | Bilibili | `bilibili.*` 字段，走本包 `bilibili.go` |
 | 6 | QQ频道 | `qq_channel.*` 字段，走本包 `qq_channel.go` |
@@ -27,8 +27,8 @@
 oss_type: 0  # 0=本机 1=腾讯云COS 2=百度云BOS ... 10=Nature
 
 # 腾讯云配置 — cos: 紧贴在此
-t_COS_BUCKETNAME : ""
-t_COS_SECRETID : ""
+t_cos_bucket_name : ""
+t_cos_secret_id : ""
 ...
 cos:                            # 腾讯云COS自签（oss_type=4）
   secret_id: ""                 # 腾讯云 API SecretId
@@ -38,7 +38,7 @@ cos:                            # 腾讯云COS自签（oss_type=4）
   domain: ""                    # 自定义域名（留空使用COS默认域名）
 
 # 阿里云配置 — bilibili/qq_channel/免费图床紧贴在此
-a_OSS_EndPoint : ""
+a_oss_endpoint : ""
 ...
 bilibili:                       # B站图床（oss_type=5）
   csrf_token: ""                # B站bili_jct

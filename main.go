@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -138,6 +139,11 @@ func main() {
 	}
 
 	// 主逻辑
+	// 配置 v2 自动迁移：版本低于 2 时原地升级（原文件备份为 config.yml.v1.bak），任一步失败立即退出。
+	if err := configbootstrap.MigrateFile("config.yml"); err != nil {
+		log.Fatalf("配置迁移失败: %v", err)
+	}
+
 	// 加载配置
 	conf, err := config.LoadConfig("config.yml", false)
 	if err != nil {
@@ -1053,8 +1059,17 @@ func setupConfigWatcher(configFilePath string) {
 		log.Fatalf("Error setting up watcher: %v", err)
 	}
 
-	// 添加一个100毫秒的Debouncing
-	//fileLoader := &config.ConfigFileLoader{EventDelay: 100 * time.Millisecond}
+	// 同时监听配置文件与其父目录：
+	// - 文件监听覆盖手动原地编辑（Linux inotify 按 inode 监听）；
+	// - 目录监听覆盖 rename-over 落盘（SaveConfigContent 用 os.Rename 原子写）：
+	//   Linux 上替换会使旧 inode 的监听死亡（IN_DELETE_SELF 后记录被清理），目录监听则存活；
+	//   Windows 上文件监听本就是父目录监听+名称过滤，rename-over 事件只经目录掩码发出。
+	if err := watcher.Add(configFilePath); err != nil {
+		log.Fatalf("Error adding watcher: %v", err)
+	}
+	if err := watcher.Add(filepath.Dir(configFilePath)); err != nil {
+		log.Fatalf("Error adding watcher: %v", err)
+	}
 
 	// Start the goroutine to handle file system events.
 	go func() {
@@ -1065,10 +1080,23 @@ func setupConfigWatcher(configFilePath string) {
 				if !ok {
 					return // Exit if channel is closed.
 				}
-				if event.Op&fsnotify.Write == fsnotify.Write {
+				// 目录监听的事件名形如 "./config.yml"，需 Clean 后比较
+				if filepath.Clean(event.Name) != filepath.Clean(configFilePath) {
+					continue
+				}
+				if event.Op&fsnotify.Write != 0 {
 					fmt.Println("检测到配置文件变动:", event.Name)
-					//fileLoader.LoadConfigF(configFilePath)
-					config.LoadConfig(configFilePath, true)
+					reloadConfigFile(configFilePath)
+				}
+				if event.Op&fsnotify.Create != 0 {
+					// 同名新文件落盘（rename-over 替换或重建）：文件监听可能已死，
+					// 先重载，再 Remove+Add 把文件监听重挂到新 inode，保证后续手动原地编辑仍可见
+					fmt.Println("检测到配置文件被替换:", event.Name)
+					reloadConfigFile(configFilePath)
+					_ = watcher.Remove(configFilePath) // 清理旧监听记录；不存在时返回 ErrNonExistentWatch，可安全忽略
+					if err := watcher.Add(configFilePath); err != nil {
+						log.Printf("config watcher: 重挂文件监听失败: %v", err)
+					}
 				}
 			case err, ok := <-watcher.Errors:
 				if !ok {
@@ -1078,11 +1106,18 @@ func setupConfigWatcher(configFilePath string) {
 			}
 		}
 	}()
+}
 
-	// Add the config file to the list of watched files.
-	err = watcher.Add(configFilePath)
-	if err != nil {
-		log.Fatalf("Error adding watcher: %v", err)
+// reloadConfigFile 按与启动同源的路径重载配置：先迁移（幂等，防止运行中把 v1 备份
+// 恢复回 config.yml 时非严格 yaml 静默丢失改名键），再加载。
+// 迁移失败时记录日志并跳过本次重载，避免带缺键的 v1/损坏配置覆盖内存中的有效配置。
+func reloadConfigFile(configFilePath string) {
+	if err := configbootstrap.MigrateFile(configFilePath); err != nil {
+		log.Printf("config: 迁移失败，跳过本次重载: %v", err)
+		return
+	}
+	if _, err := config.LoadConfig(configFilePath, true); err != nil {
+		log.Printf("config: 重载失败: %v", err)
 	}
 }
 

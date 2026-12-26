@@ -327,7 +327,9 @@ Handler 签名：`func(client callapi.Client, api openapi.OpenAPI, apiv2 openapi
 ### 配置系统
 
 - **结构**：`structs.Settings` 定义配置结构体（YAML 标签），`config/config.go` 提供 `GetXxx()` 访问器（内部 `sync.RWMutex` 保护单例）
-- **热重载**：`fsnotify` 监听 `config.yml` 变动自动重载，但 `restartRequiredFields` 列表中的字段修改后需要重启
+- **热重载**：`fsnotify` 监听 `config.yml`（文件+父目录双监听，rename-over 替换后重挂文件监听）变动自动重载（重载分支先 `MigrateFile` 再 `LoadConfig`，与启动迁移同源），但 `restartRequiredFields` 列表中的字段修改后需要重启
+- **配置 v2 自动迁移**：启动时 `internal/infrastructure/config.MigrateFile("config.yml")`（在旧链 `LoadConfig` 与新链 `Bootstrap` 之前）检测版本 <2 原地升级——版本链 0→1→2、原文件备份为同目录 `config.yml.v1.bak`（固定名、已存在则覆盖、0600）、临时文件 + rename 原子写、任一步失败 `log.Fatalf` 退出；版本 ≥2 幂等跳过。v2 = 纯键名规范化（18 个旧键 → 全小写下划线，映射表冻结于 `migrator.go` `v2KeyRenames`；`CurrentSchemaVersion = 2`），不做结构扁平化；Rust 重写分支暂不识别 v2 键名，兼容窗口见 `release_log/CHANGELOG_v017.md` ⚠️ 条目
+- **网页控制台配置保存**：`webui` `handlePatchConfig` 走 `configbootstrap.SaveConfigContent`（解析 → 迁移 → Validate 校验 → 原子写），版本不匹配 / 内容损坏 / 校验失败回 400 且不写盘；保存不重启进程（热重载接管）
 - **`StringOb11` 模式**：`config.GetStringOb11()` 控制消息 ID 类型（string vs int64），影响大量 ID 转换逻辑
 
 ### 消息系统特殊机制

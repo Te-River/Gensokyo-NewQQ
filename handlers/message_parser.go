@@ -702,7 +702,7 @@ func parseMessageContent(paramsMessage callapi.ParamsContent, message callapi.Ac
 }
 
 // buildCQParseInput 将 ParamsContent 统一转为 cqparse.Input（字符串/段数组/TRSS 三形态）。
-// enableChangeWord 的敏感词过滤在 cqparse 之外应用（cqparse 不依赖业务包）。
+// enable_change_word 的敏感词过滤在 cqparse 之外应用（cqparse 不依赖业务包）。
 func buildCQParseInput(paramsMessage callapi.ParamsContent) (cqparse.Input, bool) {
 	in := cqparse.Input{}
 	if gid, ok := paramsMessage.GroupID.(string); ok {

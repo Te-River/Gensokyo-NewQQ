@@ -13,8 +13,8 @@ func decodeFixture(t *testing.T, name string) ConfigDTO {
 	if err != nil {
 		t.Fatalf("ParseNode(%s): %v", name, err)
 	}
-	if err := Migrate(root, CurrentSchemaVersion); err != nil {
-		t.Fatalf("Migrate(%s): %v", name, err)
+	if err := MigrateTree(root); err != nil {
+		t.Fatalf("MigrateTree(%s): %v", name, err)
 	}
 	var dto ConfigDTO
 	if err := root.Decode(&dto); err != nil {
