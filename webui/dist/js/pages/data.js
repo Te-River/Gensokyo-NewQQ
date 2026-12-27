@@ -223,7 +223,7 @@ export default {
           />
         </div>
         <Card>
-          <div class="page-head" style="margin-bottom: var(--sp-3);">
+          <div class="page-head" style="margin-bottom: var(--sp-4);">
             <label class="field field--inline" style="flex: 1;">
               <span class="field__label">搜索</span>
               <input type="search" v-model="idmap.q" @input="onIdmapSearch" placeholder="OpenID / 虚拟 ID / 用户名" aria-label="搜索 ID 映射" />
@@ -269,7 +269,7 @@ export default {
           />
         </div>
         <Card>
-          <div class="page-head" style="margin-bottom: var(--sp-3);">
+          <div class="page-head" style="margin-bottom: var(--sp-4);">
             <label class="field field--inline">
               <span class="field__label">类别</span>
               <select v-model="echo.category" @change="onEchoCategory" aria-label="缓存类别">
@@ -341,7 +341,7 @@ export default {
                 </dd>
               </div>
             </dl>
-            <p class="cfg-group__hint" style="margin-top: var(--sp-3); margin-bottom: 0;">
+            <p class="cfg-group__hint" style="margin-top: var(--sp-4); margin-bottom: 0;">
               今日计数为惰性重置：每天的第一条消息到达时才清零，跨天后看到的仍是上一天的累计。
             </p>
             <p class="empty" v-if="botEmpty" style="padding-bottom: 0;">今天还没有收发消息——机器人收发后这里会有计数</p>

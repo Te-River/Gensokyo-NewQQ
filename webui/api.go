@@ -103,6 +103,11 @@ func CombinedMiddleware(api openapi.OpenAPI, apiV2 openapi.OpenAPI) gin.HandlerF
 				HandleDataBotstats(c)
 				return
 			}
+			// 消息台联系人下拉/侧边栏（idmap 只读）
+			if c.Param("filepath") == "/api/"+appIDStr+"/contacts" && c.Request.Method == http.MethodGet {
+				HandleContacts(c)
+				return
+			}
 			// 发送消息（纯文本主动发送；apiV2 复用闭包既有形参传入）
 			if c.Param("filepath") == "/api/"+appIDStr+"/messages" && c.Request.Method == http.MethodPost {
 				HandleMessagesRequest(c, apiV2)

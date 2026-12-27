@@ -2557,3 +2557,70 @@ func ListAllIdentities() (*IdentitySnapshot, error) {
 		Timestamp: ts,
 	}, nil
 }
+
+// GroupMapping 表示一条群身份映射记录
+type GroupMapping struct {
+	VirtualID int64  `json:"virtual_id"` // 虚拟群 ID
+	OpenID    string `json:"openid"`     // 群 OpenID
+}
+
+// ListAllGroups 枚举所有群身份（只读）。
+// ids 桶为群/用户共用、自身无法区分；群身份以 config 桶的 <id>:type=group 标记为准：
+// 单事务 View 扫描 config 桶中 ":type" 后缀且值为 "group" 的键，再在同一事务内于
+// ids 桶双向解析虚拟群 ID ↔ 群 OpenID：数字标记按逆向条目反查 OpenID，非数字标记
+// 即群 OpenID 本身按正向条目取虚拟 ID；标记解析不出完整映射（历史残留）则跳过。
+// 口径与 /get_group_list 所用 FindKeysBySubAndType 相近但不相同：此处后缀硬编码
+// ":type"（后者由调用方传 "type"，宽松匹配），库源仅读新库 identityDB（后者经
+// configAndUserInfoDB() 迁移期可能回退旧库）——标记扫描与 ids 解析须在同一只读
+// 快照内完成，故不拆分事务。群名无本地缓存，调用方置空串。
+func ListAllGroups() ([]GroupMapping, error) {
+	// 只在 identityDB 未初始化时才调用 initNewDBs()
+	// 这样测试时可以预先设置 identityDB
+	if identityDB == nil {
+		initNewDBs()
+	}
+
+	var groups []GroupMapping
+	err := identityDB.View(func(tx *bbolt.Tx) error {
+		cb := tx.Bucket([]byte(ConfigBucket))
+		if cb == nil {
+			return fmt.Errorf("bucket %s not found", ConfigBucket)
+		}
+		ib := tx.Bucket([]byte(IdentityBucketName))
+		if ib == nil {
+			return fmt.Errorf("bucket %s not found", IdentityBucketName)
+		}
+
+		return cb.ForEach(func(k, v []byte) error {
+			key := string(k)
+			if !strings.HasSuffix(key, ":type") || string(v) != "group" {
+				return nil
+			}
+			// 标记键格式 <id>:type，id 为虚拟群 ID（数字）或群 OpenID
+			id := strings.Split(key, ":")[0]
+			if id == "" {
+				return nil
+			}
+
+			var group GroupMapping
+			if virtualID, parseErr := strconv.ParseInt(id, 10, 64); parseErr == nil {
+				// 数字标记：经逆向条目 uin:row-<N> 反查群 OpenID（值为正向键）
+				if fwd := ib.Get([]byte(uinRowKey(id))); fwd != nil {
+					group = GroupMapping{VirtualID: virtualID, OpenID: stripUinPrefix(string(fwd))}
+				}
+			} else if fwd := ib.Get([]byte(uinKey(id))); fwd != nil && len(fwd) == 8 {
+				// 非数字标记即群 OpenID：正向条目取虚拟群 ID
+				group = GroupMapping{VirtualID: int64(binary.BigEndian.Uint64(fwd)), OpenID: id}
+			}
+			if group.OpenID == "" {
+				return nil
+			}
+			groups = append(groups, group)
+			return nil
+		})
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list groups: %w", err)
+	}
+	return groups, nil
+}

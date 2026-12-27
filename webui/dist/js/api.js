@@ -59,4 +59,5 @@ export const api = {
     request(`api/${encodeURIComponent(uin)}/data/echo?category=${encodeURIComponent(category)}&page=${page}&size=${size}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
   dataBotstats: (uin) => request(`api/${encodeURIComponent(uin)}/data/botstats`),
   sendMessage: (uin, body) => request(`api/${encodeURIComponent(uin)}/messages`, { method: 'POST', body }),
+  contacts: (uin) => request(`api/${encodeURIComponent(uin)}/contacts`),
 };

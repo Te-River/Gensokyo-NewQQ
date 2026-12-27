@@ -3,9 +3,10 @@ import { store } from '../store.js';
 import { Card } from '../components/card.js';
 import { toast } from '../components/toast.js';
 import { Skeleton } from '../components/skeleton.js';
+import Messenger from '../components/messenger.js';
 
 export default {
-  components: { Card, Skeleton },
+  components: { Card, Skeleton, Messenger },
   data: () => ({
     list: [],
     loading: true,
@@ -13,20 +14,7 @@ export default {
     store,
     target: null,
     busy: false,
-    // 发送消息表单：target_type 按契约只认 c2c / group
-    msgType: 'c2c',
-    msgTarget: '',
-    msgContent: '',
-    msgBusy: false,
   }),
-  computed: {
-    msgCharCount() {
-      return Array.from(this.msgContent).length;
-    },
-    msgReady() {
-      return this.msgTarget.trim() !== '' && this.msgContent !== '' && !this.msgBusy;
-    },
-  },
   created() {
     this.load();
   },
@@ -107,25 +95,6 @@ export default {
         this.busy = false;
       }
     },
-    async sendMsg() {
-      if (!this.msgReady) return;
-      this.msgBusy = true;
-      try {
-        const res = await api.sendMessage(store.uin, {
-          target_type: this.msgType,
-          target: this.msgTarget.trim(),
-          content: this.msgContent,
-        });
-        const msgId = res && res.data && res.data.msg_id;
-        toast(msgId ? `已发送（msg_id ${msgId}）` : '已发送');
-        this.msgContent = '';
-      } catch (e) {
-        // 502 频控等上游文案原样展示，不包装
-        toast(e.message, 'error');
-      } finally {
-        this.msgBusy = false;
-      }
-    },
   },
   template: `
     <div>
@@ -166,36 +135,7 @@ export default {
           </table>
         </Card>
 
-        <Card title="发送消息">
-          <div class="label-bi" style="margin-bottom: var(--sp-3);">
-            <span class="label-bi__zh">发送机器人（单实例，即当前登录账号）</span>
-            <span class="label-bi__key">uin {{ store.uin }}</span>
-          </div>
-          <fieldset class="field">
-            <legend class="field__label">目标类型</legend>
-            <label class="field field--inline">
-              <input type="radio" value="c2c" v-model="msgType" />
-              <span class="field__label">私聊（C2C）</span>
-            </label>
-            <label class="field field--inline">
-              <input type="radio" value="group" v-model="msgType" />
-              <span class="field__label">群聊</span>
-            </label>
-          </fieldset>
-          <label class="field">
-            <span class="field__label">目标</span>
-            <input type="text" v-model.trim="msgTarget" placeholder="OpenID 或纯数字虚拟 ID" />
-            <span class="field__hint">OpenID 或纯数字虚拟 ID，虚拟 ID 会自动解析</span>
-          </label>
-          <label class="field">
-            <span class="field__label">内容</span>
-            <textarea v-model="msgContent" rows="3" placeholder="纯文本消息"></textarea>
-            <span class="field__hint">{{ msgCharCount }} / 2000 字 · 纯文本直发，不解析 CQ 码和 Markdown，不支持回复/媒体/卡片</span>
-          </label>
-          <button class="btn btn--primary" type="button" @click="sendMsg" :disabled="!msgReady">
-            {{ msgBusy ? '发送中…' : '发送' }}
-          </button>
-        </Card>
+        <Messenger :uin="store.uin" :refresh-nonce="store.refreshNonce" />
       </template>
 
       <!-- 断开确认：反向 WS 断开后不会自动重连，必须重启进程才能恢复，文案写明 -->

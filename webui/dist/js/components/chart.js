@@ -3,7 +3,8 @@
 import { fmtBytes } from '../format.js';
 
 const VB_W = 640;
-const PAD_L = 44;
+// 左边距须容纳最宽 bytes 轴刻度（如 "95.4 MB"，8 个等宽字符）；44 会让 SVG 视口裁掉首位数字（用户截图 95.4→5.4）
+const PAD_L = 64;
 const PAD_R = 12;
 const PAD_T = 10;
 const PAD_B = 22;
@@ -135,7 +136,7 @@ export const AreaLineChart = {
     },
   },
   template: `
-    <div class="chart" ref="chart">
+    <div class="chart" ref="chart" @mouseleave="onLeave" @pointerleave="onLeave" @touchcancel="onLeave">
       <ul class="chart__legend" v-if="hasData">
         <li v-for="(s, i) in series" :key="s.name" :class="'chart-series-' + (i % 4)">
           <span class="chart__legend-item"><span class="chart__swatch"></span>{{ s.name }}</span>
