@@ -3004,6 +3004,11 @@ func ResolveKeyboardImages(kb *keyboard.MessageKeyboard, apiv2 openapi.OpenAPI) 
 					if strings.HasPrefix(mediaPath, "qqbot-media://") {
 						return "", false
 					}
+					// 其余 scheme（如 mqqapi:// 深链）属平台/客户端侧不透明链接，原样透传；
+					// file:// 与无 scheme 路径不受影响，仍走下面的本地流程
+					if strings.Contains(mediaPath, "://") && !strings.HasPrefix(mediaPath, "file://") {
+						return "", false
+					}
 					localPath := trimFilePrefix(mediaPath)
 					safePath, err := safeLocalPath(localPath, ".")
 					if err != nil {
@@ -3036,6 +3041,11 @@ func ResolveKeyboardImages(kb *keyboard.MessageKeyboard, apiv2 openapi.OpenAPI) 
 					}
 					// 素材管理引用由平台托管，原样透传（同 Markdown 标准）
 					if strings.HasPrefix(mediaPath, "qqbot-media://") {
+						return "", false
+					}
+					// 其余 scheme（如 mqqapi:// 深链）属平台/客户端侧不透明链接，原样透传；
+					// file:// 与无 scheme 路径不受影响，仍走下面的本地流程
+					if strings.Contains(mediaPath, "://") && !strings.HasPrefix(mediaPath, "file://") {
 						return "", false
 					}
 					localPath := trimFilePrefix(mediaPath)

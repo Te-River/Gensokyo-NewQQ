@@ -103,12 +103,21 @@ func main() {
 		sys.InitBase() // 如果不是faststart模式，则执行初始化
 	}
 	if *tidy {
-		//备份配置 并刷新
-		config.CreateAndWriteConfigTemp()
+		//备份配置 并刷新（先迁移再清理，见 tidyConfig）
+		if err := tidyConfig(); err != nil {
+			log.Fatalf("配置清理失败: %v", err)
+		}
 		log.Println("配置文件已更新为新版,当前配置文件已备份.如产生问题请到群196173384反馈开发者。")
 		return
 	}
-	if _, err := os.Stat("config.yml"); os.IsNotExist(err) {
+
+	// 配置路径单一真源：本进程内所有配置读写（存在性检查/迁移/旧链加载/热重载/新链 bootstrap）
+	// 共用此路径，并注入 webui，保证「网页保存的 = 主进程读的」——旧实现保存到 exe 目录而
+	// 主进程按 CWD 相对路径读取，两者目录不同时保存的配置会丢失。
+	configPath := "config.yml"
+	webui.SetConfigPath(configPath)
+
+	if _, err := os.Stat(configPath); os.IsNotExist(err) {
 		var ip string
 		var err error
 		// 检查操作系统是否为Android
@@ -126,7 +135,7 @@ func main() {
 		configData := strings.Replace(template.ConfigTemplate, "<YOUR_SERVER_DIR>", ip, -1)
 
 		// 将修改后的配置写入 config.yml
-		err = os.WriteFile("config.yml", []byte(configData), 0644)
+		err = os.WriteFile(configPath, []byte(configData), 0644)
 		if err != nil {
 			log.Println("Error writing config.yml:", err)
 			return
@@ -140,18 +149,18 @@ func main() {
 
 	// 主逻辑
 	// 配置 v2 自动迁移：版本低于 2 时原地升级（原文件备份为 config.yml.v1.bak），任一步失败立即退出。
-	if err := configbootstrap.MigrateFile("config.yml"); err != nil {
+	if err := configbootstrap.MigrateFile(configPath); err != nil {
 		log.Fatalf("配置迁移失败: %v", err)
 	}
 
 	// 加载配置
-	conf, err := config.LoadConfig("config.yml", false)
+	conf, err := config.LoadConfig(configPath, false)
 	if err != nil {
 		log.Fatalf("error: %v", err)
 	}
 
 	// 配置热重载
-	go setupConfigWatcher("config.yml")
+	go setupConfigWatcher(configPath)
 
 	sys.SetTitle(conf.Settings.Title)
 	webuiURL := config.ComposeWebUIURL(conf.Settings.Lotus)     // 调用函数获取URL
@@ -244,7 +253,7 @@ func main() {
 
 		// 分层架构装配：加载 config 快照并注入出站/媒体服务（消息链路一律走新链）。
 		// 失败时立即退出：不再存在 legacy 回退语义。
-		mgr, berr := configbootstrap.Bootstrap("config.yml")
+		mgr, berr := configbootstrap.Bootstrap(configPath)
 		if berr != nil {
 			log.Fatalf("分层架构 config bootstrap 失败: %v", berr)
 		}
@@ -1051,6 +1060,17 @@ func allEmpty(addresses []string) bool {
 		}
 	}
 	return true
+}
+
+// tidyConfig 是 -tidy 维护路径：先原地迁移（与启动同源 MigrateFile，幂等），再做结构体重写清理。
+// 不先迁移的话，v1 配置的改名键与 v2 键名不匹配，会在结构体重写时被清零
+// （原文件仍有 tidy 备份 config<日期>.yml 可恢复，但清理出的当前配置缺键）。
+// 两步路径固定为 CWD 相对 config.yml（config.CreateAndWriteConfigTemp 的契约）。
+func tidyConfig() error {
+	if err := configbootstrap.MigrateFile("config.yml"); err != nil {
+		return err
+	}
+	return config.CreateAndWriteConfigTemp()
 }
 
 func setupConfigWatcher(configFilePath string) {
