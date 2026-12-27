@@ -114,6 +114,11 @@ func CombinedMiddleware(apiV2Fn func() openapi.OpenAPI) gin.HandlerFunc {
 				HandleMessagesRequest(c, apiV2Fn())
 				return
 			}
+			// 消息台会话历史（只读；ts 升序）
+			if c.Param("filepath") == "/api/"+appIDStr+"/messages/history" && c.Request.Method == http.MethodGet {
+				HandleMessageHistory(c)
+				return
+			}
 			//获取机器人列表
 			if c.Param("filepath") == "/api/accounts" {
 				HandleAccountsRequest(c)

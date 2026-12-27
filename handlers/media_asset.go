@@ -3,20 +3,21 @@ package handlers
 // 素材管理（media-images）上传链：本地图片字节 → prepare（换预签名 URL）→ PUT 直传 COS
 // → complete（换 qqbot-media:// 引用）。官方文档：/server-inter/message/material-management.html。
 //
-// 为什么需要：Markdown 图片写外链时由平台下载后转存，短签名外链（ChatGLM 等）与
-// 预签名直链都会被平台拉取失败。素材管理把图片放进平台自己的素材库，Markdown 里只写
+// 为什么需要：Markdown 图片写外链时由平台下载后转存，外部图床外链/预签名直链
+// 会被平台拉取失败。素材管理把图片放进平台自己的素材库，Markdown 里只写
 // qqbot-media://image/v1/<token> 引用，平台直接转存，不依赖任何外网资源。
 //
-// oss_type=7（ChatGLM）即「官方素材 API 模式」：Markdown/keyboard 本地图片只走素材链，
-// 图床只在素材链失败（含 40035007 配额超限）时兜底，两条上传链不并存、不重复上传。
+// oss_type=7 即「QQ官方图床」：素材链是它的上传通道，也是 Markdown/keyboard 本地图片的
+// 首选路径；imagehosting 的 qq_official provider 复用同一套上传链（UploadQQOfficialImage）。
 // 素材引用是平台托管的可复用引用（滑动有效期 90 天，每次被消息引用自动顺延），发送后
 // 不删除，同一张图可被多条消息复用。qqbot-media:// 只适用于 Markdown/keyboard：卡片
 // pic_url、/uploadpic、/uploadpicv2 等必须公网 URL 的路径维持既有外链上传，不走素材链。
 // 配额（单机器人 100 张）只在上传遇到 40035007 时清理：按 expires_at 升序取最旧 20 张、
 // 5 路有界并发删除（#57；最久未被引用的先删，刚被引用的图因滑动过期自动顺延沉底，无需时间保护窗），再重试一次；仍失败才降级外链。
 //
-// 本文件不注册 OneBot action：当前只有 Markdown/keyboard 图片消费点（message_parser.go、
-// shortlived_image.go）调用素材链；将来若要暴露 upload_media_image，复用 mediaImageUploadFlow 即可。
+// 本文件不注册 OneBot action：Markdown/keyboard 图片消费点（message_parser.go）与
+// qq_official provider（main.go 注入 UploadQQOfficialImage）调用素材链；将来若要暴露
+// upload_media_image，复用 mediaImageUploadFlow 即可。
 
 import (
 	"bytes"
@@ -34,6 +35,7 @@ import (
 	"time"
 
 	"github.com/hoshinonyaruko/gensokyo/config"
+	"github.com/hoshinonyaruko/gensokyo/images"
 	"github.com/hoshinonyaruko/gensokyo/mylog"
 	"github.com/tencent-connect/botgo/dto"
 	"github.com/tencent-connect/botgo/errs"
@@ -66,73 +68,52 @@ var mediaImageErrorCodes = []struct {
 	{40035010, "引用链接无效，或不属于当前机器人"},
 }
 
-// ossTypeShortLivedImage 当前 oss_type 是否启用「官方素材 API 模式」。ChatGLM（oss_type=7）
-// 的外链带两层短签名（约 30 分钟 + 302 跳转后 15 分钟），平台转存拉不动，该模式下
-// Markdown/keyboard 本地图片直接走素材链、不再先传图床；其余 provider 的外链稳定可用，
-// 维持既有外链上传，不额外消耗素材配额。挂成注入缝只为离线单测可替换。
-var ossTypeShortLivedImage = func() bool {
-	return config.GetOssType() == config.OssTypeChatGLM
+// ossTypeQQOfficialImage 当前 oss_type 是否为 QQ 官方图床（oss_type=7，素材管理）。
+// 该模式下 Markdown/keyboard 本地图片优先走素材链换 qqbot-media:// 引用；其余 provider
+// 走既有外链上传。挂成注入缝只为离线单测可替换。
+var ossTypeQQOfficialImage = func() bool {
+	return config.GetOssType() == config.OssTypeQQOfficial
 }
 
+// markdownImageUpload 就是 Markdown/keyboard 本地图片分支使用的既有外链上传流程，
+// 挂成注入缝只为离线单测可替换，不新造上传实现。
+var markdownImageUpload = images.UploadBase64ImageToServer
+
+// markdownImageLocalUpload 仅走本地公网 URL 直传链（不经图床 provider）。
+// oss_type=7 素材链失败后必须直接走它降级：再调 markdownImageUpload 会按 oss_type=7
+// 分派到 qq_official provider，把同一张图再跑一遍素材链（重复 prepare/PUT）。
+// 同样挂成注入缝只为离线单测可替换。
+var markdownImageLocalUpload = images.UploadBase64ImageToLocal
+
 // resolveLocalImageMedia Markdown/keyboard 本地图片字节 → 可写进 markdown 的引用：
-//  1. oss_type=7（官方素材 API 模式）：只走素材链换 qqbot-media:// 引用，不再先传 ChatGLM
-//     图床（双上传已消除）；
-//  2. 其余图床：走既有外链上传，外链本身是短签名形态时再用同一份字节换素材引用；
-//  3. 素材链失败或 40035007 配额超限：退回既有外链/直链兜底，不阻断发送，不比现状差。
+//  1. oss_type=7（QQ官方图床）：优先走素材链换 qqbot-media:// 引用；
+//  2. 素材链失败（含 40035007 配额超限）：直接退回本地公网 URL 兜底（不二次素材链），
+//     不阻断发送；
+//  3. 其余 oss_type：直接走既有外链上传。
 //
-// 上传、空值守卫与短链处置统一落在 uploadBytesToPublicURL，本函数只负责调度
-// 「oss_type=7 先换素材引用」这一层，避免与自取路径各写一份规则后漂移。
+// 空外链一律判失败，绝不回 ("", true)：否则 markdown 会被写成 `![]( )`；任一步失败返回
+// ("", false)，调用方维持原引用（降级语义）。
 func resolveLocalImageMedia(apiv2 openapi.OpenAPI, imageData []byte) (string, bool) {
-	if ossTypeShortLivedImage() {
+	encoded := base64.StdEncoding.EncodeToString(imageData)
+	var (
+		cdnURL string
+		err    error
+	)
+	if ossTypeQQOfficialImage() {
 		if ref, ok := uploadImageBytesToMediaStore(apiv2, imageData, "markdown"); ok {
 			return ref, true
 		}
-		mylog.Printf("[markdown] 素材链不可用，降级既有外链上传: size=%d", len(imageData))
-		// 同一份字节已按短签名 provider 试过素材链，外链结果仍是短链时不再重试一次；
-		// 本地文件字节不做魔数门禁（bmp 等素材链不认的格式仍要走通外链上传）。
-		return uploadBytesToPublicURL(apiv2, imageData, false, "")
+		mylog.Printf("[markdown] 素材链不可用，直接降级本地公网 URL: size=%d", len(imageData))
+		cdnURL, err = markdownImageLocalUpload(encoded)
+	} else {
+		cdnURL, _, _, err = markdownImageUpload(encoded, apiv2)
 	}
-	// 其余图床外链稳定可用，只有外链结果意外仍是短签名形态时才换素材引用
-	return uploadBytesToPublicURL(apiv2, imageData, false, "markdown")
-}
-
-// uploadBytesToPublicURL 内存字节 → 公网 URL（base64 → 既有外链上传流程）：
-// Markdown/keyboard 的本地文件字节与短签名自取字节共用这一份规则，避免两处实现漂移。
-//   - requireSupportedFormat=true 先按魔数嗅探，非 png/jpeg/gif/webp 直接拒绝（自取字节必须先过闸）；
-//     本地文件字节传 false——bmp 等素材链嗅探表不认的格式仍要能走通外链上传；
-//   - 空外链一律判失败，绝不回 ("", true)：否则 markdown 会被写成 `![]( )`；
-//   - 上传结果仍是短签名域时，mediaStoreSource 非空先用同一份字节换平台素材引用（滑动 90 天，可复用）
-//     （平台拒拉预签名直链，素材引用才稳），再退直链解析；都失败才拒绝替换。
-//
-// 任一步失败返回 ("", false)，调用方维持原引用（降级语义）。
-func uploadBytesToPublicURL(apiv2 openapi.OpenAPI, data []byte, requireSupportedFormat bool, mediaStoreSource string) (string, bool) {
-	if requireSupportedFormat && sniffImageFormat(data) == "" {
-		mylog.Printf("[media] 字节不是受支持的图片格式（仅 png/jpeg/gif/webp），拒走外链上传: size=%d", len(data))
-		return "", false
-	}
-	cdnURL, _, _, err := markdownImageUpload(base64.StdEncoding.EncodeToString(data), apiv2)
 	if err != nil {
-		mylog.Printf("[media] 图片走既有外链上传流程失败: size=%d err=%v", len(data), err)
+		mylog.Printf("[media] 图片上传失败: size=%d err=%v", len(imageData), err)
 		return "", false
 	}
 	if cdnURL == "" {
-		mylog.Printf("[media] 既有外链上传流程返回空外链，判定失败: size=%d", len(data))
-		return "", false
-	}
-	if isShortLivedImageURL(cdnURL) {
-		// 上传链自身优先返回解析后的 302 直链，本地公网 URL 只是解析失败后的次级回退；
-		// 仍回短签名域说明该 provider 未纳入上传链的直链解析——先换素材引用，再退直链解析。
-		if mediaStoreSource != "" {
-			if ref, ok := uploadImageBytesToMediaStore(apiv2, data, mediaStoreSource); ok {
-				return ref, true
-			}
-		}
-		directURL, resolveErr := resolveShortLivedURL(cdnURL)
-		if resolveErr == nil {
-			mylog.Printf("[media] 上传结果仍是短签名外链，改用解析后的直链: %s -> %s", cdnURL, directURL)
-			return directURL, true
-		}
-		mylog.Printf("[media] 上传结果仍是短签名外链且直链解析失败，拒绝替换: size=%d url=%s err=%v", len(data), cdnURL, resolveErr)
+		mylog.Printf("[media] 图片上传返回空外链，判定失败: size=%d", len(imageData))
 		return "", false
 	}
 	return cdnURL, true
@@ -140,7 +121,7 @@ func uploadBytesToPublicURL(apiv2 openapi.OpenAPI, data []byte, requireSupported
 
 // uploadImageBytesToMediaStore 内存字节走素材链（prepare→PUT→complete）换 qqbot-media:// 引用。
 // source 只作文件名前缀与日志标签。任一步失败返回 ("", false)，调用方维持原引用（降级语义）；
-// 40035007（单机器人 100 张上限）单独记 warn，语义与其它失败一致——一律降级外链/直链。
+// 40035007（单机器人 100 张上限）单独记 warn，语义与其它失败一致——一律降级外链/本地上传。
 func uploadImageBytesToMediaStore(apiv2 openapi.OpenAPI, data []byte, source string) (string, bool) {
 	if apiv2 == nil {
 		mylog.Printf("[media] apiv2 未注入，跳过素材链上传: size=%d", len(data))
@@ -158,7 +139,7 @@ func uploadImageBytesToMediaStore(apiv2 openapi.OpenAPI, data []byte, source str
 	ref, err := mediaImageUploadFlow(context.TODO(), apiv2, data, source+"."+ext, contentType, source)
 	if err != nil {
 		if errors.Is(err, errMediaImageQuotaExceeded) {
-			mylog.Printf("[media] 素材配额超限（单机器人 100 张），本次降级直链/外链: %v", err)
+			mylog.Printf("[media] 素材配额超限（单机器人 100 张），本次降级外链/本地上传: %v", err)
 		} else {
 			mylog.Printf("[media] 素材链上传失败，降级原引用: %v", err)
 		}
@@ -170,6 +151,30 @@ func uploadImageBytesToMediaStore(apiv2 openapi.OpenAPI, data []byte, source str
 	}
 	mylog.Printf("[media] 图片已转素材引用: size=%d source=%s", len(data), source)
 	return ref, true
+}
+
+// UploadQQOfficialImage QQ 官方图床（oss_type=7）上传入口：复用素材管理链换
+// qqbot-media:// 引用，供 imagehosting 的 qq_official provider 经 main.go 注入调用。
+// 格式/体积不合规或上游失败时返回错误（由调用方决定降级）。
+func UploadQQOfficialImage(apiv2 openapi.OpenAPI, data []byte, filename string) (string, error) {
+	if apiv2 == nil {
+		return "", errors.New("QQ官方图床未就绪：apiv2 未初始化")
+	}
+	if err := checkMediaImageSize(int64(len(data))); err != nil {
+		return "", err
+	}
+	contentType, ext := sniffMediaImageFormat(data)
+	if ext == "" {
+		return "", errors.New("QQ官方图床仅支持 png/jpeg/gif/webp 图片")
+	}
+	name := strings.TrimSpace(filename)
+	if name == "" {
+		name = "image"
+	}
+	if idx := strings.LastIndex(name, "."); idx >= 0 {
+		name = name[:idx]
+	}
+	return mediaImageUploadFlow(context.TODO(), apiv2, data, name+"."+ext, contentType, "qq_official")
 }
 
 // mediaImageUploadFlow 素材链三步：本地 md5/sha1 → prepare → 预签名 PUT 直传 → complete，

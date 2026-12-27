@@ -63,7 +63,6 @@ type Settings struct {
 	COS       ImageHostingCOS       `yaml:"cos"`
 	Bilibili  ImageHostingBilibili  `yaml:"bilibili"`
 	QQChannel ImageHostingQQChannel `yaml:"qq_channel"`
-	ChatGLM   ImageHostingSimple    `yaml:"chatglm"`
 	Ukaka     ImageHostingSimple    `yaml:"ukaka"`
 	Xingye    ImageHostingSimple    `yaml:"xingye"`
 	Nature    ImageHostingSimple    `yaml:"nature"`
@@ -258,7 +257,7 @@ type ImageHostingQQChannel struct {
 	Token     string `yaml:"token"`
 }
 
-// ImageHostingSimple 开箱即用的免费图床（ChatGLM / Ukaka / 星野 / Nature）
+// ImageHostingSimple 开箱即用的免费图床（Ukaka / 星野 / Nature）
 // 无需配置，选中对应 oss_type 即可使用
 type ImageHostingSimple struct{}
 

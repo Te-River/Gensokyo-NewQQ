@@ -60,4 +60,9 @@ export const api = {
   dataBotstats: (uin) => request(`api/${encodeURIComponent(uin)}/data/botstats`),
   sendMessage: (uin, body) => request(`api/${encodeURIComponent(uin)}/messages`, { method: 'POST', body }),
   contacts: (uin) => request(`api/${encodeURIComponent(uin)}/contacts`),
+  messageHistory: (uin, { target_type, target, limit } = {}) => {
+    const q = new URLSearchParams({ target_type, target });
+    if (limit) q.set('limit', String(limit));
+    return request(`api/${encodeURIComponent(uin)}/messages/history?${q}`);
+  },
 };

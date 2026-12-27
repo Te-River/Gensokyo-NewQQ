@@ -78,7 +78,7 @@ settings:
   # 发图相关
   # oss_type 仅控制图片上传路径，语音上传不受此选项影响（仍走本机或 1~3 云 OSS）
   # 0=本机上传 1=腾讯云COS(t_cos_*) 2=百度云BOS 3=阿里云OSS 4=腾讯云COS自签(image_hosting.cos)
-  # 5=Bilibili 6=QQ频道 7=ChatGLM 8=Ukaka 9=星野 10=Nature
+  # 5=Bilibili 6=QQ频道 7=QQ官方图床（素材管理 qqbot-media://，无需配置） 8=Ukaka 9=星野 10=Nature
   oss_type: 0                                           # 请完善后方具体配置；同时只能选择一个，避免多个图床同时启用导致错误
   image_sizelimit: 0                                    # 单位 kb，默认 0 不压缩；腾讯 api 要求图片 1500ms 内完成传输，图片发不出时请提升上行或设置此值
   image_limit: 100                                      # 每分钟上传的最大图片数量，可自行增加
@@ -112,12 +112,12 @@ settings:
 
   # webui 设置
   disable_webui: false                                  # 禁用 webui
-  auto_open_webui: false                                # 启动时自动打开浏览器（需 webui 已启用）
+  auto_open_webui: false                                # 启动时自动打开浏览器；仅在启动时生效，修改后需重启；需 webui 已启用（frp_port=0 且 disable_webui=false）
   server_user_name: ""                                  # 网页面板用户名，建议设置强密码
   server_user_password: ""                              # 网页面板密码，建议设置强密码
 
   # 数据库位置类
-  custom_db_enabled: false                              # 是否启用自定义数据库位置（第一阶段仅 idmap 族：idmap.db/idmap-identity.db/idmap-msg.db，含历史 openid-map.db/msgid-map.db），默认关闭；启用后启动时自动迁移并从该目录打开，目标不可达/两侧冲突时拒绝启动，绝不回退本地；变更需重启生效
+  custom_db_enabled: false                              # 是否启用自定义数据库位置（idmap 族：idmap.db/idmap-identity.db/idmap-msg.db，含历史 openid-map.db/msgid-map.db；消息台会话历史库 message_history.db），默认关闭；启用后启动时自动迁移并从该目录打开，目标不可达/两侧冲突时拒绝启动，绝不回退本地；变更需重启生效
   custom_db_path: ""                                    # 数据库目录，支持绝对路径/相对路径（相对工作目录）/UNC 网络挂载，如 "D:\\gsk-data" 或 "\\\\nas\\gsk"；不支持 smb:// 等协议 URL；网络文件系统（NFS/SMB/挂载盘）文件锁语义无官方保证，多进程并发访问同一目录会损坏数据，请单实例使用
 
   # 指令魔法类
@@ -282,7 +282,6 @@ settings:
   qq_channel:                                           # QQ 频道图床（oss_type=6，需 channel_id+token）
     channel_id: ""
     token: ""                                           # Authorization 值，如 "QQBot xxx.yyy"
-  chatglm:                                              # 智谱免费图床（oss_type=7，匿名上传可用；外链约 30 分钟有效期，2026-11-07 实测，不适合持久外链）
   ukaka:                                                # Ukaka 免费图床（oss_type=8，❌2026-11-07 实测失效：签名服务器不再返回上传 token）
   xingye:                                               # 星野免费图床（oss_type=9，❌2026-11-07 实测失效：预签名与 OSS 不匹配 403）
   nature:                                               # Nature 腾讯 COS 直传（oss_type=10，密钥内置，开箱即用）

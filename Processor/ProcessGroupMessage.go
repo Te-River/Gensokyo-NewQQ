@@ -379,6 +379,9 @@ func (p *Processors) ProcessGroupMessage(data *dto.WSGroupATMessageData) error {
 		groupMsgMap = structToMap(groupMsgS)
 	}
 
+	//消息台会话历史（收）：只读旁路
+	recordInboundHistory("group", data.GroupID, messageText)
+
 	// 如果不是性能模式
 	if !GetDisableErrorChan {
 		//上报信息到onebotv11应用端(正反ws) 并等待返回

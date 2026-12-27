@@ -224,7 +224,7 @@ export default {
         </div>
         <Card>
           <div class="page-head" style="margin-bottom: var(--sp-4);">
-            <label class="field field--inline" style="flex: 1;">
+            <label class="field field--inline data-search">
               <span class="field__label">搜索</span>
               <input type="search" v-model="idmap.q" @input="onIdmapSearch" placeholder="OpenID / 虚拟 ID / 用户名" aria-label="搜索 ID 映射" />
             </label>
@@ -276,7 +276,7 @@ export default {
                 <option v-for="c in echoCategories" :key="c.id" :value="c.id">{{ c.zh }}（{{ c.id }}）</option>
               </select>
             </label>
-            <label class="field field--inline" style="flex: 1;">
+            <label class="field field--inline data-search">
               <span class="field__label">搜索</span>
               <input type="search" v-model="echo.q" @input="onEchoSearch" placeholder="key / value" aria-label="搜索缓存" />
             </label>

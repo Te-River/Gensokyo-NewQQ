@@ -1,7 +1,7 @@
 // Package dblocation 提供数据库文件的自定义位置支持:
 // 已知数据库文件名注册表 + 路径解析 + 可达性探测 + 迁移裁决,全部收敛在本包。
-// 第一阶段注册表仅覆盖 idmap 族;botstats.db、cookie.db、gensokyo.db 等后续在
-// knownDBFiles 追加一行即可接入,接入前其行为完全不变(开关打开也不迁移、不搬迁)。
+// 注册表覆盖 idmap 族与 webui 消息台会话历史库(message_history.db);
+// botstats.db、cookie.db、gensokyo.db 等后续在 knownDBFiles 追加一行即可接入,接入前其行为完全不变(开关打开也不迁移、不搬迁)。
 package dblocation
 
 import (
@@ -29,6 +29,7 @@ var knownDBFiles = []string{
 	"idmap-msg.db",
 	"openid-map.db",
 	"msgid-map.db",
+	"message_history.db",
 }
 
 var (

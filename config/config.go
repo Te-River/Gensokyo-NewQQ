@@ -2015,17 +2015,17 @@ func GetOssType() int {
 
 // oss_type 枚举值（仅控制图片上传路径）
 const (
-	OssTypeLocal     = 0
-	OssTypeTencent   = 1
-	OssTypeBaidu     = 2
-	OssTypeAliyun    = 3
-	OssTypeCOS       = 4
-	OssTypeBilibili  = 5
-	OssTypeQQChannel = 6
-	OssTypeChatGLM   = 7
-	OssTypeUkaka     = 8
-	OssTypeXingye    = 9
-	OssTypeNature    = 10
+	OssTypeLocal      = 0
+	OssTypeTencent    = 1
+	OssTypeBaidu      = 2
+	OssTypeAliyun     = 3
+	OssTypeCOS        = 4
+	OssTypeBilibili   = 5
+	OssTypeQQChannel  = 6
+	OssTypeQQOfficial = 7
+	OssTypeUkaka      = 8
+	OssTypeXingye     = 9
+	OssTypeNature     = 10
 )
 
 // GetOssTypeName 返回 oss_type 的可读名称
@@ -2045,8 +2045,8 @@ func GetOssTypeName(t int) string {
 		return "bilibili"
 	case OssTypeQQChannel:
 		return "qq_channel"
-	case OssTypeChatGLM:
-		return "chatglm"
+	case OssTypeQQOfficial:
+		return "qq_official"
 	case OssTypeUkaka:
 		return "ukaka"
 	case OssTypeXingye:
@@ -2559,16 +2559,6 @@ func GetImageHostingQQChannelToken() string {
 		return ""
 	}
 	return instance.Settings.QQChannel.Token
-}
-
-// GetImageHostingChatGLM 获取 ChatGLM 图床配置
-func GetImageHostingChatGLM() structs.ImageHostingSimple {
-	mu.RLock()
-	defer mu.RUnlock()
-	if instance == nil {
-		return structs.ImageHostingSimple{}
-	}
-	return instance.Settings.ChatGLM
 }
 
 // GetImageHostingUkaka 获取 Ukaka 图床配置

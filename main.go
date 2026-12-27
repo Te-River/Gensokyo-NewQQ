@@ -39,6 +39,7 @@ import (
 	"github.com/hoshinonyaruko/gensokyo/handlers"
 	"github.com/hoshinonyaruko/gensokyo/httpapi"
 	"github.com/hoshinonyaruko/gensokyo/idmap"
+	"github.com/hoshinonyaruko/gensokyo/imagehosting"
 	"github.com/hoshinonyaruko/gensokyo/internal/application/media"
 	"github.com/hoshinonyaruko/gensokyo/internal/application/outbound"
 	configbootstrap "github.com/hoshinonyaruko/gensokyo/internal/infrastructure/config"
@@ -194,6 +195,9 @@ func main() {
 	// 创建webui数据库
 	webui.InitializeDB()
 	defer webui.CloseDB()
+	// 创建消息台会话历史数据库
+	webui.InitializeMessageHistoryDB()
+	defer webui.CloseMessageHistoryDB()
 
 	// 首屏 GUI 保障：webui/HTTP 服务、采样器、auto_open 与横幅先于 token/QQ 连接与
 	// 反向 WS dial 启动——首跑（无连接器/坏 token）用户先看到控制台地址而非重试/报错日志。
@@ -372,10 +376,22 @@ func main() {
 	// 监控后台采样器：启动立即首采 + 每 5 秒一采，环形缓冲 60 条（§4.5）；精简构建为空实现。
 	webui.StartMonitorSampler()
 
-	// auto_open_webui：与 webui 路由注册同门控——webui 被禁用时不开；goroutine 内先就绪轮询
-	// 再执行平台命令，失败仅记警告，不阻塞后续反向 WS dial。
-	if config.GetAutoOpenWebui() && config.GetFrpPort() == "0" && !config.GetDisableWebui() {
-		go maybeOpenWebUI(webuiURL)
+	// auto_open_webui：与 webui 路由注册同门控——webui 被禁用时不开；仅在启动时判定一次，
+	// 修改配置后需重启。goroutine 内先就绪轮询再执行平台命令，失败仅记警告，不阻塞后续反向 WS dial。
+	if config.GetAutoOpenWebui() {
+		if config.GetFrpPort() == "0" && !config.GetDisableWebui() {
+			mylog.Printf("webui: auto_open_webui 已开启，将自动打开浏览器: %s", webuiURL)
+			go maybeOpenWebUI(webuiURL)
+		} else {
+			var reasons []string
+			if config.GetFrpPort() != "0" {
+				reasons = append(reasons, fmt.Sprintf("frp_port=%s（仅 frp_port=0 时启用 webui）", config.GetFrpPort()))
+			}
+			if config.GetDisableWebui() {
+				reasons = append(reasons, "disable_webui=true")
+			}
+			mylog.Printf("webui: auto_open_webui 已开启但不会自动打开浏览器: %s", strings.Join(reasons, "; "))
+		}
 	}
 
 	// 使用color库输出天蓝色的文本；先于 token/QQ 连接与反向 WS dial 打印且仅一次——
@@ -442,6 +458,12 @@ func main() {
 		// 发布 apiv1/apiv2 到 runtimeState：webui/httpapi/正向 WS/上传的引擎注册先于
 		// 创建发生（首屏 GUI 保障），各端点按请求读快照；未发布期间按各自既有语义处理。
 		appRuntime.SetApi(api, apiV2)
+
+		// QQ官方图床（oss_type=7）provider 接线：复用 handlers 的素材管理链（qqbot-media://），
+		// 按请求读 appRuntime.ApiV2() 快照，避免 imagehosting 反向依赖 handlers。
+		imagehosting.SetQQOfficialUploader(func(data []byte, filename string) (string, error) {
+			return handlers.UploadQQOfficialImage(appRuntime.ApiV2(), data, filename)
+		})
 
 		// state 衔接处：注入 echo 仓储实现（与 config bootstrap 无关，始终可用）。
 		handlers.SetStateRepositories(staterepo.NewEchoSequenceRepository(), staterepo.NewEchoContextRepository())

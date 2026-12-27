@@ -142,3 +142,37 @@ func TestComposeWebUIURLLocalHost(t *testing.T) {
 		t.Fatalf("ComposeWebUIURL(443) = %q, want https://127.0.0.1:443/webui", got)
 	}
 }
+
+// TestGetOssTypeNameQQOfficial oss_type=7 改判 QQ 官方图床：常量值 7、名称 qq_official，
+// 且整个枚举不再产出 chatglm。
+func TestGetOssTypeNameQQOfficial(t *testing.T) {
+	if OssTypeQQOfficial != 7 {
+		t.Fatalf("OssTypeQQOfficial = %d, want 7", OssTypeQQOfficial)
+	}
+	cases := map[int]string{
+		OssTypeLocal:      "local",
+		OssTypeTencent:    "tencent_cos",
+		OssTypeBaidu:      "baidu_bos",
+		OssTypeAliyun:     "aliyun_oss",
+		OssTypeCOS:        "cos",
+		OssTypeBilibili:   "bilibili",
+		OssTypeQQChannel:  "qq_channel",
+		OssTypeQQOfficial: "qq_official",
+		OssTypeUkaka:      "ukaka",
+		OssTypeXingye:     "xingye",
+		OssTypeNature:     "nature",
+	}
+	for typ, want := range cases {
+		if got := GetOssTypeName(typ); got != want {
+			t.Errorf("GetOssTypeName(%d) = %q, want %q", typ, got, want)
+		}
+	}
+	if got := GetOssTypeName(99); got != "unknown" {
+		t.Errorf("GetOssTypeName(99) = %q, want unknown", got)
+	}
+	for typ := 0; typ <= 10; typ++ {
+		if GetOssTypeName(typ) == "chatglm" {
+			t.Errorf("GetOssTypeName(%d) 仍返回 chatglm", typ)
+		}
+	}
+}

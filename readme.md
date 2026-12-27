@@ -84,9 +84,9 @@ Gensokyo 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 
 -  event_id 存储，支持被动消息
 -  消息事件新增 `to_me` 字段，标识是否 @ 了机器人
 -  多 WS 地址连接
--  WebUI 管理界面
+-  WebUI 管理界面（零构建前端无 npm 步骤；总览/数据/配置/日志/监控/连接/会话，主题亮暗两态初次跟随系统，会话页含仿 QQ 消息台）
 -  指令黑白名单、URL 自动转换
--  可自定义图片压缩/图床/OSS 服务（oss_type 统一选择，支持 11 种后端）
+-  可自定义图片压缩/图床/OSS 服务（oss_type 统一选择，11 种后端；7=QQ 官方图床，走官方素材链 qqbot-media://）
 -  `[CQ:file]` 文件上传（支持本地路径/HTTP/base64 三种方式）
 -  `send_private_msg_wakeup` C2C 互动召回消息
 -  `[CQ:active]` 主动消息标记，强制走主动推送通道
@@ -101,7 +101,7 @@ Gensokyo 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 
 -  支持文字、图片、语音、视频、Markdown 等多种消息类型
 -  主动信息失败自动转被动
 -  完善的重连机制
--  分层架构基础设施（`internal/` 类型化消息/身份/出站/入站/媒体/队列/配置管线，双轨并存）
+-  分层架构基础设施（`internal/` 类型化消息/身份/出站/入站/媒体/队列/配置管线，消息链路一律走新链）
 
 ## 文档
 
@@ -112,7 +112,7 @@ Gensokyo 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 
 - [Markdown 消息](/docs/文档-markdown消息.md) — Markdown 卡片消息说明
 - [扩展 CQ 码](/docs/cq码/扩展CQ码汇总.md) — 本 Fork 新增 CQ 码
 - [标准 CQ 码差异](/docs/cq码/标准CQ码/) — 与标准 OneBot 有差异的 CQ 码
-- [图床/OSS 后端](/imagehosting/README.md) — oss_type 统一选择，11 种后端
+- [图床/OSS 后端](/imagehosting/README.md) — oss_type 统一选择，11 种后端（含 QQ 官方图床）
 - [更多文档](/docs/更多文档.md) — 完整文档索引
 
 ## CQ 码与 API 支持
@@ -429,17 +429,18 @@ settings:
   cq_parse_mode: legacy               # CQ 码解析器：legacy(默认，旧正则管道)/shadow(新旧并行解析，差异仅日志上报，行为仍走 legacy)/new(统一解析器 cqparse，修复 C1 贪婪 JSON/C3 批量 user_ids/私聊动作码拦截等，支持 [CQ:group_info]；建议先 shadow 观察日志无 diff 再切 new，可随时改回 legacy 回滚)
 
   #── Gensokyo 互联 ──────────────────────────────────
-  server_dir: "your_server_ip"        # 图床/互联地址
+  server_dir: "your_server_ip"        # Lotus/互联地址：不带 http 头的域名或 IP，图床服务器需带端口；不用于 WebUI 地址
   port: "15630"                       # HTTP 服务端口
   lotus: false                        # Lotus 互联模式
 
   #── WebUI ──────────────────────────────────────────
   disable_webui: false                # 关闭后 /webui 与 /webui/api 不再注册（启动日志会提示）
+  auto_open_webui: false              # 启动时自动打开浏览器；仅启动时生效（改后需重启），需 webui 已启用（frp_port=0 且 disable_webui=false）
   server_user_name: "admin"
   server_user_password: "admin"
 
   #── 数据库位置 ────────────────────────────────────────
-  # 第一阶段仅 idmap 族数据库（idmap.db / idmap-identity.db / idmap-msg.db，含历史 openid-map.db / msgid-map.db）
+  # idmap 族数据库（idmap.db / idmap-identity.db / idmap-msg.db，含历史 openid-map.db / msgid-map.db）与消息台会话历史库 message_history.db
   # 开启后启动时自动迁移到 custom_db_path 并从该目录打开；目标不可达 / 两侧同名冲突时拒绝启动（不回退本地）
   # ⚠️ 网络文件系统（NFS/SMB/挂载盘）上文件锁语义无官方保证，多进程并发访问同一目录会损坏数据，
   #    请保持单实例运行（etcd-io/bbolt issue #257 实测）
@@ -466,9 +467,8 @@ settings:
   #── 云存储 / 图床 ──────────────────────────────────
   # oss_type 仅控制图片上传路径；语音上传不受此选项影响（仍走本机或 1~3 云OSS）
   # 0=本机上传 1=腾讯云COS(t_cos_*) 2=百度云BOS 3=阿里云OSS 4=腾讯云COS自签(cos.*)
-  # 5=Bilibili 6=QQ频道 7=ChatGLM 8=Ukaka 9=星野 10=Nature
-  # ⚠️ 2026-11-07 实测：8=Ukaka、9=星野 上传链路已失效（签名服务器上游凭证断链）；
-  #    7=ChatGLM 上传可用但外链带两层短签名（约30分钟/15分钟），QQ 转存拉取易失败导致图片不显示
+  # 5=Bilibili 6=QQ频道 7=QQ官方图床（qq_official，走官方素材链 qqbot-media://，无需配置；素材链失败回退本地公网 URL） 8=Ukaka 9=星野 10=Nature
+  # ⚠️ 2026-11-07 实测：8=Ukaka、9=星野 上传链路已失效（签名服务器上游凭证断链）
   oss_type: 0                         # 请根据需求选择一个，同时只能启用一个
 
   #── 腾讯云配置 ──────────────────────────────────────
@@ -494,7 +494,7 @@ settings:
   a_oss_access_key_id : ""              # AccessKeyId
   a_oss_access_key_secret : ""          # AccessKeySecret
   a_audit : false                     # 是否审核图片
-  # 图床凭证（oss_type=5~10）
+  # 图床凭证（oss_type=5~10；7=QQ官方图床无需配置）
   bilibili:                           # B站图床（oss_type=5）
     csrf_token: ""                  # B站 bili_jct
     sessdata: ""                    # B站 SESSDATA
@@ -502,7 +502,6 @@ settings:
   qq_channel:                         # QQ频道图床（oss_type=6）
     channel_id: ""                  # 上传图片的子频道 ID
     token: ""                       # Authorization, 如 "QQBot xxx.yyy"
-  chatglm: {}                         # 智谱免费图床（oss_type=7；上传可用，外链约30分钟过期，直链给 QQ 易不显示——本仓库已改为自动自取转传）
   ukaka: {}                           # Ukaka 免费图床（oss_type=8；❌2026-11-07 实测失效：签名服务器不再返回上传 token）
   xingye: {}                          # 星野免费图床（oss_type=9；❌2026-11-07 实测失效：预签名与 OSS 不匹配 403）
   nature: {}                          # Nature 免费图床（oss_type=10）
@@ -510,21 +509,36 @@ settings:
 
 > 详细配置指南请参阅 [docs/开始使用.md](./docs/开始使用.md) 和 [docs/idmap.md](./docs/idmap.md)
 
-### WebUI 控制台地址
+## WebUI 控制台
 
-- `/webui`（含 `/webui/api/*`）注册在**主 server** 上，与 HTTP 服务共用同一端口：默认 `port`；`lotus: true` 时改用 `backup_port`（`main.go:493-498`、`:606`）。
-- 注册条件是 `frp_port: "0"`（默认）**且** `disable_webui: false`；两者任一不满足时路由不注册，启动日志打印 `Either FRP port is set to '0' or WebUI is disabled.`（`main.go:537-549`）。
-- 启动横幅为天蓝色四行（`main.go:668-672`）：
+前端在 `webui/dist/` 零构建入库（vendored Vue 3 ESM + js-yaml，无 npm 步骤，改完刷新页面即可）；后端端点沿用 cookie 鉴权。页面：
+
+- **总览**：连接概况、收发/错误计数、运行时长与最近日志。
+- **数据**：idmap 双向映射（分页 + 搜索）、echo 内存缓存（5 类，只读，重启清空，分页 + 搜索）、botstats 今日收发。
+- **配置**：图形/源码双模式。图形表单覆盖 `settings:` 全部配置项（19 组，含嵌套图床凭据；`structs/settings_form_coverage_test.go` 防止漏项），改动按行合回 YAML 并保留注释与未知键，复杂结构可切源码编辑完整 `config.yml`；保存经解析→迁移→校验→原子写，热重载接管。
+- **日志**：实时日志流，按级别过滤、自动滚动可关。
+- **监控**：CPU / 内存 / 磁盘 / 进程内存曲线（服务端每 5 秒采样、保留 5 分钟，SVG 折线图；`small` 构建为占位值）。
+- **连接**：连接矩阵（反向 WS / 正向 WS / HTTP API / WebUI 启用状态）与设备信息。
+- **会话**：下游 WS 会话列表（反向 WS 断开后不自动重连，需重启进程恢复）+ 仿 QQ 消息台：左侧私聊/群聊联系人侧边栏，右侧对话，纯文本主动发送、每 5 秒轮询收发记录，历史存 `message_history.db`（每联系人最近 200 条，重启不丢）。
+
+主题为亮/暗两态，首次打开跟随系统，手动切换后记住。
+
+### 控制台地址与启动顺序
+
+- `/webui`（含 `/webui/api/*`）注册在**主 server** 上，与 HTTP 服务共用同一端口：默认 `port`；`lotus: true` 时改用 `backup_port`（`main.go:211-216`、`main.go:253-265`）。
+- 注册条件是 `frp_port: "0"`（默认）**且** `disable_webui: false`；两者任一不满足时路由不注册，启动日志打印 `Either FRP port is set to '0' or WebUI is disabled.`（`main.go:253-265`）。
+- `auto_open_webui: true` 时在横幅前记一行日志并异步打开控制台地址：先轮询端口就绪（5 秒超时），失败只记警告不阻断启动；仅在启动时判定一次，改后需重启；与路由同门控，被拦时日志写明原因（`main.go:379-395`、`openbrowser.go`）。
+- 启动顺序：webui 路由、监听、监控采样、auto_open 与启动横幅先于 token/QQ 连接与反向 WS dial（首屏保障），首跑或 token 配错时也能先看到控制台地址；横幅仅打印一次（`main.go:202-206`、`main.go:397-403`）：
 
 ```text
 Gensokyo-NewQQ - Te-River
-欢迎来到Gensokyo-NewQQ, 控制台地址: http://<server_dir>:<port>/webui
+欢迎来到Gensokyo-NewQQ, 控制台地址: http://127.0.0.1:<port>/webui
 <Logo>
 欢迎来到Gensokyo-NewQQ, 公网控制台地址(需开放端口): http://<公网IP>:<port>/webui
 ```
 
-- 「控制台地址」用 `server_dir` + 端口拼出（`config.ComposeWebUIURL`，端口为 `443` 时自动换成 `https`，`config/config.go:1226-1244`）；「公网控制台地址」用 `sys.GetPublicIP()` 外呼取本机公网 IP（`config/config.go:1248-1266`），取不到时该行 IP 为空。
-- 首次运行尚未填 `app_id`（仍为 `12345`）时会先额外打印一行同样的「控制台地址」+「请完成机器人配置后重启框架。」（`main.go:180-184`），随后照常打印上面四行横幅。
+- 「控制台地址」固定用 `127.0.0.1` + 端口拼出（`config.ComposeWebUIURL`，端口为 `443` 时用 `https`，`config/config.go:1202-1222`）；`server_dir` 是 Lotus/域名配置，不参与本地控制台地址。「公网控制台地址」用 `sys.GetPublicIP()` 取本机公网 IP（`config.ComposeWebUIURLv2`，`config/config.go:1224-1244`），取不到时 IP 为空。
+- 首次运行（`app_id` 仍为默认 `12345`）时横幅照常打印，随后仅提示「请完成机器人配置后重启框架。」（`main.go:405-407`）。
 
 ## 关于 ISSUE
 

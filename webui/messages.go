@@ -103,6 +103,11 @@ func HandleMessagesRequest(c *gin.Context, apiV2 openapi.OpenAPI) {
 		mylog.Printf("webui: group send ok target=%s msg_id=%s", openid, msgID)
 	}
 
+	// 发送成功记入会话历史（out）；历史库写入失败不影响发送结果
+	if err := RecordOutboundMessage(body.TargetType, openid, body.Content); err != nil {
+		mylog.Printf("webui: record outbound history failed target=%s: %v", openid, err)
+	}
+
 	c.JSON(http.StatusOK, gin.H{
 		"code":    0,
 		"message": "ok",

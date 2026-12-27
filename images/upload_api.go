@@ -31,16 +31,11 @@ var (
 )
 
 // 图片出站上传链的注入缝（供离线单测替换，生产即各自原实现）：
-// oss_type 读取、图床上传、本地公网 URL 上传、短签名外链直链解析。
+// oss_type 读取、图床上传、本地公网 URL 上传。
 var (
 	getOssType          = config.GetOssType
 	uploadProvider      = imagehosting.UploadProvider
 	localUploadBehavior = originalUploadBehavior
-	// resolveShortLivedURL 短签名外链 → 302 末跳直链（只用响应头，逐跳复检 SSRF，
-	// 复检点见 imagehosting.ResolveRedirectURL）。
-	resolveShortLivedURL = func(raw string) (string, error) {
-		return imagehosting.ResolveRedirectURL(raw, isPrivateOrLoopbackURL)
-	}
 )
 
 // createAndUploadMediaMessage 创建并上传媒体消息
@@ -204,33 +199,22 @@ func UploadBase64ImageToServer(base64Image string, apiv2 openapi.OpenAPI) (strin
 	case config.OssTypeAliyun:
 		picURL, err = oss.UploadAndAuditImageA(base64Image) // 阿里
 	case config.OssTypeCOS, config.OssTypeBilibili, config.OssTypeQQChannel,
-		config.OssTypeChatGLM, config.OssTypeUkaka, config.OssTypeXingye, config.OssTypeNature:
+		config.OssTypeQQOfficial, config.OssTypeUkaka, config.OssTypeXingye, config.OssTypeNature:
 		provider := config.GetOssTypeName(extraPicAuditingType)
 		picURL, err = uploadProvider(provider, imageBytes, "image.png")
+		// QQ官方图床（oss_type=7）走素材链，失败时按既有降级语义回退本地公网 URL 链，不阻断发送。
+		if err != nil && extraPicAuditingType == config.OssTypeQQOfficial {
+			mylog.Printf("图床 provider=%s 上传失败，回退本地公网 URL: %v", provider, err)
+			picURL, err = localUploadBehavior(base64Image)
+			if err != nil {
+				return "", 0, 0, fmt.Errorf("QQ官方图床失败且回退本地上传失败: %w", err)
+			}
+		}
 	default:
 		return "", 0, 0, errors.New("invalid oss_type")
 	}
 	if err != nil {
 		return "", 0, 0, err
-	}
-
-	// ChatGLM 等图床返回的是短签名外链（约 30 分钟有效），写进 Markdown/卡片等出站字段后
-	// QQ 转存失败或用户查看时已过期，图片不显示。
-	// ① 优先把短链的 302 解析成最终直链（OSS 预签名，约 15 分钟有效）：QQ 不跟随短链的 302，
-	//    但发送时刻拉取直链足够，QQ 成功后自行转存。
-	if imagehosting.IsShortLivedImageURL(picURL) {
-		directURL, resolveErr := resolveShortLivedURL(picURL)
-		if resolveErr == nil {
-			mylog.Printf("图床 provider=%s 短签名外链已解析为直链: %s -> %s", config.GetOssTypeName(extraPicAuditingType), picURL, directURL)
-			picURL = directURL
-		} else {
-			// ② 解析失败（无重定向 / 末跳非 2xx / SSRF 阻止 / 超时）→ 回退 oss_type=0 的本地公网 URL 链。
-			mylog.Printf("图床 provider=%s 短签名外链解析直链失败，回退本地公网 URL: %s err=%v", config.GetOssTypeName(extraPicAuditingType), picURL, resolveErr)
-			picURL, err = localUploadBehavior(base64Image)
-			if err != nil {
-				return "", 0, 0, fmt.Errorf("短签名外链回退本地上传失败: %w", err)
-			}
-		}
 	}
 
 	// 本地/云OSS 上传后通过 URL 获取尺寸；imagehosting 后端可直接从 bytes 获取
@@ -249,6 +233,13 @@ func UploadBase64ImageToServer(base64Image string, apiv2 openapi.OpenAPI) (strin
 	return picURL, width, height, nil
 }
 
+// UploadBase64ImageToLocal 仅走本地公网 URL 上传链（不经图床 provider）。
+// 供 oss_type=7 素材链失败后直接降级本地公网 URL：经 UploadBase64ImageToServer 会按
+// oss_type=7 再进一次 qq_official 素材链（重复 prepare/PUT）。
+func UploadBase64ImageToLocal(base64Image string) (string, error) {
+	return localUploadBehavior(base64Image)
+}
+
 // UploadBase64RecordToServer 将base64语音转换成公开URL
 // oss_type 只影响图片上传；语音仍走本地服务器或原有云 OSS（1~3）
 func UploadBase64RecordToServer(base64Record string) (string, error) {
@@ -258,7 +249,7 @@ func UploadBase64RecordToServer(base64Record string) (string, error) {
 	case config.OssTypeTencent, config.OssTypeBaidu, config.OssTypeAliyun:
 		return oss.UploadAndAuditRecord(base64Record) // 云OSS
 	case config.OssTypeCOS, config.OssTypeBilibili, config.OssTypeQQChannel,
-		config.OssTypeChatGLM, config.OssTypeUkaka, config.OssTypeXingye, config.OssTypeNature:
+		config.OssTypeQQOfficial, config.OssTypeUkaka, config.OssTypeXingye, config.OssTypeNature:
 		mylog.Printf("当前 oss_type=%d 仅支持图片，语音回退到本机上传", extraPicAuditingType)
 		return originalUploadBehaviorRecord(base64Record)
 	default:
@@ -418,32 +409,4 @@ func isPublicAddress(addr string) bool {
 	}
 	// If it's not a recognized IP address format, consider it a domain name (public).
 	return true
-}
-
-// isPrivateOrLoopbackURL 短签名外链直链解析的 SSRF 判据：URL 指向私有/回环/链路本地地址即拒。
-// 与 handlers.isPrivateOrLoopback 同一标准（包依赖方向是 handlers → images，无法反向复用）；
-// 解析失败也按拒绝处理——宁可降级本地公网 URL，也不发无防护的请求。
-func isPrivateOrLoopbackURL(rawURL string) bool {
-	parsed, err := url.Parse(rawURL)
-	if err != nil {
-		return true
-	}
-	host := parsed.Hostname()
-	if host == "" {
-		return true
-	}
-	if ip := net.ParseIP(host); ip != nil {
-		return ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast()
-	}
-	ips, err := net.LookupHost(host)
-	if err != nil {
-		return true
-	}
-	for _, ipStr := range ips {
-		ip := net.ParseIP(ipStr)
-		if ip != nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast()) {
-			return true
-		}
-	}
-	return false
 }

@@ -38,21 +38,25 @@ export const AreaLineChart = {
     paths() {
       const denom = Math.max(this.n - 1, 1);
       return this.series.map((s) => {
-        const xy = [];
+        const coords = [];
         (s.points || []).forEach((p, i) => {
           if (typeof p.v !== 'number') return;
           const x = PAD_L + (i / denom) * this.plotW;
           const clamped = Math.min(Math.max(p.v, 0), this.yMax);
           const y = PAD_T + (1 - clamped / this.yMax) * this.plotH;
-          xy.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+          coords.push({ x, y });
         });
-        if (xy.length < 2) return { line: '', area: '' };
+        // 最新有效数据点：右端常驻端点圆点取这里
+        const end = coords.length ? coords[coords.length - 1] : null;
+        if (coords.length < 2) return { line: '', area: '', end };
+        const xy = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`);
         const base = (PAD_T + this.plotH).toFixed(1);
         const first = xy[0].split(',')[0];
         const last = xy[xy.length - 1].split(',')[0];
         return {
           line: `M${xy.join(' L')}`,
           area: `M${xy[0]} L${xy.slice(1).join(' L')} L${last},${base} L${first},${base} Z`,
+          end,
         };
       });
     },
@@ -169,6 +173,7 @@ export const AreaLineChart = {
         <g v-for="(s, i) in series" :key="'s' + i" :class="'chart-series-' + (i % 4)">
           <path v-if="paths[i].area" class="chart-area" :d="paths[i].area" />
           <path v-if="paths[i].line" class="chart-line" :d="paths[i].line" />
+          <circle v-if="paths[i].end" class="chart-end-dot" :cx="paths[i].end.x" :cy="paths[i].end.y" r="3.5" />
         </g>
         <template v-if="hoverIdx !== null">
           <line class="chart-crosshair" :x1="hoverX" :y1="PAD_T" :x2="hoverX" :y2="PAD_T + plotH" />

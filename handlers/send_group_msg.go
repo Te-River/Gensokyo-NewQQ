@@ -1178,11 +1178,6 @@ func generateGroupMessage(id string, eventid string, foundItems map[string][]str
 		}
 		return messageToCreate
 	} else if imageURLs, ok := foundItems["url_image"]; ok && len(imageURLs) > 0 {
-		// 短签名外链（ChatGLM 等图床）：直传给 QQ 会因转存/查看时签名过期不显示，
-		// 这里自取字节走本地字节上传链（≤5,000,000 file_data 直传、超限自动分片），失败则维持原逻辑。
-		if mtc, handled := trySelfFetchGroupImage(selfFetchImageURL(imageURLs[0], "http"), eventid, groupid, id, msgseq, apiv2); handled {
-			return mtc
-		}
 		var newpiclink string
 		if config.GetUrlPicTransfer() {
 			// 从URL下载图片
@@ -1245,10 +1240,6 @@ func generateGroupMessage(id string, eventid string, foundItems map[string][]str
 			SrvSendMsg: false,
 		}
 	} else if imageURLs, ok := foundItems["url_images"]; ok && len(imageURLs) > 0 {
-		// 短签名外链（ChatGLM 等图床）：同 url_image 分支，自取字节走本地字节上传链，失败维持原逻辑。
-		if mtc, handled := trySelfFetchGroupImage(selfFetchImageURL(imageURLs[0], "https"), eventid, groupid, id, msgseq, apiv2); handled {
-			return mtc
-		}
 		var newpiclink string
 		if config.GetUrlPicTransfer() {
 			// 从URL下载图片
@@ -1906,11 +1897,6 @@ func generatePrivateMessage(id string, eventid string, foundItems map[string][]s
 		}
 		return messageToCreate
 	} else if imageURLs, ok := foundItems["url_image"]; ok && len(imageURLs) > 0 {
-		// 短签名外链（ChatGLM 等图床）：直传给 QQ 会因转存/查看时签名过期不显示，
-		// 这里自取字节走本地字节上传链（≤5,000,000 file_data 直传、超限自动分片），失败则维持原逻辑。
-		if mtc, handled := trySelfFetchPrivateImage(selfFetchImageURL(imageURLs[0], "http"), eventid, userid, id, msgseq, apiv2); handled {
-			return mtc
-		}
 		var newpiclink string
 		if config.GetUrlPicTransfer() {
 			// 从URL下载图片
@@ -1973,10 +1959,6 @@ func generatePrivateMessage(id string, eventid string, foundItems map[string][]s
 			SrvSendMsg: false,
 		}
 	} else if imageURLs, ok := foundItems["url_images"]; ok && len(imageURLs) > 0 {
-		// 短签名外链（ChatGLM 等图床）：同 url_image 分支，自取字节走本地字节上传链，失败维持原逻辑。
-		if mtc, handled := trySelfFetchPrivateImage(selfFetchImageURL(imageURLs[0], "https"), eventid, userid, id, msgseq, apiv2); handled {
-			return mtc
-		}
 		var newpiclink string
 		if config.GetUrlPicTransfer() {
 			// 从URL下载图片
@@ -3129,7 +3111,8 @@ func resolveCardPic(pic string) string {
 		return pic
 	}
 	// apiv2 仅用于签名兼容，上传后端完全由 oss_type 决定，这里无需真实实例；
-	// 走统一上传链即可获得稳定外链（三级：解析 302 直链 → 本地公网 URL → 原行为）。
+	// 走统一上传链按 oss_type 分派即可获得稳定外链（0 本地公网 URL / 1~3 云 OSS /
+	// 4~10 图床 provider；7 走 QQ官方素材链，失败回退本地公网 URL）。
 	url, _, _, err := images.UploadBase64ImageToServer(base64.StdEncoding.EncodeToString(data), nil)
 	if err != nil {
 		mylog.Printf("[CQ:card] 图片上传失败: %v", err)

@@ -2,9 +2,13 @@ import { api } from '../api.js';
 import { toast } from './toast.js';
 
 // 消息台（QQ 式）：左侧私聊/群聊联系人列表，右侧对话 pane。
-// 联系人来自 GET /webui/api/{uin}/contacts（只读导出）；发送仅纯文本 POST /webui/api/{uin}/messages。
-const RECENT_LIMIT = 5;
+// 联系人来自 GET /webui/api/{uin}/contacts（只读导出）；发送仅纯文本 POST /webui/api/{uin}/messages；
+// 对话记录来自 GET /webui/api/{uin}/messages/history（收发持久化），选中联系人期间每 5 秒增量轮询。
 const CONTENT_LIMIT = 2000;
+const HISTORY_POLL_MS = 5000;
+const HISTORY_LIMIT = 100; // 服务端默认 100、上限 200
+const MSG_WINDOW_LIMIT = 200; // msgs 滑动窗口上限，与服务端每联系人环容量一致
+const PENDING_MATCH_MS = 30000; // 本地待同步条目与服务端 out 记录的匹配窗口，容忍主机时钟偏差
 
 // djb2 哈希 → 色相角：头像底色由 openid 派生，刷新前后稳定
 function hueOf(seed) {
@@ -12,6 +16,15 @@ function hueOf(seed) {
   const s = String(seed);
   for (let i = 0; i < s.length; i += 1) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
   return h % 360;
+}
+
+// 待同步本地条目的 id 是字符串 'pN'；同毫秒时排到服务端条目之后
+function sortKey(m) {
+  return m.pending ? Number.MAX_SAFE_INTEGER : m.id;
+}
+function compareMsg(a, b) {
+  if (a.ts !== b.ts) return a.ts - b.ts;
+  return sortKey(a) - sortKey(b);
 }
 
 export default {
@@ -33,8 +46,10 @@ export default {
     manualGroup: '',
     content: '',
     sending: false,
-    recent: [], // 最近发送记录（内存态，离开页面即清空）
-    recentSeq: 0,
+    msgs: [], // 当前会话气泡（服务端记录 + 待同步本地条目），ts 升序
+    histLoaded: false,
+    histError: '',
+    pendingSeq: 0,
   }),
   computed: {
     // users 与 groups 共用身份桶：剔除出现在 groups 里的 virtual_id，避免群身份混进私聊列表
@@ -59,10 +74,20 @@ export default {
     },
   },
   created() {
+    // 页面从隐藏切回可见时立刻补一次，不等下一个 5 秒 tick
+    this.onVisibility = () => {
+      if (document.visibilityState !== 'hidden' && this.selected) this.fetchHistory();
+    };
+    document.addEventListener('visibilitychange', this.onVisibility);
     this.load();
+  },
+  beforeUnmount() {
+    this.stopPolling();
+    document.removeEventListener('visibilitychange', this.onVisibility);
   },
   watch: {
     uin() {
+      this.resetConversation();
       this.load();
     },
     refreshNonce() {
@@ -116,40 +141,177 @@ export default {
     },
     select(it, type) {
       this.selected = { type, name: this.displayName(it), target: it.openid, manual: false };
+      this.startPolling();
     },
     back() {
-      this.selected = null;
+      this.resetConversation();
     },
     submitManual(type) {
       const raw = (type === 'group' ? this.manualGroup : this.manualUser).trim();
       if (!raw) return;
       this.selected = { type, name: raw, target: raw, manual: true };
+      this.startPolling();
     },
-    recentFor() {
-      if (!this.selected) return [];
+    resetConversation() {
+      this.stopPolling();
+      this.selected = null;
+      this.msgs = [];
+      this.histLoaded = false;
+      this.histError = '';
+    },
+    startPolling() {
+      this.stopPolling();
+      this.msgs = [];
+      this.histLoaded = false;
+      this.histError = '';
+      this.fetchHistory();
+      this.pollTimer = setInterval(() => this.tickHistory(), HISTORY_POLL_MS);
+    },
+    stopPolling() {
+      if (this.pollTimer) {
+        clearInterval(this.pollTimer);
+        this.pollTimer = null;
+      }
+      // 代数递增作废在途请求：切联系人后迟到的响应按代数丢弃
+      this.histGen = (this.histGen || 0) + 1;
+      this.histInflight = false;
+      this.histDirty = false;
+    },
+    tickHistory() {
+      // 页面隐藏时暂停轮询；切回可见由 visibilitychange 立刻补拉
+      if (!this.selected || document.visibilityState === 'hidden') return;
+      this.fetchHistory();
+    },
+    async fetchHistory() {
+      if (!this.selected) return;
+      if (this.histInflight) {
+        this.histDirty = true;
+        return;
+      }
+      const gen = this.histGen || 0;
       const s = this.selected;
-      return this.recent.filter((r) => r.type === s.type && r.target === s.target);
+      this.histInflight = true;
+      try {
+        const res = await api.messageHistory(this.uin, { target_type: s.type, target: s.target, limit: HISTORY_LIMIT });
+        if (gen !== (this.histGen || 0)) return;
+        const items = res && res.data && Array.isArray(res.data.items) ? res.data.items : [];
+        const first = !this.histLoaded;
+        this.histLoaded = true;
+        this.histError = '';
+        const changed = this.mergeItems(items);
+        if (first || changed) this.scrollBottom();
+      } catch (e) {
+        if (gen !== (this.histGen || 0)) return;
+        this.histLoaded = true;
+        this.histError = e.message;
+      } finally {
+        if (gen === (this.histGen || 0)) {
+          this.histInflight = false;
+          if (this.histDirty) {
+            this.histDirty = false;
+            this.fetchHistory();
+          }
+        }
+      }
+    },
+    // 按 id 去重并入服务端记录；本地待同步条目遇到服务端同内容 out 记录时让位（服务端为准）
+    mergeItems(items) {
+      let changed = false;
+      const ids = new Set();
+      for (const m of this.msgs) if (!m.pending) ids.add(m.id);
+      for (const it of items) {
+        if (!it || ids.has(it.id)) continue;
+        ids.add(it.id);
+        this.msgs.push({
+          id: it.id,
+          ts: Number(it.ts) || 0,
+          direction: it.direction === 'out' ? 'out' : 'in',
+          content: String(it.content == null ? '' : it.content),
+          pending: false,
+        });
+        changed = true;
+      }
+      if (this.msgs.some((m) => m.pending)) {
+        const outs = this.msgs.filter((m) => !m.pending && m.direction === 'out');
+        const used = new Set();
+        const kept = [];
+        for (const m of this.msgs) {
+          if (!m.pending) {
+            kept.push(m);
+            continue;
+          }
+          const hit = outs.find(
+            (o) => !used.has(o.id) && o.content === m.content && Math.abs(o.ts - m.ts) <= PENDING_MATCH_MS,
+          );
+          if (hit) {
+            used.add(hit.id);
+            changed = true;
+          } else {
+            kept.push(m);
+          }
+        }
+        this.msgs = kept;
+      }
+      if (changed) {
+        this.msgs.sort(compareMsg);
+        this.trimMsgs();
+      }
+      return changed;
+    },
+    // 滑动窗口：msgs 只留最近 MSG_WINDOW_LIMIT 条（与服务端环一致），防止只增不裁
+    trimMsgs() {
+      if (this.msgs.length > MSG_WINDOW_LIMIT) {
+        this.msgs = this.msgs.slice(this.msgs.length - MSG_WINDOW_LIMIT);
+      }
+    },
+    scrollBottom() {
+      this.$nextTick(() => {
+        const el = this.$refs && this.$refs.hist;
+        if (el) el.scrollTop = el.scrollHeight;
+      });
+    },
+    // 人话时间：今天只给时分，昨天带前缀，跨年补年份
+    fmtWhen(ts) {
+      const d = new Date(ts);
+      if (Number.isNaN(d.getTime())) return '';
+      const now = new Date();
+      const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime();
+      if (d.getTime() >= today) return hm;
+      if (d.getTime() >= yesterday) return `昨天 ${hm}`;
+      const md = `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`;
+      return d.getFullYear() === now.getFullYear() ? md : `${d.getFullYear()}年${md}`;
     },
     async sendMsg() {
       if (!this.canSend) return;
+      const sel = this.selected;
+      const text = this.content;
       this.sending = true;
       try {
         const res = await api.sendMessage(this.uin, {
-          target_type: this.selected.type,
-          target: this.selected.target,
-          content: this.content,
+          target_type: sel.type,
+          target: sel.target,
+          content: text,
         });
         const msgId = res && res.data && res.data.msg_id;
         toast(msgId ? `已发送（msg_id ${msgId}）` : '已发送');
-        this.recentSeq += 1;
-        this.recent.unshift({
-          id: this.recentSeq,
-          time: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
-          text: this.content,
-          type: this.selected.type,
-          target: this.selected.target,
-        });
-        if (this.recent.length > RECENT_LIMIT) this.recent.length = RECENT_LIMIT;
+        const cur = this.selected;
+        if (cur && cur.type === sel.type && cur.target === sel.target) {
+          // 先并入本地条目即时显示，再拉服务端记录收敛
+          this.pendingSeq += 1;
+          this.msgs.push({
+            id: `p${this.pendingSeq}`,
+            ts: Date.now(),
+            direction: 'out',
+            content: text,
+            pending: true,
+          });
+          this.msgs.sort(compareMsg);
+          this.trimMsgs();
+          this.scrollBottom();
+          this.fetchHistory();
+        }
         this.content = '';
       } catch (e) {
         // 502 频控等上游文案原样展示，不包装
@@ -245,12 +407,27 @@ export default {
               <div class="mq__chat-id mono truncate" :title="selected.target">{{ selected.target }}</div>
             </div>
           </header>
-          <div class="mq__history">
-            <p class="mq__history-empty" v-if="!recentFor().length">还没有发送记录，发出第一条会留在这里。</p>
-            <div class="mq__hist" v-for="r in recentFor()" :key="r.id">
-              <span class="mq__hist-time mono">{{ r.time }}</span>
-              <span class="mq__hist-text">{{ r.text }}</span>
+          <div class="mq__history" ref="hist">
+            <p class="mq__history-empty" v-if="!histLoaded && !histError">记录加载中…</p>
+            <div class="notice notice--error" v-else-if="histError && !msgs.length" role="alert">
+              <p>{{ histError }}</p>
+              <button class="btn" type="button" @click="fetchHistory">重试</button>
             </div>
+            <p class="mq__history-empty" v-else-if="!msgs.length">还没有消息记录</p>
+            <template v-else>
+              <p class="mq__hist-err" v-if="histError" role="status">同步失败：{{ histError }}</p>
+              <div
+                v-for="m in msgs" :key="m.id"
+                class="mq-bubble-row" :class="m.direction === 'out' ? 'mq-bubble-row--out' : 'mq-bubble-row--in'"
+              >
+                <span class="mq-bubble-meta">
+                  <span class="mq-bubble-who">{{ m.direction === 'out' ? '我' : '对方' }}</span>
+                  <span class="mq-bubble-time mono">{{ fmtWhen(m.ts) }}</span>
+                  <span class="mq-bubble-pend" v-if="m.pending">待同步</span>
+                </span>
+                <div class="mq-bubble">{{ m.content }}</div>
+              </div>
+            </template>
           </div>
           <footer class="mq__composer">
             <label class="sr-only" for="mq-input">消息内容</label>

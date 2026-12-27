@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net"
 	"net/url"
 	"os/exec"
@@ -40,18 +41,38 @@ func maybeOpenWebUI(webuiURL string) {
 		time.Sleep(200 * time.Millisecond)
 	}
 
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", webuiURL)
-	case "darwin":
-		cmd = exec.Command("open", webuiURL)
-	default:
-		cmd = exec.Command("xdg-open", webuiURL)
-	}
-	if err := cmd.Run(); err != nil {
+	if err := openBrowser(webuiURL); err != nil {
 		mylog.Printf("webui: 打开浏览器失败: %v", err)
 		return
 	}
 	mylog.Printf("webui: 已自动打开浏览器: %s", webuiURL)
+}
+
+// openBrowser 执行各平台打开命令；错误信息带上所用命令，便于排查。
+// Windows 先试 rundll32（部分系统上 url.dll 关联不可用），失败回退 cmd /c start。
+func openBrowser(webuiURL string) error {
+	if runtime.GOOS == "windows" {
+		rundll := exec.Command("rundll32", "url.dll,FileProtocolHandler", webuiURL)
+		rundllErr := rundll.Run()
+		if rundllErr == nil {
+			return nil
+		}
+		mylog.Printf("webui: rundll32 打开浏览器失败，回退 cmd /c start: %v", rundllErr)
+		start := exec.Command("cmd", "/c", "start", "", webuiURL)
+		if startErr := start.Run(); startErr != nil {
+			return fmt.Errorf("命令 %q 失败: %v；回退命令 %q 失败: %v", rundll.String(), rundllErr, start.String(), startErr)
+		}
+		return nil
+	}
+
+	var cmd *exec.Cmd
+	if runtime.GOOS == "darwin" {
+		cmd = exec.Command("open", webuiURL)
+	} else {
+		cmd = exec.Command("xdg-open", webuiURL)
+	}
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("命令 %q 失败: %w", cmd.String(), err)
+	}
+	return nil
 }
