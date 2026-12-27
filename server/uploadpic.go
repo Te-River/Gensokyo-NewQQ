@@ -144,7 +144,7 @@ func UploadBase64ImageHandler(rateLimiter *RateLimiter) gin.HandlerFunc {
 	}
 }
 
-func UploadBase64ImageHandlerV2(rateLimiter *RateLimiter, apiv2 openapi.OpenAPI) gin.HandlerFunc {
+func UploadBase64ImageHandlerV2(rateLimiter *RateLimiter, apiv2Fn func() openapi.OpenAPI) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ipAddress := c.ClientIP()
 		if !rateLimiter.CheckAndUpdateRateLimit(ipAddress) {
@@ -161,7 +161,7 @@ func UploadBase64ImageHandlerV2(rateLimiter *RateLimiter, apiv2 openapi.OpenAPI)
 
 		// 根据参数调用不同的处理逻辑
 		if base64Image != "" {
-			imageURL, width, height, err = images.UploadBase64ImageToServer(base64Image, apiv2)
+			imageURL, width, height, err = images.UploadBase64ImageToServer(base64Image, apiv2Fn())
 		} else {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "either base64Image or url is required"})
 			return

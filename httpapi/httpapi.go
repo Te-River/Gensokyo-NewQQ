@@ -17,9 +17,11 @@ import (
 	"github.com/tencent-connect/botgo/openapi"
 )
 
-// CombinedMiddleware 创建并返回一个带有依赖的中间件闭包
-func CombinedMiddleware(api openapi.OpenAPI, apiV2 openapi.OpenAPI) gin.HandlerFunc {
+// CombinedMiddleware 创建并返回带有依赖的中间件闭包；api/apiV2 经 getter 按请求读快照——
+// 引擎注册先于 apiv1/apiv2 创建（首屏 GUI 保障），未就绪时为 nil（与既有未配置语义一致）。
+func CombinedMiddleware(apiFn, apiV2Fn func() openapi.OpenAPI) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		api, apiV2 := apiFn(), apiV2Fn() // 按请求读 runtimeState 快照
 		accessToken := config.GetHTTPAccessToken()
 		if accessToken != "" {
 			tokenHeader := strings.Replace(c.GetHeader("Authorization"), "Bearer ", "", 1)

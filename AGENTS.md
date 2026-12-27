@@ -194,7 +194,7 @@ Processor 有两种初始化方式：
 - `NewProcessor(api, apiV2, settings, wsClients)` — 有反向 WS 连接时使用，持有 `[]*wsclient.WebSocketClient`
 - `NewProcessorV2(api, apiV2, settings)` — 无反向 WS 时使用（仅正向 WS/HTTP），后续通过 `AddWsServerClient()`/`RemoveWsServerClient()` 动态注册/移除正向 WS 客户端（线程安全，写侧加锁），遍历经 `WsServerClientsSnapshot()` 取快照
 
-启动顺序（2026-12 webui R2 重排）：config/迁移/bootstrap → token/apiv1/apiv2 → processor + QQ session goroutine → `webui.SetSessionProvider`（runtimeState 空态）→ gin engine + 全部路由 → ListenAndServe → `webui.StartMonitorSampler()` → `auto_open_webui` 开启时 go `maybeOpenWebUI` → 反向 WS `dialReverseWs()`（阻塞，重试不再挡 webui）→ banner + 信号等待。`runtimeState`（RWMutex）守护 wsClients/processor 跨 goroutine 读写：早期 processor 先入（正向 WS 动态 wrapper 与会话 provider 按请求读取，dial 窗口期不致 nil），dial 完成时以最终状态覆盖；全局 `p` 仍被事件处理器引用，保留。正向 WS 路由改为按请求动态 wrapper（`server.WsHandlerWithDependencies` 纯工厂签名不变）。
+启动顺序（2026-12 webui R3 首屏保障重排）：config/迁移/热重载 → webui `InitializeDB` → `webui.SetSessionProvider`（runtimeState 空态）→ gin engine + 全部路由（webui/httpapi/正向 WS/上传的 apiv1/apiv2 依赖经 runtimeState 快照按请求懒读，注册不再捕获值）→ ListenAndServe → `webui.StartMonitorSampler()` → `auto_open_webui` 开启时 go `maybeOpenWebUI` → banner（字符图+控制台地址，仅打印一次）→ token/apiv1/apiv2（创建成功后经 `appRuntime.SetApi` 发布）+ QQ session goroutine + processor → 反向 WS `dialReverseWs()`（阻塞，重试不再挡 webui）→ 信号等待——webui/横幅先于一切 QQ 连接与 dial，首跑（无连接器/坏 token）用户先见 GUI 地址。`runtimeState`（RWMutex）守护 apiv1/apiv2/wsClients/processor 跨 goroutine 读写：apiv1/apiv2 创建成功后经 `SetApi` 发布；早期 processor 先入（正向 WS 动态 wrapper 与会话 provider 按请求读取，dial 窗口期不致 nil），dial 完成时以最终状态覆盖；全局 `p` 仍被事件处理器引用，保留。正向 WS 路由改为按请求动态 wrapper（`server.WsHandlerWithDependencies` 纯工厂签名不变）。
 
 `callapi.Client` 接口（`SendMessage(map[string]interface{}) error`）是消息发送的统一抽象，`wsclient.WebSocketClient` 和正向 WS 客户端均实现此接口，避免循环依赖。
 

@@ -31,8 +31,9 @@ var configFilePath = "config.yml"
 // SetConfigPath 注入配置路径单一真源，启动时在服务可用前调用一次。
 func SetConfigPath(path string) { configFilePath = path }
 
-// NewCombinedMiddleware 创建并返回一个带有依赖的中间件闭包
-func CombinedMiddleware(api openapi.OpenAPI, apiV2 openapi.OpenAPI) gin.HandlerFunc {
+// CombinedMiddleware 创建并返回带有依赖的中间件闭包；apiV2 经 getter 按请求懒读——
+// 引擎注册先于 apiv2 创建（首屏 GUI 保障），未就绪时 getter 返回 nil → messages 端点 503。
+func CombinedMiddleware(apiV2Fn func() openapi.OpenAPI) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if strings.HasPrefix(c.Request.URL.Path, "/webui/api") {
 			// 处理API请求
@@ -108,9 +109,9 @@ func CombinedMiddleware(api openapi.OpenAPI, apiV2 openapi.OpenAPI) gin.HandlerF
 				HandleContacts(c)
 				return
 			}
-			// 发送消息（纯文本主动发送；apiV2 复用闭包既有形参传入）
+			// 发送消息（纯文本主动发送；apiV2 经 getter 按请求懒读，未就绪回 503）
 			if c.Param("filepath") == "/api/"+appIDStr+"/messages" && c.Request.Method == http.MethodPost {
-				HandleMessagesRequest(c, apiV2)
+				HandleMessagesRequest(c, apiV2Fn())
 				return
 			}
 			//获取机器人列表

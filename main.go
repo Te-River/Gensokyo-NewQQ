@@ -195,12 +195,200 @@ func main() {
 	webui.InitializeDB()
 	defer webui.CloseDB()
 
-	if conf.Settings.AppID == 12345 {
-		// 输出天蓝色文本
-		cyan := color.New(color.FgCyan)
-		cyan.Printf("欢迎来到Gensokyo-NewQQ, 控制台地址: %s\n", webuiURL)
-		log.Println("请完成机器人配置后重启框架。")
+	// 首屏 GUI 保障：webui/HTTP 服务、采样器、auto_open 与横幅先于 token/QQ 连接与
+	// 反向 WS dial 启动——首跑（无连接器/坏 token）用户先看到控制台地址而非重试/报错日志。
+	// 注入 WebUI 会话 provider：读取 runtimeState 快照——反向 WS 在 dial 完成后渐现，
+	// 正向 WS 随连接动态增删渐现；获取机器人详情失败时 processor 为 nil，正向侧自然为空。
+	webui.SetSessionProvider(&webuiSessionProvider{state: appRuntime})
 
+	//图片上传 调用次数限制
+	rateLimiter := server.NewRateLimiter()
+	// 根据 lotus 的值选择端口
+	var serverPort string
+	if !conf.Settings.Lotus {
+		serverPort = conf.Settings.Port
+	} else {
+		serverPort = conf.Settings.BackupPort
+	}
+	var r *gin.Engine
+	var hr *gin.Engine
+	if config.GetDeveloperLog() { // 是否启动调试状态
+		r = gin.Default()
+		hr = gin.Default()
+	} else {
+		r = gin.New()
+		r.Use(gin.Recovery()) // 添加恢复中间件，但不添加日志中间件
+		hr = gin.New()
+		hr.Use(gin.Recovery())
+	}
+	// 未启用 gRPC（Lotus 模式）时注册 HTTP IDMap 查询路由；启用时由 initLotusGrpc 接管（调用已移至机器人协程启动之后）
+	if !conf.Settings.LotusGrpc {
+		r.GET("/getid", server.IDMapAuthMiddleware(), server.GetIDHandler)
+	}
+
+	// Webhook 处理器（messageQueue 容量 5000）；消费协程在 SetInbound 之后启动（见下），缓冲启动窗口期事件
+	webhookHandler := server.NewWebhookHandler(5000)
+
+	uploadAuth := server.UploadAuthMiddleware()
+
+	r.GET("/updateport", uploadAuth, server.HandleIpupdate)
+	r.POST("/delpic", uploadAuth, server.DeleteImageHandler(rateLimiter))
+	r.GET("/healthz", uploadAuth, HealthzHandler)
+	r.GET("/readyz", uploadAuth, HealthzHandler)
+	r.GET("/metrics", uploadAuth, MetricsHandler)
+	r.POST("/uploadpic", uploadAuth, server.UploadBase64ImageHandler(rateLimiter))
+	r.POST("/uploadpicv2", uploadAuth, server.UploadBase64ImageHandlerV2(rateLimiter, appRuntime.ApiV2))
+	r.POST("/uploadrecord", uploadAuth, server.UploadBase64RecordHandler(rateLimiter))
+	// 使用 CreateHandleValidation，传入 WebhookHandler 实例
+	server.InitPrivateKey(conf.Settings.ClientSecret)
+	//r.POST("/"+conf.Settings.WebhookPath, server.CreateHandleValidationSafe(webhookHandler))
+
+	r.POST("/"+conf.Settings.WebhookPath, UnionFanout(server.CreateHandleValidationSafe(webhookHandler)))
+
+	r.Static("/channel_temp", "./channel_temp")
+	if config.GetFrpPort() == "0" && !config.GetDisableWebui() {
+		//webui和它的api
+		webuiGroup := r.Group("/webui")
+		{
+			webuiGroup.GET("/*filepath", webui.CombinedMiddleware(appRuntime.ApiV2))
+			webuiGroup.POST("/*filepath", webui.CombinedMiddleware(appRuntime.ApiV2))
+			webuiGroup.PUT("/*filepath", webui.CombinedMiddleware(appRuntime.ApiV2))
+			webuiGroup.DELETE("/*filepath", webui.CombinedMiddleware(appRuntime.ApiV2))
+			webuiGroup.PATCH("/*filepath", webui.CombinedMiddleware(appRuntime.ApiV2))
+		}
+	} else {
+		mylog.Println("Either FRP port is set to '0' or WebUI is disabled.")
+	}
+	//正向http api
+	http_api_address := config.GetHttpAddress()
+	if http_api_address != "" {
+		mylog.Println("正向http api启动成功,监听" + http_api_address + "若有需要,请对外放通端口...")
+		hr.GET("/metrics", MetricsHandler)
+		hr.NoRoute(httpapi.CombinedMiddleware(appRuntime.Api, appRuntime.ApiV2))
+	}
+	//正向ws
+	if conf.Settings.AppID != 12345 {
+		if conf.Settings.EnableWsServer {
+			wspath := config.GetWsServerPath()
+			// 动态 wrapper：按请求读 runtimeState 中的 processor 与 apiv1/apiv2 快照
+			// （纯工厂按请求调用，签名不变），启动窗口期与反向 WS dial 完成后的更替
+			// 对连接透明，无需重注册路由。
+			if wspath == "nil" {
+				r.GET("", func(c *gin.Context) {
+					server.WsHandlerWithDependencies(appRuntime.Api(), appRuntime.ApiV2(), appRuntime.Processor())(c)
+				})
+				mylog.Println("正向ws启动成功,监听0.0.0.0:" + serverPort + "请注意设置ws_server_token(可空),并对外放通端口...")
+			} else {
+				r.GET("/"+wspath, func(c *gin.Context) {
+					server.WsHandlerWithDependencies(appRuntime.Api(), appRuntime.ApiV2(), appRuntime.Processor())(c)
+				})
+				mylog.Println("正向ws启动成功,监听0.0.0.0:" + serverPort + "/" + wspath + "请注意设置ws_server_token(可空),并对外放通端口...")
+			}
+		}
+	}
+	r.POST("/url", url.CreateShortURLHandler)
+	r.GET("/url/:shortURL", url.RedirectFromShortURLHandler)
+	if config.GetIdentifyFile() {
+		appIDStr := config.GetAppIDStr()
+		fileName := appIDStr + ".json"
+		r.GET("/"+fileName, func(c *gin.Context) {
+			content := fmt.Sprintf(`{"bot_appid":%d}`, config.GetAppID())
+			c.Header("Content-Type", "application/json")
+			c.String(200, content)
+		})
+
+		// 调用 config.GetIdentifyAppids 获取 appid 数组
+		identifyAppids := config.GetIdentifyAppids()
+
+		// 如果 identifyAppids 不是 nil 且有多个元素
+		if len(identifyAppids) >= 1 {
+			// 从数组中去除 config.GetAppID() 来避免重复
+			var filteredAppids []int64
+			for _, appid := range identifyAppids {
+				if appid != int64(config.GetAppID()) {
+					filteredAppids = append(filteredAppids, appid)
+				}
+			}
+
+			// 为每个 appid 设置路由
+			for _, appid := range filteredAppids {
+				fileName := fmt.Sprintf("%d.json", appid)
+				r.GET("/"+fileName, func(c *gin.Context) {
+					content := fmt.Sprintf(`{"bot_appid":%d}`, appid)
+					c.Header("Content-Type", "application/json")
+					c.String(200, content)
+				})
+			}
+		}
+	}
+	// 创建一个http.Server实例（主服务器）
+	httpServer := server.NewHTTPServer("0.0.0.0:"+serverPort, r)
+	mylog.Printf("gin运行在%v端口", serverPort)
+	// 在一个新的goroutine中启动主服务器
+	go func() {
+		if serverPort == "443" || conf.Settings.ForceSSL {
+			// 使用HTTPS
+			crtPath := config.GetCrtPath()
+			keyPath := config.GetKeyPath()
+			if crtPath == "" || keyPath == "" {
+				log.Fatalf("crt or key path is missing for HTTPS")
+				return
+			}
+			if err := httpServer.ListenAndServeTLS(crtPath, keyPath); err != nil && err != http.ErrServerClosed {
+				log.Fatalf("listen (HTTPS): %s\n", err)
+			}
+		} else {
+			// 使用HTTP
+			if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				log.Fatalf("listen: %s\n", err)
+			}
+		}
+	}()
+
+	// 如果主服务器使用443端口或conf.Settings.ForceSSL为true，同时在一个新的goroutine中启动conf.Settings.HttpPortAfterSSL端口的HTTP服务器
+	if serverPort == "443" || conf.Settings.ForceSSL {
+		go func() {
+			// 创建另一个http.Server实例（用于conf.Settings.HttpPortAfterSSL端口）
+			httpServerHttpPortAfterSSL := server.NewHTTPServer("0.0.0.0:"+conf.Settings.HttpPortAfterSSL, r)
+
+			// 启动conf.Settings.HttpPortAfterSSL端口的HTTP服务器
+			if err := httpServerHttpPortAfterSSL.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				log.Fatalf("listen (HTTP %s): %s\n", conf.Settings.HttpPortAfterSSL, err)
+			}
+		}()
+	}
+	// 创建 httpapi 的http server
+	if http_api_address != "" {
+		go func() {
+			// 创建一个http.Server实例（Http Api服务器）
+			httpServerHttpApi := server.NewHTTPServer(http_api_address, hr)
+			// 使用HTTP
+			if err := httpServerHttpApi.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				mylog.Printf("http apilisten: %s\n", err)
+			}
+		}()
+	}
+
+	// 监控后台采样器：启动立即首采 + 每 5 秒一采，环形缓冲 60 条（§4.5）；精简构建为空实现。
+	webui.StartMonitorSampler()
+
+	// auto_open_webui：与 webui 路由注册同门控——webui 被禁用时不开；goroutine 内先就绪轮询
+	// 再执行平台命令，失败仅记警告，不阻塞后续反向 WS dial。
+	if config.GetAutoOpenWebui() && config.GetFrpPort() == "0" && !config.GetDisableWebui() {
+		go maybeOpenWebUI(webuiURL)
+	}
+
+	// 使用color库输出天蓝色的文本；先于 token/QQ 连接与反向 WS dial 打印且仅一次——
+	// 首跑（无连接器/坏 token）用户先看到控制台地址而非重试/报错日志。
+	cyan := color.New(color.FgCyan)
+	cyan.Printf("Gensokyo-NewQQ - Te-River\n")
+	cyan.Printf("欢迎来到Gensokyo-NewQQ, 控制台地址: %s\n", webuiURL)
+	cyan.Printf("%s\n", template.Logo)
+	cyan.Printf("欢迎来到Gensokyo-NewQQ, 公网控制台地址(需开放端口): %s\n", webuiURLv2)
+
+	if conf.Settings.AppID == 12345 {
+		// 首跑：横幅已在服务启动处打印（控制台地址可见），此处仅提示完成配置后重启。
+		log.Println("请完成机器人配置后重启框架。")
 	} else {
 		//获取bot的token
 		token := token.BotToken(conf.Settings.AppID, conf.Settings.ClientSecret, conf.Settings.Token, token.TypeQQBot)
@@ -250,6 +438,10 @@ func main() {
 			apiV2 = botgo.NewSandboxOpenAPI(token).WithTimeout(120 * time.Second)
 			log.Println("创建 沙箱 apiv2 成功")
 		}
+
+		// 发布 apiv1/apiv2 到 runtimeState：webui/httpapi/正向 WS/上传的引擎注册先于
+		// 创建发生（首屏 GUI 保障），各端点按请求读快照；未发布期间按各自既有语义处理。
+		appRuntime.SetApi(api, apiV2)
 
 		// state 衔接处：注入 echo 仓储实现（与 config bootstrap 无关，始终可用）。
 		handlers.SetStateRepositories(staterepo.NewEchoSequenceRepository(), staterepo.NewEchoContextRepository())
@@ -389,6 +581,9 @@ func main() {
 			p = Processor.NewProcessorV2(api, apiV2, &conf.Settings)
 			Processor.SetInbound(p)
 
+			// 启动 webhook 消息处理协程：置于 SetInbound 之后，启动窗口期事件由 messageQueue（容量 5000，路由已提前 ACK）缓冲，避免假 200 静默丢失
+			go webhookHandler.ListenAndProcessMessages()
+
 			// 早期 processor 先入 runtimeState：正向 WS 动态 wrapper 与会话 provider 按请求读取，
 			// 反向 WS dial 窗口期不致拿到 nil processor；dial 完成时以最终 wsClients/processor 覆盖。
 			appRuntime.Set(nil, p)
@@ -433,6 +628,10 @@ func main() {
 			red.Println(botDetailsErrorHint(meFetchErr))
 		}
 	}
+
+	// 使用 gRPC（Lotus 模式）或 HTTP 处理 IDMap：置于机器人协程（session manager）启动之后，
+	// Lotus 主进程模式的 grpcServer.Serve 会永久阻塞，前移会挡死 token/session 启动序列
+	initLotusGrpc(conf.Settings.Lotus, conf.Settings.LotusGrpc, conf.Settings.LotusGrpcPort)
 
 	// dialReverseWs 启动反向 WS dial 块（原启动序列抽出，架构契约 §5）：webui/HTTP 服务
 	// 就绪后再执行，dial 重试不再阻塞 webui；守卫与原位置同语义——仅 AppID 已配置且
@@ -516,179 +715,6 @@ func main() {
 		appRuntime.Set(wsClients, p)
 	}
 
-	// 注入 WebUI 会话 provider：读取 runtimeState 快照——反向 WS 在 dial 完成后渐现，
-	// 正向 WS 随连接动态增删渐现；获取机器人详情失败时 processor 为 nil，正向侧自然为空。
-	webui.SetSessionProvider(&webuiSessionProvider{state: appRuntime})
-
-	//图片上传 调用次数限制
-	rateLimiter := server.NewRateLimiter()
-	// 根据 lotus 的值选择端口
-	var serverPort string
-	if !conf.Settings.Lotus {
-		serverPort = conf.Settings.Port
-	} else {
-		serverPort = conf.Settings.BackupPort
-	}
-	var r *gin.Engine
-	var hr *gin.Engine
-	if config.GetDeveloperLog() { // 是否启动调试状态
-		r = gin.Default()
-		hr = gin.Default()
-	} else {
-		r = gin.New()
-		r.Use(gin.Recovery()) // 添加恢复中间件，但不添加日志中间件
-		hr = gin.New()
-		hr.Use(gin.Recovery())
-	}
-	// 使用 gRPC（Lotus 模式）或 HTTP 处理 IDMap
-	if !initLotusGrpc(conf.Settings.Lotus, conf.Settings.LotusGrpc, conf.Settings.LotusGrpcPort) {
-		r.GET("/getid", server.IDMapAuthMiddleware(), server.GetIDHandler)
-	}
-
-	webhookHandler := server.NewWebhookHandler(5000)
-
-	// 启动消息处理协程
-	go webhookHandler.ListenAndProcessMessages()
-
-	uploadAuth := server.UploadAuthMiddleware()
-
-	r.GET("/updateport", uploadAuth, server.HandleIpupdate)
-	r.POST("/delpic", uploadAuth, server.DeleteImageHandler(rateLimiter))
-	r.GET("/healthz", uploadAuth, HealthzHandler)
-	r.GET("/readyz", uploadAuth, HealthzHandler)
-	r.GET("/metrics", uploadAuth, MetricsHandler)
-	r.POST("/uploadpic", uploadAuth, server.UploadBase64ImageHandler(rateLimiter))
-	r.POST("/uploadpicv2", uploadAuth, server.UploadBase64ImageHandlerV2(rateLimiter, apiV2))
-	r.POST("/uploadrecord", uploadAuth, server.UploadBase64RecordHandler(rateLimiter))
-	// 使用 CreateHandleValidation，传入 WebhookHandler 实例
-	server.InitPrivateKey(conf.Settings.ClientSecret)
-	//r.POST("/"+conf.Settings.WebhookPath, server.CreateHandleValidationSafe(webhookHandler))
-
-	r.POST("/"+conf.Settings.WebhookPath, UnionFanout(server.CreateHandleValidationSafe(webhookHandler)))
-
-	r.Static("/channel_temp", "./channel_temp")
-	if config.GetFrpPort() == "0" && !config.GetDisableWebui() {
-		//webui和它的api
-		webuiGroup := r.Group("/webui")
-		{
-			webuiGroup.GET("/*filepath", webui.CombinedMiddleware(api, apiV2))
-			webuiGroup.POST("/*filepath", webui.CombinedMiddleware(api, apiV2))
-			webuiGroup.PUT("/*filepath", webui.CombinedMiddleware(api, apiV2))
-			webuiGroup.DELETE("/*filepath", webui.CombinedMiddleware(api, apiV2))
-			webuiGroup.PATCH("/*filepath", webui.CombinedMiddleware(api, apiV2))
-		}
-	} else {
-		mylog.Println("Either FRP port is set to '0' or WebUI is disabled.")
-	}
-	//正向http api
-	http_api_address := config.GetHttpAddress()
-	if http_api_address != "" {
-		mylog.Println("正向http api启动成功,监听" + http_api_address + "若有需要,请对外放通端口...")
-		hr.GET("/metrics", MetricsHandler)
-		hr.NoRoute(httpapi.CombinedMiddleware(api, apiV2))
-	}
-	//正向ws
-	if conf.Settings.AppID != 12345 {
-		if conf.Settings.EnableWsServer {
-			wspath := config.GetWsServerPath()
-			// 动态 wrapper：按请求读 runtimeState 中的 processor（纯工厂按请求调用，签名不变），
-			// 反向 WS dial 窗口期与完成后的更替对连接透明，无需重注册路由。
-			if wspath == "nil" {
-				r.GET("", func(c *gin.Context) {
-					server.WsHandlerWithDependencies(api, apiV2, appRuntime.Processor())(c)
-				})
-				mylog.Println("正向ws启动成功,监听0.0.0.0:" + serverPort + "请注意设置ws_server_token(可空),并对外放通端口...")
-			} else {
-				r.GET("/"+wspath, func(c *gin.Context) {
-					server.WsHandlerWithDependencies(api, apiV2, appRuntime.Processor())(c)
-				})
-				mylog.Println("正向ws启动成功,监听0.0.0.0:" + serverPort + "/" + wspath + "请注意设置ws_server_token(可空),并对外放通端口...")
-			}
-		}
-	}
-	r.POST("/url", url.CreateShortURLHandler)
-	r.GET("/url/:shortURL", url.RedirectFromShortURLHandler)
-	if config.GetIdentifyFile() {
-		appIDStr := config.GetAppIDStr()
-		fileName := appIDStr + ".json"
-		r.GET("/"+fileName, func(c *gin.Context) {
-			content := fmt.Sprintf(`{"bot_appid":%d}`, config.GetAppID())
-			c.Header("Content-Type", "application/json")
-			c.String(200, content)
-		})
-
-		// 调用 config.GetIdentifyAppids 获取 appid 数组
-		identifyAppids := config.GetIdentifyAppids()
-
-		// 如果 identifyAppids 不是 nil 且有多个元素
-		if len(identifyAppids) >= 1 {
-			// 从数组中去除 config.GetAppID() 来避免重复
-			var filteredAppids []int64
-			for _, appid := range identifyAppids {
-				if appid != int64(config.GetAppID()) {
-					filteredAppids = append(filteredAppids, appid)
-				}
-			}
-
-			// 为每个 appid 设置路由
-			for _, appid := range filteredAppids {
-				fileName := fmt.Sprintf("%d.json", appid)
-				r.GET("/"+fileName, func(c *gin.Context) {
-					content := fmt.Sprintf(`{"bot_appid":%d}`, appid)
-					c.Header("Content-Type", "application/json")
-					c.String(200, content)
-				})
-			}
-		}
-	}
-	// 创建一个http.Server实例（主服务器）
-	httpServer := server.NewHTTPServer("0.0.0.0:"+serverPort, r)
-	mylog.Printf("gin运行在%v端口", serverPort)
-	// 在一个新的goroutine中启动主服务器
-	go func() {
-		if serverPort == "443" || conf.Settings.ForceSSL {
-			// 使用HTTPS
-			crtPath := config.GetCrtPath()
-			keyPath := config.GetKeyPath()
-			if crtPath == "" || keyPath == "" {
-				log.Fatalf("crt or key path is missing for HTTPS")
-				return
-			}
-			if err := httpServer.ListenAndServeTLS(crtPath, keyPath); err != nil && err != http.ErrServerClosed {
-				log.Fatalf("listen (HTTPS): %s\n", err)
-			}
-		} else {
-			// 使用HTTP
-			if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-				log.Fatalf("listen: %s\n", err)
-			}
-		}
-	}()
-
-	// 如果主服务器使用443端口或conf.Settings.ForceSSL为true，同时在一个新的goroutine中启动conf.Settings.HttpPortAfterSSL端口的HTTP服务器
-	if serverPort == "443" || conf.Settings.ForceSSL {
-		go func() {
-			// 创建另一个http.Server实例（用于conf.Settings.HttpPortAfterSSL端口）
-			httpServerHttpPortAfterSSL := server.NewHTTPServer("0.0.0.0:"+conf.Settings.HttpPortAfterSSL, r)
-
-			// 启动conf.Settings.HttpPortAfterSSL端口的HTTP服务器
-			if err := httpServerHttpPortAfterSSL.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-				log.Fatalf("listen (HTTP %s): %s\n", conf.Settings.HttpPortAfterSSL, err)
-			}
-		}()
-	}
-	// 创建 httpapi 的http server
-	if http_api_address != "" {
-		go func() {
-			// 创建一个http.Server实例（Http Api服务器）
-			httpServerHttpApi := server.NewHTTPServer(http_api_address, hr)
-			// 使用HTTP
-			if err := httpServerHttpApi.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-				mylog.Printf("http apilisten: %s\n", err)
-			}
-		}()
-	}
-
 	// // 启动一个用于 pprof 的 HTTP 服务器
 	// go func() {
 	// 	log.Println("pprof server running on :6060")
@@ -703,26 +729,10 @@ func main() {
 	}
 	idmap.StartUsernameCacheCleanup()
 
-	// 监控后台采样器：启动立即首采 + 每 5 秒一采，环形缓冲 60 条（§4.5）；精简构建为空实现。
-	webui.StartMonitorSampler()
-
-	// auto_open_webui：与 webui 路由注册同门控——webui 被禁用时不开；goroutine 内先就绪轮询
-	// 再执行平台命令，失败仅记警告，不阻塞后续反向 WS dial。
-	if config.GetAutoOpenWebui() && config.GetFrpPort() == "0" && !config.GetDisableWebui() {
-		go maybeOpenWebUI(webuiURL)
-	}
-
 	// 反向 WS dial：webui/HTTP 已就绪，dial 重试不再阻塞 webui；完成后会话页渐现。
 	if conf.Settings.AppID != 12345 && meFetchErr == nil {
 		dialReverseWs()
 	}
-
-	// 使用color库输出天蓝色的文本
-	cyan := color.New(color.FgCyan)
-	cyan.Printf("Gensokyo-NewQQ - Te-River\n")
-	cyan.Printf("欢迎来到Gensokyo-NewQQ, 控制台地址: %s\n", webuiURL)
-	cyan.Printf("%s\n", template.Logo)
-	cyan.Printf("欢迎来到Gensokyo-NewQQ, 公网控制台地址(需开放端口): %s\n", webuiURLv2)
 
 	// 使用通道来等待信号
 	sigCh := make(chan os.Signal, 1)
@@ -765,12 +775,38 @@ func main() {
 	}
 }
 
-// runtimeState 守护反向 WS 客户端与 processor 的跨 goroutine 读写（架构契约 §5）：
-// Set 写锁、读快照读锁。启动期先入早期 processor，dial 完成时以最终状态覆盖。
+// runtimeState 守护 apiv1/apiv2、反向 WS 客户端与 processor 的跨 goroutine 读写（架构契约 §5）：
+// Set 写锁、读快照读锁。启动期先入早期 processor，dial 完成时以最终状态覆盖；
+// apiv1/apiv2 于创建成功后经 SetApi 发布——webui/httpapi/上传/正向 WS 的引擎注册
+// 先于创建（首屏 GUI 保障），按请求经 Api()/ApiV2() 懒读快照。
 type runtimeState struct {
 	mu        sync.RWMutex
+	api       openapi.OpenAPI
+	apiV2     openapi.OpenAPI
 	wsClients []*wsclient.WebSocketClient
 	processor *Processor.Processors
+}
+
+// SetApi 发布 apiv1/apiv2（创建成功后立即写入，供各端点按请求懒读）。
+func (s *runtimeState) SetApi(api, apiV2 openapi.OpenAPI) {
+	s.mu.Lock()
+	s.api = api
+	s.apiV2 = apiV2
+	s.mu.Unlock()
+}
+
+// Api 返回 apiv1 快照（未发布时为 nil）。
+func (s *runtimeState) Api() openapi.OpenAPI {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.api
+}
+
+// ApiV2 返回 apiv2 快照（未发布时为 nil；webui messages 端点据此回 503 "api not available"）。
+func (s *runtimeState) ApiV2() openapi.OpenAPI {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.apiV2
 }
 
 // Set 覆盖反向 WS 客户端列表与 processor。

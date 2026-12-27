@@ -16,6 +16,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/hoshinonyaruko/gensokyo/config"
 	"github.com/hoshinonyaruko/gensokyo/template"
+	"github.com/tencent-connect/botgo/openapi"
 )
 
 // sessions_test.go — webui 设备/会话端点契约测试（架构契约 §3/§8）。
@@ -468,10 +469,11 @@ func TestFullApiChain(t *testing.T) {
 
 	r := gin.New()
 	g := r.Group("/webui")
-	g.GET("/*filepath", CombinedMiddleware(nil, nil))
-	g.POST("/*filepath", CombinedMiddleware(nil, nil))
-	g.DELETE("/*filepath", CombinedMiddleware(nil, nil))
-	g.PATCH("/*filepath", CombinedMiddleware(nil, nil))
+	apiV2Stub := func() openapi.OpenAPI { return nil }
+	g.GET("/*filepath", CombinedMiddleware(apiV2Stub))
+	g.POST("/*filepath", CombinedMiddleware(apiV2Stub))
+	g.DELETE("/*filepath", CombinedMiddleware(apiV2Stub))
+	g.PATCH("/*filepath", CombinedMiddleware(apiV2Stub))
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)
 
