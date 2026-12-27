@@ -694,8 +694,30 @@ function normalize(type, raw, field) {
 export const ConfigForm = {
   props: { modelValue: { type: String, default: '' } },
   emits: ['update:modelValue'],
-  data: () => ({ form: {}, base: {}, parseError: '', lastEmitted: null }),
-  computed: { groups() { return GROUPS; } },
+  data: () => ({ form: {}, base: {}, parseError: '', lastEmitted: null, activeGroup: 0, query: '' }),
+  computed: {
+    groups() { return GROUPS; },
+    searching() { return this.query.trim() !== ''; },
+    // 非搜索时只渲染当前组；搜索时按组聚合命中字段（跨组过滤 label / key）
+    sections() {
+      if (!this.searching) {
+        const g = GROUPS[this.activeGroup] || GROUPS[0];
+        return [{ key: 'group-' + this.activeGroup, title: g.title, hint: g.hint || '', fields: g.fields, countLabel: g.fields.length + ' 项' }];
+      }
+      const q = this.query.trim().toLowerCase();
+      const out = [];
+      GROUPS.forEach((g, i) => {
+        const fields = g.fields.filter((f) => (f.label + ' ' + f.key).toLowerCase().includes(q));
+        if (fields.length) {
+          out.push({ key: 'group-' + i, title: g.title, hint: '', fields, countLabel: fields.length + ' 项匹配' });
+        }
+      });
+      return out;
+    },
+    matchCount() {
+      return this.sections.reduce((n, s) => n + s.fields.length, 0);
+    },
+  },
   watch: {
     modelValue(v) {
       // 自己刚合并出去的内容不必回头重建表单，否则会打断输入
@@ -705,6 +727,11 @@ export const ConfigForm = {
   },
   created() { this.sync(this.modelValue); },
   methods: {
+    selectGroup(i) {
+      if (i < 0 || i >= GROUPS.length) return;
+      this.activeGroup = i;
+      this.query = '';
+    },
     sync(text) {
       this.parseError = '';
       let doc;
@@ -774,68 +801,110 @@ export const ConfigForm = {
       <p>{{ parseError }}</p>
       <p>先到「源码」把 YAML 改对，再回图形模式。</p>
     </div>
-    <div class="cfg-grid" v-else>
-      <section class="card" v-for="g in groups" :key="g.title">
-        <h3 class="card__title">{{ g.title }}</h3>
-        <p class="cfg-group__hint" v-if="g.hint">{{ g.hint }}</p>
-        <template v-for="f in g.fields" :key="f.key">
-          <div class="cfg-row" v-if="f.type === 'bool'">
-            <div>
-              <span class="cfg-row__label">{{ f.label }}<span class="cfg-row__code">{{ f.key }}</span></span>
-              <p class="cfg-row__hint" v-if="f.hint">{{ f.hint }}</p>
-            </div>
-            <label class="switch">
-              <input type="checkbox" :checked="!!form[f.key]" :aria-label="f.label" @change="setField(f.key, $event.target.checked)">
-              <span class="switch__track" aria-hidden="true"></span>
-            </label>
-          </div>
-          <div class="cfg-row" v-else-if="f.type === 'readonly'">
-            <div>
-              <span class="cfg-row__label">{{ f.label }}<span class="cfg-row__code">{{ f.key }}</span></span>
-              <p class="cfg-row__hint" v-if="f.hint">{{ f.hint }}</p>
-            </div>
-          </div>
-          <div class="field" v-else-if="f.type === 'select'">
-            <label class="field__label" :for="'cfg-' + f.key">{{ f.label }}<span class="cfg-row__code">{{ f.key }}</span></label>
-            <select
-              :id="'cfg-' + f.key"
-              :value="form[f.key]"
-              @change="setField(f.key, $event.target.value)"
-            >
-              <option v-for="o in f.options" :key="o.value" :value="o.value">{{ o.label }}</option>
+    <div class="cfg" v-else>
+      <div class="cfg-top">
+        <label class="cfg-search">
+          <span class="sr-only">搜索配置项</span>
+          <input
+            type="search"
+            v-model="query"
+            placeholder="搜索配置项：名称或键名，如 图床 / ws_address"
+            autocomplete="off"
+            aria-label="搜索配置项"
+          >
+        </label>
+        <span class="cfg-top__meta" v-if="searching" role="status">命中 {{ matchCount }} 项 · {{ sections.length }} 组</span>
+        <button class="btn btn--ghost" type="button" v-if="searching" @click="query = ''">清空搜索</button>
+      </div>
+      <div class="cfg-layout">
+        <nav class="cfg-nav" aria-label="配置分组">
+          <button
+            class="cfg-nav__item"
+            v-for="(g, i) in groups"
+            :key="g.title"
+            type="button"
+            :class="{ 'cfg-nav__item--active': !searching && i === activeGroup }"
+            :aria-current="!searching && i === activeGroup ? 'true' : null"
+            @click="selectGroup(i)"
+          >
+            <span class="cfg-nav__name">{{ g.title }}</span>
+            <span class="cfg-nav__count">{{ g.fields.length }}</span>
+          </button>
+        </nav>
+        <div class="cfg-main">
+          <div class="cfg-pick">
+            <select :value="activeGroup" aria-label="配置分组" @change="selectGroup(Number($event.target.value))">
+              <option v-for="(g, i) in groups" :key="g.title" :value="i">{{ g.title }}（{{ g.fields.length }}）</option>
             </select>
-            <p class="cfg-row__hint" v-if="f.hint">{{ f.hint }}</p>
           </div>
-          <div class="field" v-else-if="f.type !== 'list'">
-            <label class="field__label" :for="'cfg-' + f.key">{{ f.label }}<span class="cfg-row__code">{{ f.key }}</span></label>
-            <input
-              :id="'cfg-' + f.key"
-              :type="f.type === 'password' ? 'password' : f.type === 'number' ? 'number' : 'text'"
-              :value="form[f.key]"
-              autocomplete="off"
-              @input="setField(f.key, $event.target.value)"
-            >
-            <p class="cfg-row__hint" v-if="f.hint">{{ f.hint }}</p>
-          </div>
-          <div class="field" v-else>
-            <span class="field__label">{{ f.label }}<span class="cfg-row__code">{{ f.key }}</span></span>
-            <div class="listedit">
-              <div class="listedit__row" v-for="(item, i) in form[f.key]" :key="i">
-                <input
-                  type="text"
-                  :value="item"
-                  :aria-label="f.label + ' 第 ' + (i + 1) + ' 行'"
-                  autocomplete="off"
-                  @input="setListItem(f.key, i, $event.target.value)"
-                >
-                <button class="btn btn--danger-ghost" type="button" @click="removeListItem(f.key, i)">删除</button>
+          <section class="card cfg-panel" v-for="sec in sections" :key="sec.key">
+            <header class="cfg-panel__head">
+              <div>
+                <h3 class="cfg-panel__title">{{ sec.title }}</h3>
+                <p class="cfg-panel__hint" v-if="sec.hint">{{ sec.hint }}</p>
               </div>
-              <button class="btn" type="button" @click="addListItem(f.key)">添加一行</button>
+              <span class="cfg-panel__count">{{ sec.countLabel }}</span>
+            </header>
+            <div class="cfg-fields">
+              <div class="cfg-field" :class="{ 'cfg-field--wide': f.type === 'list' }" v-for="f in sec.fields" :key="f.key">
+                <div class="cfg-field__info">
+                  <label class="cfg-field__label" v-if="f.type !== 'readonly' && f.type !== 'list'" :for="'cfg-' + f.key">
+                    <span class="cfg-field__name">{{ f.label }}</span>
+                    <code class="cfg-field__code">{{ f.key }}</code>
+                  </label>
+                  <span class="cfg-field__label" v-else>
+                    <span class="cfg-field__name">{{ f.label }}</span>
+                    <code class="cfg-field__code">{{ f.key }}</code>
+                  </span>
+                  <p class="cfg-field__hint" v-if="f.hint">{{ f.hint }}</p>
+                </div>
+                <div class="cfg-field__control" v-if="f.type === 'bool'">
+                  <label class="switch">
+                    <input type="checkbox" :id="'cfg-' + f.key" :checked="!!form[f.key]" :aria-label="f.label" @change="setField(f.key, $event.target.checked)">
+                    <span class="switch__track" aria-hidden="true"></span>
+                  </label>
+                </div>
+                <div class="cfg-field__control" v-else-if="f.type === 'readonly'">
+                  <span class="badge badge--mute">只读</span>
+                </div>
+                <div class="cfg-field__control" v-else-if="f.type === 'select'">
+                  <select :id="'cfg-' + f.key" :value="form[f.key]" @change="setField(f.key, $event.target.value)">
+                    <option v-for="o in f.options" :key="o.value" :value="o.value">{{ o.label }}</option>
+                  </select>
+                </div>
+                <div class="cfg-field__control" v-else-if="f.type !== 'list'">
+                  <input
+                    :id="'cfg-' + f.key"
+                    :type="f.type === 'password' ? 'password' : f.type === 'number' ? 'number' : 'text'"
+                    :value="form[f.key]"
+                    autocomplete="off"
+                    @input="setField(f.key, $event.target.value)"
+                  >
+                </div>
+                <div class="cfg-field__control" v-else>
+                  <div class="listedit">
+                    <div class="listedit__row" v-for="(item, i) in form[f.key]" :key="i">
+                      <input
+                        type="text"
+                        :value="item"
+                        :aria-label="f.label + ' 第 ' + (i + 1) + ' 行'"
+                        autocomplete="off"
+                        @input="setListItem(f.key, i, $event.target.value)"
+                      >
+                      <button class="btn btn--danger-ghost" type="button" @click="removeListItem(f.key, i)">删除</button>
+                    </div>
+                    <button class="btn" type="button" @click="addListItem(f.key)">添加一行</button>
+                  </div>
+                </div>
+              </div>
             </div>
-            <p class="cfg-row__hint" v-if="f.hint">{{ f.hint }}</p>
+          </section>
+          <div class="card cfg-empty" v-if="searching && !sections.length">
+            <p class="empty">没有匹配「{{ query }}」的配置项。</p>
+            <button class="btn btn--ghost" type="button" @click="query = ''">清空搜索，回到分组浏览</button>
           </div>
-        </template>
-      </section>
-      <p class="page-foot cfg-grid__foot">图形模式覆盖 settings 下的全部配置项，改动会按行合回 YAML，其余键和注释原样保留；复杂结构或想改别的请切「源码」。</p>
+        </div>
+      </div>
+      <p class="page-foot">图形模式覆盖 settings 下的全部配置项，改动会按行合回 YAML，其余键和注释原样保留；复杂结构或想改别的请切「源码」。</p>
     </div>`,
 };
