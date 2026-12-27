@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/tencent-connect/botgo/dto"
+	"github.com/tencent-connect/botgo/dto/keyboard"
 	"github.com/tencent-connect/botgo/errs"
 	"github.com/tencent-connect/botgo/openapi"
 )
@@ -398,6 +399,74 @@ func TestResolveMarkdownImagesFileURLAndPlainPathStillLocal(t *testing.T) {
 	want := "[甲](" + ref + ") [乙](" + ref + ")"
 	if out := ResolveMarkdownImages(in, mock); out != want {
 		t.Fatalf("file:// 与无 scheme 路径仍应走本地上传分支:\n got: %s\nwant: %s", out, want)
+	}
+}
+
+// TestResolveKeyboardImagesKeepsDeepLinkScheme keyboard 标签中的 mqqapi:// 等平台/
+// 客户端侧深链原样透传：守卫在本地读取分支之前拦截，不当本地路径去读文件，
+// 也不触达上传链（与 Markdown 守卫同标准）。
+func TestResolveKeyboardImagesKeepsDeepLinkScheme(t *testing.T) {
+	withShortLivedOSSProvider(t, true)
+	seam := &slUploadSeam{wantURL: "https://cdn.example.com/should-not-be-used.png"}
+	withShortLivedUploadSeam(t, seam)
+
+	const link = "mqqapi://aio/inlinecmd?command=y"
+	kb := &keyboard.MessageKeyboard{Content: &keyboard.CustomKeyboard{
+		Rows: []*keyboard.Row{{
+			Buttons: []*keyboard.Button{{
+				RenderData: &keyboard.RenderData{
+					Label:        "[点我](" + link + ")",
+					VisitedLabel: "[点过](" + link + ")",
+				},
+			}},
+		}},
+	}}
+	ResolveKeyboardImages(kb, &mediaStoreMock{})
+	got := kb.Content.Rows[0].Buttons[0].RenderData
+	if got.Label != "[点我](" + link + ")" || got.VisitedLabel != "[点过](" + link + ")" {
+		t.Fatalf("keyboard 深链必须原样透传: label=%q visited=%q", got.Label, got.VisitedLabel)
+	}
+	if len(seam.gotBase64) != 0 {
+		t.Fatal("keyboard 深链不得触达上传链")
+	}
+}
+
+// TestResolveKeyboardImagesMixedLocalImageAndDeepLink 混合按钮：本地路径照常走
+// 素材链上传，mqqapi:// 深链原样保留，互不干扰（与 Markdown 混合用例同构）。
+func TestResolveKeyboardImagesMixedLocalImageAndDeepLink(t *testing.T) {
+	content := slPNG()
+	mock, _ := newMediaStoreOK(t, content)
+	withShortLivedOSSProvider(t, true)
+	seam := &slUploadSeam{wantURL: "https://cdn.example.com/should-not-be-used.png"}
+	withShortLivedUploadSeam(t, seam)
+
+	path := filepath.Join(t.TempDir(), "local.png")
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatalf("写入临时图片失败: %v", err)
+	}
+	const link = "mqqapi://aio/inlinecmd?command=y"
+	kb := &keyboard.MessageKeyboard{Content: &keyboard.CustomKeyboard{
+		Rows: []*keyboard.Row{{
+			Buttons: []*keyboard.Button{{
+				RenderData: &keyboard.RenderData{
+					Label:        "![本地](" + filepath.ToSlash(path) + ") [指令](" + link + ")",
+					VisitedLabel: "![本地](" + filepath.ToSlash(path) + ")",
+				},
+			}},
+		}},
+	}}
+	ResolveKeyboardImages(kb, mock)
+	got := kb.Content.Rows[0].Buttons[0].RenderData
+	ref := "qqbot-media://image/v1/token-1"
+	wantLabel := "![本地](" + ref + ") [指令](" + link + ")"
+	if got.Label != wantLabel {
+		t.Fatalf("混合按钮应本地上传+深链透传:\n got: %s\nwant: %s", got.Label, wantLabel)
+	}
+	if wantVisited := "![本地](" + ref + ")"; got.VisitedLabel != wantVisited {
+		t.Fatalf("visited_label 本地图片应走素材链: got %s want %s", got.VisitedLabel, wantVisited)
+	}
+	if len(seam.gotBase64) != 0 {
+		t.Fatalf("本地图片应走素材链而非外链上传，实际 %d 次", len(seam.gotBase64))
 	}
 }
 

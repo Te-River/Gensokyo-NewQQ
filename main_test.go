@@ -62,6 +62,11 @@ func TestReloadConfigFileMigratesV1BeforeLoad(t *testing.T) {
 			t.Fatalf("迁移后仍有旧键 %s:\n%s", old, got)
 		}
 	}
+	// ④ 钉「先迁移再加载」的顺序：内存值必须来自迁移后的规范键（模板 record_sample_rate: 24000）。
+	// 若两步对调（先加载 v1 再迁移），非严格 yaml 静默丢弃改名键，此断言必红。
+	if v := config.GetRecordSampleRate(); v != 24000 {
+		t.Fatalf("内存 RecordSampleRate = %d，want 24000（模板值）：重载并非先迁移再加载", v)
+	}
 	bak, err := os.ReadFile(filepath.Join(dir, "config.yml.v1.bak"))
 	if err != nil {
 		t.Fatalf("v1 备份缺失: %v", err)

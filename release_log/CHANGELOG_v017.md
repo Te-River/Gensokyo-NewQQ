@@ -124,6 +124,15 @@
 - **文件**：`handlers/delete_msg.go`、`handlers/delete_group_msg.go`、`handlers/qq_error_codes.go`（`isRetractIdempotentSuccess` 判断）
 - **测试**：`handlers/phase2_retract_idempotent_test.go`；HTTP 200 时撤回业务码进响应体确认待联调确认
 
+### 清理波修复：keyboard 深链守卫、-tidy 先迁移、配置路径单一真源、新链 watcher 双监听（2026-12-27）
+
+- **keyboard 深链守卫**：`ResolveKeyboardImages` 两回调（Label/VisitedLabel）加 scheme 透传守卫，与 markdown 守卫同款（含 `://` 且非 `file://` → 原样保留、不本地读、无噪声日志）；`docs/待办与已知缺口.md` 条目 1 收口为「两侧均已修」
+- **-tidy 先迁移**：`tidyConfig` 清理前先调 `MigrateFile`（幂等、与启动同源）；`-tidy` 分支补写失败报错退出（原忽略写错误仍打成功日志）
+- **配置路径单一真源**：启动解析 configPath 经 `SetConfigPath` 注入网页控制台；保存与读取同源（`handlePatchConfig` / `AccountConfigReadHandler`），删除 exe 目录写入块——「网页保存的 = 主进程读的」
+- **新链 watcher 双监听**：`internal/infrastructure/config/watcher.go` 套旧链模式（文件+父目录双监听、Create 事件重挂文件监听），补 Linux rename-over 可见性缺口；合成事件单测钉过滤/重挂/debounce
+- **测试**：重载分支测试补内存值断言（对调先迁移/先加载顺序必红）；`tidy_config_test.go` 钉「v1 输入 → 清理后 v2 有值」
+- **验证**：`go build` / `go vet` / `go test ./... -count=1` 全退出 0；核验侧与评审侧整波复跑 pass/approve（0 critical/major）
+
 ---
 
 ## 📝 工程与文档变更

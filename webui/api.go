@@ -26,6 +26,13 @@ import (
 //go:embed dist/js/*
 var content embed.FS
 
+// configFilePath 是配置文件路径的单一真源：由 main 启动时经 SetConfigPath 注入，
+// 与主进程读取配置的路径同源；默认 CWD 相对 config.yml。
+var configFilePath = "config.yml"
+
+// SetConfigPath 注入配置路径单一真源，启动时在服务可用前调用一次。
+func SetConfigPath(path string) { configFilePath = path }
+
 // NewCombinedMiddleware 创建并返回一个带有依赖的中间件闭包
 func CombinedMiddleware(api openapi.OpenAPI, apiV2 openapi.OpenAPI) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -259,8 +266,8 @@ func HandleAppIDRequest(c *gin.Context) {
 
 // AccountConfigReadHandler 是用来处理读取配置文件的HTTP请求的
 func AccountConfigReadHandler(c *gin.Context) {
-	// 读取config.yml文件
-	yamlFile, err := os.ReadFile("config.yml")
+	// 读取config.yml文件（单一真源路径，与主进程读取同源）
+	yamlFile, err := os.ReadFile(configFilePath)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Unable to read config file"})
 		return
@@ -301,16 +308,11 @@ func handlePatchConfig(c *gin.Context) {
 		return
 	}
 
-	// 与原写入位置保持一致：可执行文件所在目录下的 config.yml
-	exePath, err := os.Executable()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to resolve config path"})
-		return
-	}
-	configPath := filepath.Join(filepath.Dir(exePath), "config.yml")
+	// 写入 main 注入的单一真源路径：保证「网页保存的 = 主进程读的」
+	// （旧实现写 exe 目录下的 config.yml，与主进程按 CWD 相对路径读取不一致）
 
 	// 解析 + 迁移 + 校验 + 原子写；任一步失败均不改动配置文件
-	if err := configbootstrap.SaveConfigContent(configPath, []byte(jsonBody.Content)); err != nil {
+	if err := configbootstrap.SaveConfigContent(configFilePath, []byte(jsonBody.Content)); err != nil {
 		status := http.StatusBadRequest
 		var ce *configbootstrap.Error
 		if errors.As(err, &ce) && ce.Kind == configbootstrap.KindIO {
