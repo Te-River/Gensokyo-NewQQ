@@ -6,7 +6,7 @@
 
 <div align="center">
 
-# gensokyo
+# Gensokyo-NewQQ
 
 _✨ 基于 [OneBot](https://github.com/howmanybots/onebot/blob/master/README.md) QQ官方机器人Api Golang 原生实现 ✨_  
 
@@ -43,17 +43,19 @@ _✨ 基于 [OneBot](https://github.com/howmanybots/onebot/blob/master/README.md
 <p align="center">
   <a href="/docs/更多文档.md">文档</a>
   ·
-  <a href="https://github.com/hoshinonyaruko/gensokyo/releases">下载</a>
+  <a href="https://github.com/Te-River/Gensokyo-NewQQ/releases">下载</a>
   ·
   <a href="/docs/开始使用.md">开始使用</a>
   ·
-  <a href="https://github.com/hoshinonyaruko/gensokyo/blob/master/CONTRIBUTING.md">参与贡献</a>
+  <a href="https://github.com/Te-River/Gensokyo-NewQQ">参与贡献</a>
 </p>
 <p align="center">
   <a href="https://gsk.mizuki.top">项目主页:gsk.mizuki.top</a>
   ·
   <a href="https://help.mizuki.top">帮助文档</a>
 </p>
+
+> 本项目基于 [hoshinonyaruko/gensokyo](https://github.com/hoshinonyaruko/gensokyo)（Apache-2.0）修改而来，修改 by Te-River。
 
 ## 介绍
 

@@ -1,5 +1,5 @@
 import { createApp, computed } from './vendor/vue.esm-browser.prod.js';
-import { store, initTheme, applyTheme, loadUin } from './store.js';
+import { store, initTheme, applyTheme, loadUin, bumpRefresh, startLogStream } from './store.js';
 import { initRouter, route } from './router.js';
 import { api } from './api.js';
 import { icons } from './icons.js';
@@ -12,10 +12,12 @@ import LogsPage from './pages/logs.js';
 import MonitorPage from './pages/monitor.js';
 import DevicePage from './pages/device.js';
 import SessionPage from './pages/session.js';
+import DataPage from './pages/data.js';
 
 const PAGES = {
   login: LoginPage,
   status: StatusPage,
+  data: DataPage,
   config: ConfigPage,
   logs: LogsPage,
   monitor: MonitorPage,
@@ -25,6 +27,7 @@ const PAGES = {
 
 const NAV = [
   { path: '/status', label: '总览', icon: 'status' },
+  { path: '/data', label: '数据', icon: 'data' },
   { path: '/config', label: '配置', icon: 'config' },
   { path: '/logs', label: '日志', icon: 'logs' },
   { path: '/monitor', label: '监控', icon: 'monitor' },
@@ -48,6 +51,7 @@ const App = {
     MonitorPage,
     DevicePage,
     SessionPage,
+    DataPage,
   },
   setup() {
     return {
@@ -57,11 +61,18 @@ const App = {
       nav: NAV,
       page: computed(() => PAGES[route.page]),
       themeMeta: computed(() => THEME_META[store.theme]),
+      spinning: false,
     };
   },
   methods: {
     toggleTheme() {
       applyTheme(store.theme === 'dark' ? 'light' : 'dark');
+    },
+    onRefresh() {
+      bumpRefresh();
+      // 图标转一圈；animationend 落回静止（reduced-motion 下动画被禁，这里直接复位）
+      this.spinning = true;
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) this.spinning = false;
     },
   },
   template: `
@@ -81,6 +92,15 @@ const App = {
           </a>
         </nav>
         <button
+          class="btn btn--ghost topbar__refresh"
+          type="button"
+          @click="onRefresh"
+          title="刷新全部数据"
+          aria-label="刷新全部数据"
+        >
+          <span class="icon" :class="{ 'icon--spin': spinning }" v-html="icons.refresh" @animationend="spinning = false"></span>
+        </button>
+        <button
           class="btn btn--ghost topbar__theme"
           type="button"
           @click="toggleTheme"
@@ -89,6 +109,7 @@ const App = {
         >
           <span class="icon" v-html="icons[themeMeta.icon]"></span>
         </button>
+        <span class="topbar__attr">基于 Gensokyo · Apache-2.0 · Te-River</span>
       </header>
       <main class="main">
         <component :is="page" v-if="store.auth.checked" />
@@ -113,6 +134,7 @@ async function boot() {
   // 先解析 uin 再放行路由，避免保护页 created 时撞到空 uin
   if (store.auth.isLoggedIn) {
     await loadUin();
+    startLogStream();
   }
   store.auth.checked = true;
   if (store.auth.isLoggedIn) {

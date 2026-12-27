@@ -6,6 +6,14 @@
 
 ## ✨ 新功能 / 变更
 
+### WebUI R2：数据浏览/发送消息/监控历史序列/启动顺序重排/auto_open_webui（2026-12-27）
+
+WebUI 后端新增 idmap/echo/botstats 三个只读数据端点与纯文本发送消息端点，`/api/status` 追加监控历史序列与真实计数器；反向 WS dial 后移至 webui 就绪之后（dial 重试不再阻塞 webui），监控改 5s 后台采样环形缓冲；新增 `auto_open_webui` 配置项（默认 false）。
+
+- **修改**：新增 `webui/data.go`（三数据端点 + 分页契约：page 从 1 起、size 默认 50 上限 200、400/clamp/超范围语义）、`webui/messages.go`（POST messages：c2c/group、虚拟 ID 自动反查、400/502/503 统一错误体、成功/失败各一行操作日志）、`webui/monitor.go`（5s×60 条环形缓冲 + `/api/status` 附加字段装配，双 build tag 共用）、`openbrowser.go`（自动打开浏览器：就绪轮询 200ms×5s deadline + 平台命令，失败仅警告）；`webui/monitor_real.go` 新增 `StartMonitorSampler`（启动立即首采 + 5s ticker，单次 panic 不杀死采样）与 `handleSysInfo` 追加 `history`/`counters`/`uptime_seconds`/`last_message_time`（既有字段形状一字不改），`webui/monitor_stub.go`（small：采样器空实现 + `history:[]` + 真值计数器）；`webui/api.go` 加 4 路由（messages 复用 `CombinedMiddleware` 既有 `apiV2` 形参，零新增注入 API）；`main.go` 启动序列重排（dial 块抽 `dialReverseWs` 后移、`runtimeState` RWMutex 守护 wsClients/processor、早期 processor 先入、正向 WS 路由改按请求动态 wrapper、会话 provider 注入前移、关闭路径读 runtime 快照）；新增 `echo/webui_snapshot.go`（`ListEchoCategory` 5 类别只读快照 + key 升序稳定分页）；`mylog/errlog.go` 接线 `IncrementErrorCount`（此前全仓零调用点，`/api/status` 错误计数恒假 0）；`structs`/`config`/`template` 增 `auto_open_webui`（默认 false，键名符合 v2 规范无需迁移条目）；`template/config_template.go` 修正 `launch_reconnect_times` 注释（启动连接不再阻塞 webui）
+- **影响**：webui 可达与浏览器自动打开（`auto_open_webui` 开启时）发生在反向 WS dial 之前，会话在 dial 完成后渐现（dial 期间会话页空态）；`/api/status` 响应追加 4 字段（既有消费方不受影响）；错误计数口径 = 经 `ErrLogToFile` 路由的错误（现有调用点均在 handlers 发送失败路径 `save_error` 门控内），非进程全部错误；echo 数据全部为内存缓存重启清空、botstats 日计数惰性重置（UI 文案须写明）；发送端点无限速/无审计（cookie 持有者=管理员，单实例风险接受）；`small` 构建 `history` 恒 `[]`；正向 WS 在 dial 窗口期按早期 processor 服务，dial 完成更替 processor 后窗口期接入的正向客户端会话展示会脱管（socket 不断开，重连后归位）
+- **测试**：新增 `webui/data_test.go`、`webui/messages_test.go`、`webui/monitor_test.go`、`echo/webui_snapshot_test.go`；`go build ./...`、`go vet ./...`、`go test ./... -count=1`（含 `-tags=small` 构建）全部通过；虚拟 ID 解析成功路径与真实发送归 tester 冒烟/维护者真机联调
+
 ### WebUI 重写（后端）：设备/会话端点、死路由清理、错误码对齐官方（2026-12-27）
 
 WebUI 后端新增 devices/sessions 只读端点与会话断开能力，删除旧前端遗留的三条死/假路由；错误码表同步官方 20261225 变更；前端转零构建（vendored Vue3 ESM 直接入库 `webui/dist/`，`frontend/` Quasar 工程移除，CI 摘除 npm 步骤）。

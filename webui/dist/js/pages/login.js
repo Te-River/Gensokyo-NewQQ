@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { store, loadUin } from '../store.js';
+import { store, loadUin, startLogStream } from '../store.js';
 import { toast } from '../components/toast.js';
 
 export default {
@@ -18,6 +18,7 @@ export default {
           return;
         }
         await loadUin();
+        startLogStream();
         toast('登录成功');
         location.hash = '#/status';
       } catch (e) {
@@ -45,5 +46,6 @@ export default {
           {{ busy ? '登录中…' : '登录' }}
         </button>
       </form>
+      <p class="login__attr">基于 Gensokyo · Apache-2.0 · Te-River</p>
     </div>`,
 };

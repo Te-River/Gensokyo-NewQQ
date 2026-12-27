@@ -90,6 +90,24 @@ func CombinedMiddleware(api openapi.OpenAPI, apiV2 openapi.OpenAPI) gin.HandlerF
 				HandleSessionDelete(c, strings.TrimPrefix(c.Param("filepath"), "/api/"+appIDStr+"/sessions/"))
 				return
 			}
+			// 数据页：idmap/echo/botstats 只读浏览（架构契约 §4.2-4.4）
+			if c.Param("filepath") == "/api/"+appIDStr+"/data/idmap" && c.Request.Method == http.MethodGet {
+				HandleDataIdmap(c)
+				return
+			}
+			if c.Param("filepath") == "/api/"+appIDStr+"/data/echo" && c.Request.Method == http.MethodGet {
+				HandleDataEcho(c)
+				return
+			}
+			if c.Param("filepath") == "/api/"+appIDStr+"/data/botstats" && c.Request.Method == http.MethodGet {
+				HandleDataBotstats(c)
+				return
+			}
+			// 发送消息（纯文本主动发送；apiV2 复用闭包既有形参传入）
+			if c.Param("filepath") == "/api/"+appIDStr+"/messages" && c.Request.Method == http.MethodPost {
+				HandleMessagesRequest(c, apiV2)
+				return
+			}
 			//获取机器人列表
 			if c.Param("filepath") == "/api/accounts" {
 				HandleAccountsRequest(c)

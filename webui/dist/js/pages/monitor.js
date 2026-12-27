@@ -1,27 +1,53 @@
 import { api } from '../api.js';
+import { store } from '../store.js';
 import { Card } from '../components/card.js';
-import { Sparkline } from '../components/sparkline.js';
 import { Skeleton } from '../components/skeleton.js';
+import { AreaLineChart, StatCard } from '../components/chart.js';
+import { fmtBytes, fmtPercent, fmtTime } from '../format.js';
 
-const WINDOW = 60; // 保留最近 60 个采样点（5s 一次 = 5 分钟窗口）
 const POLL_MS = 5000;
 
-function fmtGB(bytes) {
-  if (typeof bytes !== 'number' || bytes <= 0) return '—';
-  return (bytes / 1024 ** 3).toFixed(1) + ' GB';
+// 字节曲线的 y 轴上限取整到 1/2/5 × 10^k，刻度标签才可读
+function niceMax(v) {
+  if (!(v > 0)) return 1024;
+  const pow = 10 ** Math.floor(Math.log10(v));
+  const norm = v / pow;
+  const nice = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10;
+  return nice * pow;
 }
 
 export default {
-  components: { Card, Sparkline, Skeleton },
+  components: { Card, Skeleton, AreaLineChart, StatCard },
   data: () => ({
-    series: { cpu: [], memory: [], disk: [] },
     latest: null,
+    history: [],
+    showProc: false,
     stub: false,
     empty: false,
     loading: true,
     error: '',
     timer: null,
   }),
+  computed: {
+    pctSeries() {
+      const h = this.history;
+      return [
+        { name: 'CPU', points: h.map((p) => ({ t: p.t, v: p.cpu })) },
+        { name: '内存', points: h.map((p) => ({ t: p.t, v: p.mem })) },
+        { name: '磁盘', points: h.map((p) => ({ t: p.t, v: p.disk })) },
+      ];
+    },
+    procSeries() {
+      return [{ name: '进程内存', points: this.history.map((p) => ({ t: p.t, v: p.proc_rss })) }];
+    },
+    procYMax() {
+      let m = 0;
+      for (const p of this.history) {
+        if (typeof p.proc_rss === 'number' && p.proc_rss > m) m = p.proc_rss;
+      }
+      return niceMax(m);
+    },
+  },
   created() {
     this.start();
   },
@@ -29,8 +55,16 @@ export default {
     clearInterval(this.timer);
     this.timer = null;
   },
+  watch: {
+    // 顶栏刷新：立即拉一次（轮询照常）
+    'store.refreshNonce'() {
+      this.tick();
+    },
+  },
   methods: {
-    fmtGB,
+    fmtBytes,
+    fmtPercent,
+    fmtTime,
     async tick() {
       try {
         const d = await api.sysinfo();
@@ -45,36 +79,24 @@ export default {
         // small 构建返回全 0 占位（memory.total=0 是真机不可能出现的值）
         this.stub = !!(d.memory && d.memory.total === 0);
         this.latest = d;
-        this.push('cpu', d.cpu_percent);
-        this.push('memory', d.memory && d.memory.percent);
-        this.push('disk', d.disk && d.disk.percent);
+        // 历史序列由服务端环形缓冲提供（≤60 条 = 5 分钟），前端不再自建缓冲
+        this.history = Array.isArray(d.history) ? d.history : [];
         this.loading = false;
       } catch (e) {
         this.error = e.message;
         this.loading = false;
       }
     },
-    push(key, v) {
-      if (typeof v !== 'number') return;
-      const arr = this.series[key];
-      arr.push(v);
-      if (arr.length > WINDOW) arr.shift();
-    },
     start() {
       this.tick();
       this.timer = setInterval(() => this.tick(), POLL_MS);
-    },
-    bootText() {
-      const d = this.latest;
-      if (!d || !d.boot_time) return '—';
-      return new Date(d.boot_time * 1000).toLocaleString();
     },
   },
   template: `
     <div>
       <div class="page-head">
         <h2>监控</h2>
-        <span class="page-head__hint">每 5 秒采样一次，保留最近 5 分钟</span>
+        <span class="page-head__hint">服务端每 5 秒采样，保留最近 5 分钟，切页不丢</span>
       </div>
       <div class="notice notice--error" v-if="error" role="alert">{{ error }}</div>
       <div class="notice" v-else-if="empty" role="status">
@@ -85,34 +107,51 @@ export default {
           <p>当前是精简构建（small 标签），监控数据是占位值，不是真实占用。</p>
         </div>
         <Skeleton v-if="loading" :rows="4" />
-        <div class="grid grid--cards" v-else>
-          <Card title="CPU">
-            <p class="metric mono">{{ latest ? latest.cpu_percent.toFixed(1) + '%' : '—' }}</p>
-            <Sparkline :values="series.cpu" />
+        <template v-else>
+          <div class="grid grid--cards">
+            <StatCard label="CPU" :value="latest ? fmtPercent(latest.cpu_percent) : '—'" />
+            <StatCard
+              label="内存"
+              :value="latest && latest.memory ? fmtPercent(latest.memory.percent) : '—'"
+              :sub="latest && latest.memory ? '已用 ' + fmtBytes(latest.memory.used) + ' / 共 ' + fmtBytes(latest.memory.total) : ''"
+            />
+            <StatCard
+              label="磁盘"
+              :value="latest && latest.disk ? fmtPercent(latest.disk.percent) : '—'"
+              :sub="latest && latest.disk ? '剩余 ' + fmtBytes(latest.disk.free) + ' / 共 ' + fmtBytes(latest.disk.total) : ''"
+            />
+            <StatCard
+              label="进程内存"
+              :value="latest && latest.process ? fmtBytes(latest.process.memory_used) : '—'"
+              :sub="latest && latest.process ? 'PID ' + latest.process.pid + ' · 进程 CPU ' + fmtPercent(latest.process.cpu_percent) : ''"
+            />
+          </div>
+          <Card title="占用趋势（最近 5 分钟）">
+            <AreaLineChart
+              :series="pctSeries"
+              :y-max="100"
+              :empty-text="stub ? '精简构建不提供历史序列' : '还没有采样数据——等几秒再来看看'"
+            />
           </Card>
-          <Card title="内存">
-            <p class="metric mono">{{ latest && latest.memory ? latest.memory.percent.toFixed(1) + '%' : '—' }}</p>
-            <Sparkline :values="series.memory" />
-            <p class="metric-note" v-if="latest && latest.memory">
-              已用 {{ fmtGB(latest.memory.used) }} / 共 {{ fmtGB(latest.memory.total) }}
-            </p>
+          <Card title="进程内存（字节）">
+            <label class="field field--inline">
+              <span class="field__label">显示曲线</span>
+              <span class="switch">
+                <input type="checkbox" v-model="showProc" aria-label="显示进程内存曲线" />
+                <span class="switch__track"></span>
+              </span>
+            </label>
+            <AreaLineChart
+              v-if="showProc"
+              :series="procSeries"
+              axis-type="bytes"
+              :y-max="procYMax"
+              empty-text="还没有采样数据——等几秒再来看看"
+            />
+            <p class="empty" v-else>打开上面的开关，这里显示进程内存曲线。</p>
           </Card>
-          <Card title="磁盘">
-            <p class="metric mono">{{ latest && latest.disk ? latest.disk.percent.toFixed(1) + '%' : '—' }}</p>
-            <Sparkline :values="series.disk" />
-            <p class="metric-note" v-if="latest && latest.disk">
-              剩余 {{ fmtGB(latest.disk.free) }} / 共 {{ fmtGB(latest.disk.total) }}
-            </p>
-          </Card>
-          <Card title="进程">
-            <dl class="kv" v-if="latest && latest.process">
-              <div><dt>PID</dt><dd class="mono">{{ latest.process.pid }}</dd></div>
-              <div><dt>进程 CPU</dt><dd class="mono">{{ typeof latest.process.cpu_percent === 'number' ? latest.process.cpu_percent.toFixed(1) + '%' : '—' }}</dd></div>
-              <div><dt>进程内存</dt><dd class="mono">{{ fmtGB(latest.process.memory_used) }}</dd></div>
-              <div><dt>系统启动时间</dt><dd>{{ bootText() }}</dd></div>
-            </dl>
-          </Card>
-        </div>
+          <p class="page-foot" v-if="latest">系统启动时间：{{ fmtTime(latest.boot_time) }}</p>
+        </template>
       </template>
     </div>`,
 };

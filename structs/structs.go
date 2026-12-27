@@ -92,9 +92,10 @@ type Settings struct {
 	LogKeepFiles            int  `yaml:"log_keep_files"`
 	LogSlowEventThresholdMS int  `yaml:"log_slow_event_threshold_ms"`
 	//webui相关
-	DisableWebui bool   `yaml:"disable_webui"`
-	Username     string `yaml:"server_user_name"`
-	Password     string `yaml:"server_user_password"`
+	DisableWebui  bool   `yaml:"disable_webui"`
+	AutoOpenWebui bool   `yaml:"auto_open_webui"`
+	Username      string `yaml:"server_user_name"`
+	Password      string `yaml:"server_user_password"`
 	//数据库位置类
 	CustomDbEnabled bool   `yaml:"custom_db_enabled"`
 	CustomDbPath    string `yaml:"custom_db_path"`

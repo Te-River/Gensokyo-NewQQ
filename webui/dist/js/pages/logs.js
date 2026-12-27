@@ -1,117 +1,49 @@
-import { apiUrl } from '../api.js';
-import { store, pushLog } from '../store.js';
+import { store } from '../store.js';
+import { fmtInt } from '../format.js';
 
 const LEVELS = ['DEBUG', 'INFO', 'WARN', 'ERROR', 'FATAL'];
-// 断线重连退避：1s → 2s → 5s 封顶（与设计一致）
-const BACKOFF_STEPS = [1000, 2000, 5000];
 
 export default {
   data: () => ({
     filter: 'ALL',
+    // 自动滚动默认开：新日志进来跟随到底部；关掉后翻历史不被打断
+    autoScroll: true,
     store,
-    ws: null,
-    heartbeatTimer: null,
-    reconnectTimer: null,
-    backoffIdx: 0,
-    leaving: false,
   }),
   computed: {
     levels() {
       return LEVELS;
+    },
+    levelCounts() {
+      const c = {};
+      for (const l of store.logs) c[l.level] = (c[l.level] || 0) + 1;
+      return c;
     },
     visible() {
       if (this.filter === 'ALL') return store.logs;
       return store.logs.filter((l) => l.level === this.filter);
     },
   },
-  mounted() {
-    this.connect();
-  },
-  beforeUnmount() {
-    this.leaving = true;
-    this.cleanup();
-  },
   watch: {
-    // 新日志进来时，若用户停在底部就跟随滚动；翻历史则不打扰
     visible() {
+      if (!this.autoScroll) return;
       this.$nextTick(() => {
         const box = this.$refs.box;
-        if (!box) return;
-        const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-        if (nearBottom) box.scrollTop = box.scrollHeight;
+        if (box) box.scrollTop = box.scrollHeight;
       });
     },
   },
   methods: {
-    wsUrl() {
-      // 页面在 /webui/ 下，相对解析到 /webui/api/logs，再换成 ws/wss
-      const u = new URL(apiUrl('api/logs'), location.href);
-      u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
-      return u.toString();
+    fmtInt,
+    levelBadgeClass(lv) {
+      if (lv === 'WARN') return 'badge--warn';
+      if (lv === 'ERROR' || lv === 'FATAL') return 'badge--off';
+      if (lv === 'INFO') return 'badge--ok';
+      return 'badge--mute';
     },
-    connect() {
-      if (this.ws || this.leaving) return;
-      store.logConnected = false;
-      let ws;
-      try {
-        ws = new WebSocket(this.wsUrl());
-      } catch {
-        this.scheduleReconnect();
-        return;
-      }
-      this.ws = ws;
-      ws.onopen = () => {
-        store.logConnected = true;
-        this.backoffIdx = 0;
-        // 服务端读超时 60s，每 25s 发一次 heartbeat 字符串保活；
-        // 服务端每 10s 的 PingMessage 由浏览器自动回 Pong，无需处理
-        this.heartbeatTimer = setInterval(() => {
-          if (ws.readyState === WebSocket.OPEN) ws.send('heartbeat');
-        }, 25000);
-      };
-      ws.onmessage = (ev) => {
-        try {
-          const entry = JSON.parse(ev.data);
-          if (entry && typeof entry.message === 'string') {
-            pushLog({
-              time: entry.time || '',
-              level: String(entry.level || '').toUpperCase(),
-              message: entry.message,
-            });
-          }
-        } catch { /* 非 JSON 帧，忽略 */ }
-      };
-      ws.onclose = () => {
-        store.logConnected = false;
-        this.ws = null;
-        clearInterval(this.heartbeatTimer);
-        this.heartbeatTimer = null;
-        if (!this.leaving) this.scheduleReconnect();
-      };
-      // onerror 后必然触发 onclose，重连统一放在 onclose
-      ws.onerror = () => {};
-    },
-    scheduleReconnect() {
-      if (this.reconnectTimer || this.leaving) return;
-      const delay = BACKOFF_STEPS[Math.min(this.backoffIdx, BACKOFF_STEPS.length - 1)];
-      this.backoffIdx += 1;
-      this.reconnectTimer = setTimeout(() => {
-        this.reconnectTimer = null;
-        this.connect();
-      }, delay);
-    },
-    cleanup() {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-      clearInterval(this.heartbeatTimer);
-      this.heartbeatTimer = null;
-      if (this.ws) {
-        const w = this.ws;
-        this.ws = null;
-        w.onclose = null;
-        w.onerror = null;
-        w.close();
-      }
+    // 点级别徽标过滤；再点一次回到全部
+    setFilter(lv) {
+      this.filter = this.filter === lv ? 'ALL' : lv;
     },
   },
   template: `
@@ -123,13 +55,30 @@ export default {
             {{ store.logConnected ? '已连接' : '连接断开，自动重试中' }}
           </span>
           <label class="field field--inline">
-            <span class="field__label">级别</span>
-            <select v-model="filter" aria-label="按级别过滤日志">
-              <option value="ALL">全部</option>
-              <option v-for="lv in levels" :key="lv" :value="lv">{{ lv }}</option>
-            </select>
+            <span class="field__label">自动滚动</span>
+            <span class="switch">
+              <input type="checkbox" v-model="autoScroll" aria-label="自动滚动到最新日志" />
+              <span class="switch__track"></span>
+            </span>
           </label>
         </div>
+      </div>
+      <div class="logstats">
+        <button
+          class="badge badge--mute"
+          type="button"
+          :aria-pressed="filter === 'ALL'"
+          @click="setFilter('ALL')"
+        >全部 {{ fmtInt(store.logs.length) }}</button>
+        <button
+          v-for="lv in levels"
+          :key="lv"
+          class="badge"
+          :class="levelBadgeClass(lv)"
+          type="button"
+          :aria-pressed="filter === lv"
+          @click="setFilter(lv)"
+        >{{ lv }} {{ fmtInt(levelCounts[lv] || 0) }}</button>
       </div>
       <div class="logbox card" ref="box">
         <p class="empty" v-if="!visible.length">
@@ -138,7 +87,7 @@ export default {
         <div class="logrow" v-for="(l, i) in visible" :key="i">
           <span class="logrow__time mono">{{ l.time }}</span>
           <span class="logrow__level" :class="'lvl--' + l.level">{{ l.level }}</span>
-          <span class="logrow__msg">{{ l.message }}</span>
+          <span class="logrow__msg truncate" :title="l.message">{{ l.message }}</span>
         </div>
       </div>
     </div>`,

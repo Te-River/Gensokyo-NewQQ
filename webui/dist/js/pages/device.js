@@ -2,18 +2,22 @@ import { api } from '../api.js';
 import { store } from '../store.js';
 import { Card } from '../components/card.js';
 import { Skeleton } from '../components/skeleton.js';
-import { icons } from '../icons.js';
 
 const CONN_META = {
-  reverse_ws: { label: '反向 WS', desc: 'Gensokyo 主动连下游框架（ws_address）' },
-  forward_ws: { label: '正向 WS', desc: 'Gensokyo 当 WS 服务端等下游接入（enable_ws_server）' },
-  http_api: { label: 'HTTP API', desc: '独立端口的正向 HTTP 接口（http_address）' },
-  webui: { label: 'Web 控制台', desc: '当前这个页面本身' },
+  reverse_ws: { label: '反向 WS', key: 'ws_address', desc: 'Gensokyo 主动连下游框架' },
+  forward_ws: { label: '正向 WS', key: 'enable_ws_server', desc: 'Gensokyo 当 WS 服务端等下游接入' },
+  http_api: { label: 'HTTP API', key: 'http_address', desc: '独立端口的正向 HTTP 接口' },
+  webui: { label: 'Web 控制台', key: 'disable_webui', desc: '当前这个页面本身' },
 };
 
 export default {
   components: { Card, Skeleton },
-  data: () => ({ device: null, loading: true, error: '', icons, store }),
+  data: () => ({ device: null, loading: true, error: '', store }),
+  computed: {
+    consoleUrl() {
+      return location.origin + '/webui/';
+    },
+  },
   created() {
     this.load();
   },
@@ -22,10 +26,13 @@ export default {
     'store.uin'(v) {
       if (v) this.load();
     },
+    'store.refreshNonce'() {
+      if (!this.loading) this.load();
+    },
   },
   methods: {
     meta(key) {
-      return CONN_META[key] || { label: key, desc: '' };
+      return CONN_META[key] || { label: key, key: '', desc: '' };
     },
     detail(key, c) {
       if (key === 'reverse_ws') {
@@ -59,9 +66,6 @@ export default {
     <div>
       <div class="page-head">
         <h2>连接</h2>
-        <button class="btn btn--ghost" type="button" @click="load" :disabled="loading">
-          <span class="icon" v-html="icons.refresh"></span>刷新
-        </button>
       </div>
       <Skeleton v-if="loading" :rows="4" />
       <div class="notice" v-else-if="error" role="alert">
@@ -76,9 +80,15 @@ export default {
             </thead>
             <tbody>
               <tr v-for="(c, key) in device.connections" :key="key">
-                <td>{{ meta(key).label }}</td>
                 <td>
-                  <span class="badge" :class="c.enabled ? 'badge--ok' : 'badge--mute'">
+                  <span class="label-bi">
+                    <span class="label-bi__zh">{{ meta(key).label }}</span>
+                    <span class="label-bi__key" v-if="meta(key).key">{{ meta(key).key }}</span>
+                  </span>
+                </td>
+                <td>
+                  <span class="status-cell">
+                    <span class="dot" :class="c.enabled ? 'dot dot--ok' : 'dot dot--off'"></span>
                     {{ c.enabled ? '已启用' : '未启用' }}
                   </span>
                 </td>
@@ -87,6 +97,20 @@ export default {
               </tr>
             </tbody>
           </table>
+        </Card>
+        <Card title="控制台地址">
+          <dl class="kv">
+            <div>
+              <dt>
+                <span class="label-bi">
+                  <span class="label-bi__zh">当前控制台</span>
+                  <span class="label-bi__key">frp_port</span>
+                </span>
+              </dt>
+              <dd class="mono truncate" :title="consoleUrl">{{ consoleUrl }}</dd>
+            </div>
+          </dl>
+          <p class="cfg-row__hint">通过 frp 内网穿透对外访问时，外部地址由 frp_port 决定。</p>
         </Card>
         <Card title="设备">
           <dl class="kv">

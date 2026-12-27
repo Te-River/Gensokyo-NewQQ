@@ -4,6 +4,7 @@ import { reactive } from './vendor/vue.esm-browser.prod.js';
 const pages = {
   '/login': 'login',
   '/status': 'status',
+  '/data': 'data',
   '/config': 'config',
   '/logs': 'logs',
   '/monitor': 'monitor',

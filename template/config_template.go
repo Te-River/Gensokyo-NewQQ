@@ -8,7 +8,7 @@ settings:
   ws_token: ["","",""]                                  # 连接 wss 地址所需的 token，与 ws_address 按顺序一一对应；ws 无密钥请留空
   reconnect_times: 100                                  # 反向 ws 连接失败后的重试次数，希望一直重试可设置 9999
   heart_beat_interval: 5                                # 反向 ws 心跳间隔（秒），推荐 5-10
-  launch_reconnect_times: 1                             # 启动时尝试反向 ws 连接的次数；启动连接会阻塞 webui 启动，默认 1 次，可自行增大
+  launch_reconnect_times: 1                             # 启动时尝试反向 ws 连接的次数；反向 ws dial 已后移至 webui/HTTP 服务就绪之后执行，默认 1 次，可自行增大
 
   # 基础设置
   app_id: 12345                                         # 你的应用ID
@@ -112,6 +112,7 @@ settings:
 
   # webui 设置
   disable_webui: false                                  # 禁用 webui
+  auto_open_webui: false                                # 启动时自动打开浏览器（需 webui 已启用）
   server_user_name: ""                                  # 网页面板用户名，建议设置强密码
   server_user_password: ""                              # 网页面板密码，建议设置强密码
 

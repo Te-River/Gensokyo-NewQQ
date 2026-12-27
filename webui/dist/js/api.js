@@ -53,4 +53,10 @@ export const api = {
   getConfig: (uin) => request(`api/${encodeURIComponent(uin)}/config`),
   saveConfig: (uin, content) => request(`api/${encodeURIComponent(uin)}/config`, { method: 'PATCH', body: { content } }),
   sysinfo: () => request('api/status'),
+  dataIdmap: (uin, { page = 1, size = 50, q = '' } = {}) =>
+    request(`api/${encodeURIComponent(uin)}/data/idmap?page=${page}&size=${size}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
+  dataEcho: (uin, { category, page = 1, size = 50, q = '' } = {}) =>
+    request(`api/${encodeURIComponent(uin)}/data/echo?category=${encodeURIComponent(category)}&page=${page}&size=${size}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
+  dataBotstats: (uin) => request(`api/${encodeURIComponent(uin)}/data/botstats`),
+  sendMessage: (uin, body) => request(`api/${encodeURIComponent(uin)}/messages`, { method: 'POST', body }),
 };

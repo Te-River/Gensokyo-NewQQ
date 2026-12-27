@@ -1,12 +1,32 @@
 import { api } from '../api.js';
 import { store } from '../store.js';
+import { Card } from '../components/card.js';
 import { toast } from '../components/toast.js';
 import { Skeleton } from '../components/skeleton.js';
-import { icons } from '../icons.js';
 
 export default {
-  components: { Skeleton },
-  data: () => ({ list: [], loading: true, error: '', icons, store, target: null, busy: false }),
+  components: { Card, Skeleton },
+  data: () => ({
+    list: [],
+    loading: true,
+    error: '',
+    store,
+    target: null,
+    busy: false,
+    // 发送消息表单：target_type 按契约只认 c2c / group
+    msgType: 'c2c',
+    msgTarget: '',
+    msgContent: '',
+    msgBusy: false,
+  }),
+  computed: {
+    msgCharCount() {
+      return Array.from(this.msgContent).length;
+    },
+    msgReady() {
+      return this.msgTarget.trim() !== '' && this.msgContent !== '' && !this.msgBusy;
+    },
+  },
   created() {
     this.load();
   },
@@ -14,6 +34,9 @@ export default {
     // uin 尚未就绪时等它就绪再初始化，避免骨架永久转
     'store.uin'(v) {
       if (v) this.load();
+    },
+    'store.refreshNonce'() {
+      if (!this.loading) this.load();
     },
   },
   methods: {
@@ -28,10 +51,13 @@ export default {
       if (s.reconnecting) return '重连中';
       return '已断开';
     },
-    statusClass(s) {
-      if (s.connected) return 'badge--ok';
-      if (s.reconnecting) return 'badge--warn';
-      return 'badge--off';
+    statusDotClass(s) {
+      if (s.connected) return 'dot dot--ok';
+      if (s.reconnecting) return 'dot dot--warn dot--pulse';
+      return 'dot dot--danger';
+    },
+    detail(s) {
+      return s.kind === 'reverse_ws' ? 'Gensokyo 主动连下游框架' : `下游从 ${this.address(s)} 连入`;
     },
     async load() {
       if (!store.uin) {
@@ -81,41 +107,96 @@ export default {
         this.busy = false;
       }
     },
+    async sendMsg() {
+      if (!this.msgReady) return;
+      this.msgBusy = true;
+      try {
+        const res = await api.sendMessage(store.uin, {
+          target_type: this.msgType,
+          target: this.msgTarget.trim(),
+          content: this.msgContent,
+        });
+        const msgId = res && res.data && res.data.msg_id;
+        toast(msgId ? `已发送（msg_id ${msgId}）` : '已发送');
+        this.msgContent = '';
+      } catch (e) {
+        // 502 频控等上游文案原样展示，不包装
+        toast(e.message, 'error');
+      } finally {
+        this.msgBusy = false;
+      }
+    },
   },
   template: `
     <div>
       <div class="page-head">
         <h2>会话</h2>
-        <button class="btn btn--ghost" type="button" @click="load" :disabled="loading">
-          <span class="icon" v-html="icons.refresh"></span>刷新
-        </button>
       </div>
       <Skeleton v-if="loading" :rows="3" />
       <div class="notice" v-else-if="error" role="alert">
         <p>{{ error }}</p>
         <button class="btn btn--ghost" type="button" @click="load">重试</button>
       </div>
-      <div class="card" v-else>
-        <p class="empty" v-if="!list.length">
-          当前没有会话。下游框架通过反向或正向 WS 连进来后，会出现在这里。
-        </p>
-        <table class="table" v-else>
-          <thead>
-            <tr><th>类型</th><th>地址</th><th>Bot ID</th><th>状态</th><th><span class="sr-only">操作</span></th></tr>
-          </thead>
-          <tbody>
-            <tr v-for="s in list" :key="s.id">
-              <td>{{ kindLabel(s.kind) }}</td>
-              <td class="mono table__addr">{{ address(s) }}</td>
-              <td class="mono">{{ s.kind === 'reverse_ws' ? s.bot_id : '—' }}</td>
-              <td><span class="badge" :class="statusClass(s)">{{ statusText(s) }}</span></td>
-              <td>
-                <button class="btn btn--danger-ghost" type="button" @click="askDelete(s)">断开</button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <template v-else>
+        <Card title="下游框架连接">
+          <p class="empty" v-if="!list.length">
+            当前没有会话。下游框架通过反向或正向 WS 连进来后，会出现在这里。
+          </p>
+          <table class="table" v-else>
+            <thead>
+              <tr><th>类型</th><th>地址</th><th>Bot ID</th><th>状态</th><th>详情</th><th><span class="sr-only">操作</span></th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="s in list" :key="s.id">
+                <td>{{ kindLabel(s.kind) }}</td>
+                <td class="mono truncate" :title="address(s)">{{ address(s) }}</td>
+                <td class="mono">{{ s.kind === 'reverse_ws' ? s.bot_id : '—' }}</td>
+                <td>
+                  <span class="status-cell">
+                    <span class="dot" :class="statusDotClass(s)"></span>
+                    {{ statusText(s) }}
+                  </span>
+                </td>
+                <td class="table__desc">{{ detail(s) }}</td>
+                <td>
+                  <button class="btn btn--danger-ghost" type="button" @click="askDelete(s)">断开</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </Card>
+
+        <Card title="发送消息">
+          <div class="label-bi" style="margin-bottom: var(--sp-3);">
+            <span class="label-bi__zh">发送机器人（单实例，即当前登录账号）</span>
+            <span class="label-bi__key">uin {{ store.uin }}</span>
+          </div>
+          <fieldset class="field">
+            <legend class="field__label">目标类型</legend>
+            <label class="field field--inline">
+              <input type="radio" value="c2c" v-model="msgType" />
+              <span class="field__label">私聊（C2C）</span>
+            </label>
+            <label class="field field--inline">
+              <input type="radio" value="group" v-model="msgType" />
+              <span class="field__label">群聊</span>
+            </label>
+          </fieldset>
+          <label class="field">
+            <span class="field__label">目标</span>
+            <input type="text" v-model.trim="msgTarget" placeholder="OpenID 或纯数字虚拟 ID" />
+            <span class="field__hint">OpenID 或纯数字虚拟 ID，虚拟 ID 会自动解析</span>
+          </label>
+          <label class="field">
+            <span class="field__label">内容</span>
+            <textarea v-model="msgContent" rows="3" placeholder="纯文本消息"></textarea>
+            <span class="field__hint">{{ msgCharCount }} / 2000 字 · 纯文本直发，不解析 CQ 码和 Markdown，不支持回复/媒体/卡片</span>
+          </label>
+          <button class="btn btn--primary" type="button" @click="sendMsg" :disabled="!msgReady">
+            {{ msgBusy ? '发送中…' : '发送' }}
+          </button>
+        </Card>
+      </template>
 
       <!-- 断开确认：反向 WS 断开后不会自动重连，必须重启进程才能恢复，文案写明 -->
       <div class="modal-mask" v-if="target" @click.self="cancelDelete" @keydown.escape="cancelDelete">

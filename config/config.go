@@ -2423,6 +2423,18 @@ func GetDisableWebui() bool {
 	return instance.Settings.DisableWebui
 }
 
+// 获取 GetAutoOpenWebui 的值
+func GetAutoOpenWebui() bool {
+	mu.RLock()
+	defer mu.RUnlock()
+
+	if instance == nil {
+		fmt.Println("Warning: instance is nil when trying to GetAutoOpenWebui value.")
+		return false
+	}
+	return instance.Settings.AutoOpenWebui
+}
+
 // 获取 GetBotForumTitle
 func GetBotForumTitle() string {
 	mu.RLock()

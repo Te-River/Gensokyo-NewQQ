@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -388,6 +389,10 @@ func main() {
 			p = Processor.NewProcessorV2(api, apiV2, &conf.Settings)
 			Processor.SetInbound(p)
 
+			// 早期 processor 先入 runtimeState：正向 WS 动态 wrapper 与会话 provider 按请求读取，
+			// 反向 WS dial 窗口期不致拿到 nil processor；dial 完成时以最终 wsClients/processor 覆盖。
+			appRuntime.Set(nil, p)
+
 			// 同步旧库计数器到新库（阻塞），保证后续 storeIdentity 不会分配冲突的虚拟 ID
 			// 计数器就绪后才连接 QQ 后端
 			idmap.StartMigration()
@@ -421,82 +426,6 @@ func main() {
 				log.Printf("使用%d个分片,当前是第%d个分片,比如：[0,4]，代表分为四个片，当前链接是第 0 个片,业务稍后应该继续多开gensokyo,可在不同的服务器和ip地址 shard 为[1,4],[2,4],[3,4]的链接，才能完整接收和处理事件。\n", conf.Settings.ShardCount, conf.Settings.ShardID)
 			}
 
-			// 启动多个WebSocket客户端的逻辑（OnebotV11 反向 WS 适配器）
-			if !allEmpty(conf.Settings.WsAddress) {
-				wsClientChan := make(chan *wsclient.WebSocketClient, len(conf.Settings.WsAddress))
-				errorChan := make(chan error, len(conf.Settings.WsAddress))
-				// 定义计数器跟踪尝试建立的连接数
-				attemptedConnections := 0
-				for _, wsAddr := range conf.Settings.WsAddress {
-					if wsAddr == "" {
-						continue // Skip empty addresses
-					}
-					attemptedConnections++ // 增加尝试连接的计数
-					go func(address string) {
-						retry := config.GetLaunchReconectTimes()
-						var BotID uint64
-						if config.GetUseUin() {
-							BotID = uint64(config.GetUinint64())
-						} else {
-							BotID = conf.Settings.AppID
-						}
-						wsClient, err := wsclient.NewWebSocketClient(address, BotID, api, apiV2, retry)
-						if err != nil {
-							log.Printf("Error creating WebSocketClient for address(连接到反向ws失败) %s: %v\n", address, err)
-							errorChan <- err
-							return
-						}
-						wsClientChan <- wsClient
-					}(wsAddr)
-				}
-				// 获取连接成功后的wsClient
-				for i := 0; i < attemptedConnections; i++ {
-					select {
-					case wsClient := <-wsClientChan:
-						wsClients = append(wsClients, wsClient)
-					case err := <-errorChan:
-						log.Printf("Error encountered while initializing WebSocketClient: %v\n", err)
-					}
-				}
-
-				// 预热 action Registry（可选；未预热时惰性构建，行为一致）。
-				for _, wc := range wsClients {
-					callapi.PrewarmRegistry(wc, api, apiV2)
-				}
-
-				// 确保所有尝试建立的连接都有对应的wsClient
-				if len(wsClients) == 0 {
-					log.Println("Error: Not all wsClients are initialized!(反向ws未设置或全部连接失败)")
-					// 处理连接失败的情况 只启动正向
-					p = Processor.NewProcessorV2(api, apiV2, &conf.Settings)
-					Processor.SetInbound(p)
-				} else {
-					log.Println("All wsClients are successfully initialized.")
-					// 所有客户端都成功初始化
-					p = Processor.NewProcessor(api, apiV2, &conf.Settings, wsClients)
-					Processor.SetInbound(p)
-				}
-			} else {
-				// p一定需要初始化
-				p = Processor.NewProcessorV2(api, apiV2, &conf.Settings)
-				Processor.SetInbound(p)
-				// 如果只启动了http api
-				if !conf.Settings.EnableWsServer {
-					if conf.Settings.HttpAddress != "" {
-						// 对全局生效
-						conf.Settings.HttpOnlyBot = true
-						log.Println("提示,目前只启动了httpapi,正反向ws均未配置.")
-					} else {
-						log.Println("提示,目前你配置了个寂寞,httpapi没设置,正反ws都没配置.")
-					}
-				} else {
-					if conf.Settings.HttpAddress != "" {
-						log.Println("提示,目前启动了正向ws和httpapi,未连接反向ws")
-					} else {
-						log.Println("提示,目前启动了正向ws,未连接反向ws,httpapi未开启")
-					}
-				}
-			}
 		} else {
 			// 设置颜色为红色
 			red := color.New(color.FgRed)
@@ -505,9 +434,91 @@ func main() {
 		}
 	}
 
-	// 注入 WebUI 会话 provider：反向 WS 客户端启动后静态，正向 WS 客户端随连接动态增删
-	// （p.WsServerClients）；获取机器人详情失败时 p 为 nil，正向侧自然为空。
-	webui.SetSessionProvider(&webuiSessionProvider{wsClients: wsClients, p: p})
+	// dialReverseWs 启动反向 WS dial 块（原启动序列抽出，架构契约 §5）：webui/HTTP 服务
+	// 就绪后再执行，dial 重试不再阻塞 webui；守卫与原位置同语义——仅 AppID 已配置且
+	// 机器人详情获取成功时执行。完成时把最终 wsClients/processor 写入 appRuntime，会话页渐现。
+	dialReverseWs := func() {
+		if !allEmpty(conf.Settings.WsAddress) {
+			wsClientChan := make(chan *wsclient.WebSocketClient, len(conf.Settings.WsAddress))
+			errorChan := make(chan error, len(conf.Settings.WsAddress))
+			// 定义计数器跟踪尝试建立的连接数
+			attemptedConnections := 0
+			for _, wsAddr := range conf.Settings.WsAddress {
+				if wsAddr == "" {
+					continue // Skip empty addresses
+				}
+				attemptedConnections++ // 增加尝试连接的计数
+				go func(address string) {
+					retry := config.GetLaunchReconectTimes()
+					var BotID uint64
+					if config.GetUseUin() {
+						BotID = uint64(config.GetUinint64())
+					} else {
+						BotID = conf.Settings.AppID
+					}
+					wsClient, err := wsclient.NewWebSocketClient(address, BotID, api, apiV2, retry)
+					if err != nil {
+						log.Printf("Error creating WebSocketClient for address(连接到反向ws失败) %s: %v\n", address, err)
+						errorChan <- err
+						return
+					}
+					wsClientChan <- wsClient
+				}(wsAddr)
+			}
+			// 获取连接成功后的wsClient
+			for i := 0; i < attemptedConnections; i++ {
+				select {
+				case wsClient := <-wsClientChan:
+					wsClients = append(wsClients, wsClient)
+				case err := <-errorChan:
+					log.Printf("Error encountered while initializing WebSocketClient: %v\n", err)
+				}
+			}
+
+			// 预热 action Registry（可选；未预热时惰性构建，行为一致）。
+			for _, wc := range wsClients {
+				callapi.PrewarmRegistry(wc, api, apiV2)
+			}
+
+			// 确保所有尝试建立的连接都有对应的wsClient
+			if len(wsClients) == 0 {
+				log.Println("Error: Not all wsClients are initialized!(反向ws未设置或全部连接失败)")
+				// 处理连接失败的情况 只启动正向
+				p = Processor.NewProcessorV2(api, apiV2, &conf.Settings)
+				Processor.SetInbound(p)
+			} else {
+				log.Println("All wsClients are successfully initialized.")
+				// 所有客户端都成功初始化
+				p = Processor.NewProcessor(api, apiV2, &conf.Settings, wsClients)
+				Processor.SetInbound(p)
+			}
+		} else {
+			// p一定需要初始化
+			p = Processor.NewProcessorV2(api, apiV2, &conf.Settings)
+			Processor.SetInbound(p)
+			// 如果只启动了http api
+			if !conf.Settings.EnableWsServer {
+				if conf.Settings.HttpAddress != "" {
+					// 对全局生效
+					conf.Settings.HttpOnlyBot = true
+					log.Println("提示,目前只启动了httpapi,正反向ws均未配置.")
+				} else {
+					log.Println("提示,目前你配置了个寂寞,httpapi没设置,正反ws都没配置.")
+				}
+			} else {
+				if conf.Settings.HttpAddress != "" {
+					log.Println("提示,目前启动了正向ws和httpapi,未连接反向ws")
+				} else {
+					log.Println("提示,目前启动了正向ws,未连接反向ws,httpapi未开启")
+				}
+			}
+		}
+		appRuntime.Set(wsClients, p)
+	}
+
+	// 注入 WebUI 会话 provider：读取 runtimeState 快照——反向 WS 在 dial 完成后渐现，
+	// 正向 WS 随连接动态增删渐现；获取机器人详情失败时 processor 为 nil，正向侧自然为空。
+	webui.SetSessionProvider(&webuiSessionProvider{state: appRuntime})
 
 	//图片上传 调用次数限制
 	rateLimiter := server.NewRateLimiter()
@@ -580,11 +591,17 @@ func main() {
 	if conf.Settings.AppID != 12345 {
 		if conf.Settings.EnableWsServer {
 			wspath := config.GetWsServerPath()
+			// 动态 wrapper：按请求读 runtimeState 中的 processor（纯工厂按请求调用，签名不变），
+			// 反向 WS dial 窗口期与完成后的更替对连接透明，无需重注册路由。
 			if wspath == "nil" {
-				r.GET("", server.WsHandlerWithDependencies(api, apiV2, p))
+				r.GET("", func(c *gin.Context) {
+					server.WsHandlerWithDependencies(api, apiV2, appRuntime.Processor())(c)
+				})
 				mylog.Println("正向ws启动成功,监听0.0.0.0:" + serverPort + "请注意设置ws_server_token(可空),并对外放通端口...")
 			} else {
-				r.GET("/"+wspath, server.WsHandlerWithDependencies(api, apiV2, p))
+				r.GET("/"+wspath, func(c *gin.Context) {
+					server.WsHandlerWithDependencies(api, apiV2, appRuntime.Processor())(c)
+				})
 				mylog.Println("正向ws启动成功,监听0.0.0.0:" + serverPort + "/" + wspath + "请注意设置ws_server_token(可空),并对外放通端口...")
 			}
 		}
@@ -686,6 +703,20 @@ func main() {
 	}
 	idmap.StartUsernameCacheCleanup()
 
+	// 监控后台采样器：启动立即首采 + 每 5 秒一采，环形缓冲 60 条（§4.5）；精简构建为空实现。
+	webui.StartMonitorSampler()
+
+	// auto_open_webui：与 webui 路由注册同门控——webui 被禁用时不开；goroutine 内先就绪轮询
+	// 再执行平台命令，失败仅记警告，不阻塞后续反向 WS dial。
+	if config.GetAutoOpenWebui() && config.GetFrpPort() == "0" && !config.GetDisableWebui() {
+		go maybeOpenWebUI(webuiURL)
+	}
+
+	// 反向 WS dial：webui/HTTP 已就绪，dial 重试不再阻塞 webui；完成后会话页渐现。
+	if conf.Settings.AppID != 12345 && meFetchErr == nil {
+		dialReverseWs()
+	}
+
 	// 使用color库输出天蓝色的文本
 	cyan := color.New(color.FgCyan)
 	cyan.Printf("Gensokyo-NewQQ - Te-River\n")
@@ -700,9 +731,8 @@ func main() {
 	// 阻塞主线程，直到接收到信号
 	<-sigCh
 
-	// 关闭 WebSocket 连接
-	// wsClients 是一个 *wsclient.WebSocketClient 的切片
-	for _, client := range wsClients {
+	// 关闭 WebSocket 连接（读 runtimeState 快照：dial 在启动后才完成）
+	for _, client := range appRuntime.WsClients() {
 		err := client.Close()
 		if err != nil {
 			log.Printf("Error closing WebSocket connection: %v\n", err)
@@ -718,10 +748,12 @@ func main() {
 	url.CloseDB()
 	idmap.CloseDB()
 
-	// 在关闭WebSocket客户端之前
-	for _, wsClient := range p.WsServerClientsSnapshot() {
-		if err := wsClient.Close(); err != nil {
-			log.Printf("Error closing WebSocket server client: %v\n", err)
+	// 在关闭WebSocket客户端之前（读 runtimeState 快照）
+	if proc := appRuntime.Processor(); proc != nil {
+		for _, wsClient := range proc.WsServerClientsSnapshot() {
+			if err := wsClient.Close(); err != nil {
+				log.Printf("Error closing WebSocket server client: %v\n", err)
+			}
 		}
 	}
 
@@ -733,11 +765,46 @@ func main() {
 	}
 }
 
-// webuiSessionProvider 聚合反向 WS（wsClients，启动后静态）与正向 WS（p.WsServerClients，
-// 随连接动态增删）会话，供 WebUI 会话页只读展示与断开。
-type webuiSessionProvider struct {
+// runtimeState 守护反向 WS 客户端与 processor 的跨 goroutine 读写（架构契约 §5）：
+// Set 写锁、读快照读锁。启动期先入早期 processor，dial 完成时以最终状态覆盖。
+type runtimeState struct {
+	mu        sync.RWMutex
 	wsClients []*wsclient.WebSocketClient
-	p         *Processor.Processors
+	processor *Processor.Processors
+}
+
+// Set 覆盖反向 WS 客户端列表与 processor。
+func (s *runtimeState) Set(clients []*wsclient.WebSocketClient, proc *Processor.Processors) {
+	s.mu.Lock()
+	s.wsClients = clients
+	s.processor = proc
+	s.mu.Unlock()
+}
+
+// WsClients 返回反向 WS 客户端列表的快照副本。
+func (s *runtimeState) WsClients() []*wsclient.WebSocketClient {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]*wsclient.WebSocketClient, len(s.wsClients))
+	copy(out, s.wsClients)
+	return out
+}
+
+// Processor 返回当前 processor（未注入时为 nil）。
+func (s *runtimeState) Processor() *Processor.Processors {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.processor
+}
+
+// appRuntime 是 runtimeState 的全局实例：main 启动序列 / 会话 provider / 正向 WS 动态
+// wrapper / 关闭路径共用。
+var appRuntime = &runtimeState{}
+
+// webuiSessionProvider 聚合反向 WS（runtimeState.wsClients，dial 完成后静态）与正向 WS
+// （processor.WsServerClients，随连接动态增删）会话，供 WebUI 会话页只读展示与断开。
+type webuiSessionProvider struct {
+	state *runtimeState
 }
 
 // forwardSessionID 正向 WS 会话 ID："fws-" + sha256(remoteAddr) 前 16 hex。
@@ -747,8 +814,8 @@ func forwardSessionID(remoteAddr string) string {
 }
 
 func (sp *webuiSessionProvider) Sessions() []webui.SessionView {
-	views := make([]webui.SessionView, 0, len(sp.wsClients))
-	for _, wc := range sp.wsClients {
+	views := make([]webui.SessionView, 0)
+	for _, wc := range sp.state.WsClients() {
 		info := wc.SessionView()
 		views = append(views, webui.SessionView{
 			ID:           info.ID,
@@ -759,10 +826,11 @@ func (sp *webuiSessionProvider) Sessions() []webui.SessionView {
 			Reconnecting: info.Reconnecting,
 		})
 	}
-	if sp.p == nil {
+	proc := sp.state.Processor()
+	if proc == nil {
 		return views
 	}
-	for _, sc := range sp.p.WsServerClientsSnapshot() {
+	for _, sc := range proc.WsServerClientsSnapshot() {
 		wsc, ok := sc.(*server.WebSocketServerClient)
 		if !ok || wsc.Conn == nil {
 			continue
@@ -780,16 +848,17 @@ func (sp *webuiSessionProvider) Sessions() []webui.SessionView {
 }
 
 func (sp *webuiSessionProvider) Kill(id string) bool {
-	for _, wc := range sp.wsClients {
+	for _, wc := range sp.state.WsClients() {
 		if wc.SessionView().ID == id {
 			// Close 幂等；断开后 closed 守卫阻止自动重连，需重启进程恢复
 			return wc.Close() == nil
 		}
 	}
-	if sp.p == nil {
+	proc := sp.state.Processor()
+	if proc == nil {
 		return false
 	}
-	for _, sc := range sp.p.WsServerClientsSnapshot() {
+	for _, sc := range proc.WsServerClientsSnapshot() {
 		wsc, ok := sc.(*server.WebSocketServerClient)
 		if !ok || wsc.Conn == nil {
 			continue
