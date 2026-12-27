@@ -2853,15 +2853,17 @@ func NormalizeC2CKeyboardPermission(kb *keyboard.MessageKeyboard) {
 // ResolveMarkdownAtMentions 将 markdown 内容中的 [CQ:at,qq=数字] 替换为
 // QQ API 官方 @ 语法 <qqbot-at-user id="OpenID" />，使其在群聊/频道中可渲染为蓝色 @。
 // [CQ:at,qq=all] 渲染为 @全体 tag <qqbot-at-everyone />（群聊路径；C2C 调用方已先行剥离）。
+// 反查失败或结果为空时剔除该 at 段（与纯文本路 resolvePlainTextAtMentions 对齐），
+// 不得保留 [CQ:at,...] 字面漏进聊天，也不得渲染空 id 的半成品标签。
 func ResolveMarkdownAtMentions(content string) string {
 	content = cqAtAllRe.ReplaceAllString(content, "<qqbot-at-everyone />")
 	return cqAtNumRe.ReplaceAllStringFunc(content, func(m string) string {
 		submatches := cqAtNumRe.FindStringSubmatch(m)
 		if len(submatches) > 1 {
 			realUserID, err := idmap.RetrieveRowByIDv2(submatches[1])
-			if err != nil {
+			if err != nil || realUserID == "" {
 				mylog.Printf("Error resolving virtual ID in markdown: %v", err)
-				return m
+				return ""
 			}
 			return "<qqbot-at-user id=\"" + realUserID + "\" />"
 		}
