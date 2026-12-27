@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -503,6 +505,10 @@ func main() {
 		}
 	}
 
+	// 注入 WebUI 会话 provider：反向 WS 客户端启动后静态，正向 WS 客户端随连接动态增删
+	// （p.WsServerClients）；获取机器人详情失败时 p 为 nil，正向侧自然为空。
+	webui.SetSessionProvider(&webuiSessionProvider{wsClients: wsClients, p: p})
+
 	//图片上传 调用次数限制
 	rateLimiter := server.NewRateLimiter()
 	// 根据 lotus 的值选择端口
@@ -713,7 +719,7 @@ func main() {
 	idmap.CloseDB()
 
 	// 在关闭WebSocket客户端之前
-	for _, wsClient := range p.WsServerClients {
+	for _, wsClient := range p.WsServerClientsSnapshot() {
 		if err := wsClient.Close(); err != nil {
 			log.Printf("Error closing WebSocket server client: %v\n", err)
 		}
@@ -725,6 +731,74 @@ func main() {
 	if err := httpServer.Shutdown(ctx); err != nil {
 		log.Fatal("Server forced to shutdown:", err)
 	}
+}
+
+// webuiSessionProvider 聚合反向 WS（wsClients，启动后静态）与正向 WS（p.WsServerClients，
+// 随连接动态增删）会话，供 WebUI 会话页只读展示与断开。
+type webuiSessionProvider struct {
+	wsClients []*wsclient.WebSocketClient
+	p         *Processor.Processors
+}
+
+// forwardSessionID 正向 WS 会话 ID："fws-" + sha256(remoteAddr) 前 16 hex。
+func forwardSessionID(remoteAddr string) string {
+	sum := sha256.Sum256([]byte(remoteAddr))
+	return "fws-" + hex.EncodeToString(sum[:])[:16]
+}
+
+func (sp *webuiSessionProvider) Sessions() []webui.SessionView {
+	views := make([]webui.SessionView, 0, len(sp.wsClients))
+	for _, wc := range sp.wsClients {
+		info := wc.SessionView()
+		views = append(views, webui.SessionView{
+			ID:           info.ID,
+			Kind:         "reverse_ws",
+			Endpoint:     info.Endpoint,
+			BotID:        info.BotID,
+			Connected:    info.Connected,
+			Reconnecting: info.Reconnecting,
+		})
+	}
+	if sp.p == nil {
+		return views
+	}
+	for _, sc := range sp.p.WsServerClientsSnapshot() {
+		wsc, ok := sc.(*server.WebSocketServerClient)
+		if !ok || wsc.Conn == nil {
+			continue
+		}
+		// 在列表即 connected：断开时 wsHandler defer 自动移除
+		addr := wsc.Conn.RemoteAddr().String()
+		views = append(views, webui.SessionView{
+			ID:         forwardSessionID(addr),
+			Kind:       "forward_ws",
+			RemoteAddr: addr,
+			Connected:  true,
+		})
+	}
+	return views
+}
+
+func (sp *webuiSessionProvider) Kill(id string) bool {
+	for _, wc := range sp.wsClients {
+		if wc.SessionView().ID == id {
+			// Close 幂等；断开后 closed 守卫阻止自动重连，需重启进程恢复
+			return wc.Close() == nil
+		}
+	}
+	if sp.p == nil {
+		return false
+	}
+	for _, sc := range sp.p.WsServerClientsSnapshot() {
+		wsc, ok := sc.(*server.WebSocketServerClient)
+		if !ok || wsc.Conn == nil {
+			continue
+		}
+		if forwardSessionID(wsc.Conn.RemoteAddr().String()) == id {
+			return sc.Close() == nil
+		}
+	}
+	return false
 }
 
 // goEvent 在独立 goroutine 中执行事件处理：单个事件 panic 只落盘，不影响进程与其他事件。

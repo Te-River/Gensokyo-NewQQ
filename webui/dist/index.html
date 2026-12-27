@@ -1,1 +1,23 @@
-﻿<!doctype html><title>WebUI placeholder</title><!-- Ensure-WebUIDist 占位：clean clone 可直接构建；真实前端构建产物会覆盖本文件 -->
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gensokyo 控制台</title>
+  <script>
+    // 主题预 paint：CSS 加载前先落 data-theme，避免暗色用户看到白闪
+    (function () {
+      var t = localStorage.getItem('gsk-theme');
+      var d = t === 'light' || t === 'dark'
+        ? t
+        : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', d);
+    })();
+  </script>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

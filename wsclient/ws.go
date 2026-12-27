@@ -2,6 +2,8 @@ package wsclient
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -83,6 +85,28 @@ func (client *WebSocketClient) Close() error {
 		}
 	})
 	return nil
+}
+
+// SessionInfo 是 WebSocketClient 面向会话管理的只读快照，不暴露连接内部。
+type SessionInfo struct {
+	ID           string // "rws-" + sha256(urlStr) 前 16 hex，跨重连稳定
+	Endpoint     string // 脱敏后的 urlStr
+	BotID        uint64
+	Connected    bool   // Close 之后为 false
+	Reconnecting bool   // 重连过程中为 true
+}
+
+// SessionView 导出会话只读状态，供 WebUI 会话管理使用。
+// urlStr 为私有字段，ID 与脱敏端点在本包内计算。
+func (client *WebSocketClient) SessionView() SessionInfo {
+	sum := sha256.Sum256([]byte(client.urlStr))
+	return SessionInfo{
+		ID:           "rws-" + hex.EncodeToString(sum[:])[:16],
+		Endpoint:     redactToken(client.urlStr),
+		BotID:        client.botID,
+		Connected:    !client.closed.Load(),
+		Reconnecting: client.isReconnecting.Load(),
+	}
 }
 
 // startWriter 专用的写 Goroutine

@@ -8,9 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/hoshinonyaruko/gensokyo/config"
@@ -77,14 +75,19 @@ func CombinedMiddleware(api openapi.OpenAPI, apiV2 openapi.OpenAPI) gin.HandlerF
 				}
 				return
 			}
-			// 如果请求路径与appIDStr匹配，并且请求方法为PUT
-			if c.Param("filepath") == appIDStr && c.Request.Method == http.MethodPut {
-				HandleAppIDRequest(c)
+			// 设备连接矩阵（真实配置状态）
+			if c.Param("filepath") == "/api/"+appIDStr+"/devices" && c.Request.Method == http.MethodGet {
+				HandleDevicesRequest(c)
 				return
 			}
-			//获取状态
-			if c.Param("filepath") == "/api/"+appIDStr+"/process/status" {
-				HandleProcessStatusRequest(c)
+			// 会话列表（反向/正向 WS）
+			if c.Param("filepath") == "/api/"+appIDStr+"/sessions" && c.Request.Method == http.MethodGet {
+				HandleSessionsRequest(c)
+				return
+			}
+			// 断开会话；反向 WS 断开后不会自动重连，需重启进程恢复
+			if strings.HasPrefix(c.Param("filepath"), "/api/"+appIDStr+"/sessions/") && c.Request.Method == http.MethodDelete {
+				HandleSessionDelete(c, strings.TrimPrefix(c.Param("filepath"), "/api/"+appIDStr+"/sessions/"))
 				return
 			}
 			//获取机器人列表
@@ -131,16 +134,6 @@ func CombinedMiddleware(api openapi.OpenAPI, apiV2 openapi.OpenAPI) gin.HandlerF
 				HandleCheckLoginStatusRequest(c)
 				return
 			}
-			// 根据api名称处理请求
-			if c.Param("filepath") == "/api/"+appIDStr+"/api" && c.Request.Method == http.MethodPost {
-			 apiName := c.Query("name")
-			 switch apiName {
-			 default:
-			  // 处理其他或未知的api名称
-			  c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid API name"})
-				}
-				return
-			}
 			// 如果还有其他API端点，可以在这里继续添加...
 		} else {
 			// 否则，处理静态文件请求
@@ -175,7 +168,6 @@ type SendMessageRequest struct {
 }
 
 func getContentType(path string) string {
-	// todo 根据需要增加更多的 MIME 类型
 	switch filepath.Ext(path) {
 	case ".html":
 		return "text/html"
@@ -183,23 +175,21 @@ func getContentType(path string) string {
 		return "application/javascript"
 	case ".css":
 		return "text/css"
+	case ".json":
+		return "application/json"
 	case ".png":
 		return "image/png"
 	case ".jpg", ".jpeg":
 		return "image/jpeg"
+	case ".svg":
+		return "image/svg+xml"
+	case ".ico":
+		return "image/x-icon"
+	case ".woff2":
+		return "font/woff2"
 	default:
 		return "text/plain"
 	}
-}
-
-type ResponseData struct {
-	UIN      int64  `json:"uin"`
-	Password string `json:"password"`
-	Protocol int    `json:"protocol"`
-}
-
-type RequestData struct {
-	Password string `json:"password"`
 }
 
 func HandleAccountsRequest(c *gin.Context) {
@@ -214,54 +204,9 @@ func HandleAccountsRequest(c *gin.Context) {
 	c.JSON(http.StatusOK, responseData)
 }
 
-func HandleProcessStatusRequest(c *gin.Context) {
-	responseData := gin.H{
-		"status":     "running",
-		"total_logs": 0,
-		"restarts":   0,
-		"qr_uri":     nil,
-		"details": gin.H{
-			"pid":         0,
-			"status":      "running",
-			"memory_used": 19361792,          // 示例内存使用量
-			"cpu_percent": 0.0,               // 示例CPU使用率
-			"start_time":  time.Now().Unix(), // 10位时间戳
-		},
-	}
-	c.JSON(http.StatusOK, responseData)
-}
-
 // 待完善 从mylog通道取出日志信息,然后一股脑返回
 func getProcessLogs(c *gin.Context) {
 	c.JSON(200, []interface{}{})
-}
-
-func HandleAppIDRequest(c *gin.Context) {
-	appIDStr := config.GetAppIDStr()
-
-	// 将 appIDStr 转换为 int64
-	uin, err := strconv.ParseInt(appIDStr, 10, 64)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal server error"})
-		return
-	}
-
-	// 解析请求体中的JSON数据
-	var requestData RequestData
-	if err := c.ShouldBindJSON(&requestData); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data"})
-		return
-	}
-
-	// 创建响应数据
-	responseData := ResponseData{
-		UIN:      uin,
-		Password: requestData.Password,
-		Protocol: 5,
-	}
-
-	// 发送响应
-	c.JSON(http.StatusOK, responseData)
 }
 
 // AccountConfigReadHandler 是用来处理读取配置文件的HTTP请求的

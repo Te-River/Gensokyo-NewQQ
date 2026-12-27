@@ -43,6 +43,39 @@ type Processors struct {
 	Settings        *structs.Settings                 // 使用指针
 	Wsclient        []*wsclient.WebSocketClient       // 指针的切片
 	WsServerClients []callapi.WebSocketServerClienter //ws server被连接的客户端
+
+	// wsServerMu 保护 WsServerClients：增删一律走 Add/RemoveWsServerClient（写侧加锁），
+	// 遍历一律走 WsServerClientsSnapshot() 取快照，不得直接读写该字段。
+	wsServerMu sync.RWMutex
+}
+
+// AddWsServerClient 注册正向 WS 客户端（写侧加锁）。
+func (p *Processors) AddWsServerClient(client callapi.WebSocketServerClienter) {
+	p.wsServerMu.Lock()
+	p.WsServerClients = append(p.WsServerClients, client)
+	p.wsServerMu.Unlock()
+}
+
+// RemoveWsServerClient 移除指定正向 WS 客户端；未找到时不做任何事。
+func (p *Processors) RemoveWsServerClient(client callapi.WebSocketServerClienter) {
+	p.wsServerMu.Lock()
+	defer p.wsServerMu.Unlock()
+	for i, wsClient := range p.WsServerClients {
+		if wsClient == client {
+			p.WsServerClients = append(p.WsServerClients[:i], p.WsServerClients[i+1:]...)
+			return
+		}
+	}
+}
+
+// WsServerClientsSnapshot 返回正向 WS 客户端列表快照；遍历方迭代快照，
+// 避免与连接增删的写侧产生读写竞争。
+func (p *Processors) WsServerClientsSnapshot() []callapi.WebSocketServerClienter {
+	p.wsServerMu.RLock()
+	defer p.wsServerMu.RUnlock()
+	snapshot := make([]callapi.WebSocketServerClienter, len(p.WsServerClients))
+	copy(snapshot, p.WsServerClients)
+	return snapshot
 }
 
 // cqAtCleanRe 清理正文中的 [CQ:at,qq=数字]（包级预编译，修 M7）
@@ -295,7 +328,7 @@ func (p *Processors) SendMessageToAllClients(message map[string]interface{}) err
 	applyOpUserIDType(message)
 	var result *multierror.Error
 
-	for _, client := range p.WsServerClients {
+	for _, client := range p.WsServerClientsSnapshot() {
 		// 使用接口的方法
 		err := client.SendMessage(message)
 		if err != nil {
@@ -320,7 +353,7 @@ func (p *Processors) BroadcastMessageToAllFAF(message map[string]interface{}, ap
 	}
 
 	// 并发发送到我们作为服务器连接到我们的WsServerClients
-	for _, serverClient := range p.WsServerClients {
+	for _, serverClient := range p.WsServerClientsSnapshot() {
 		go func(sc callapi.WebSocketServerClienter) {
 			defer mylog.RecoverPanic("processor.broadcast")
 			_ = sc.SendMessage(message) // 忽略错误
@@ -335,7 +368,9 @@ func (p *Processors) BroadcastMessageToAllFAF(message map[string]interface{}, ap
 func (p *Processors) BroadcastMessageToAll(message map[string]interface{}, api openapi.MessageAPI, data interface{}) error {
 	applyOpUserIDType(message)
 	var wg sync.WaitGroup
-	errorCh := make(chan string, len(p.Wsclient)+len(p.WsServerClients))
+	// 取一次快照：迭代与末尾全失败判定共用同一份计数，避免中途增删导致口径漂移
+	serverClients := p.WsServerClientsSnapshot()
+	errorCh := make(chan string, len(p.Wsclient)+len(serverClients))
 	defer close(errorCh)
 
 	// 并发发送到我们作为客户端的Wsclient
@@ -351,7 +386,7 @@ func (p *Processors) BroadcastMessageToAll(message map[string]interface{}, api o
 	}
 
 	// 并发发送到我们作为服务器连接到我们的WsServerClients
-	for _, serverClient := range p.WsServerClients {
+	for _, serverClient := range serverClients {
 		wg.Add(1)
 		go func(sc callapi.WebSocketServerClienter) {
 			defer wg.Done()
@@ -375,7 +410,7 @@ func (p *Processors) BroadcastMessageToAll(message map[string]interface{}, api o
 	// 仅对连接正反ws的bot应用这个判断
 	if !p.Settings.HttpOnlyBot {
 		// 检查是否所有尝试都失败了
-		if failed == len(p.Wsclient)+len(p.WsServerClients) {
+		if failed == len(p.Wsclient)+len(serverClients) {
 			// 处理全部失败的情况
 			fmt.Println("All ws event sending attempts failed.")
 			downtimemessgae := config.GetDowntimeMessage()

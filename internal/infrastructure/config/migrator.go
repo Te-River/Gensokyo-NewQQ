@@ -12,10 +12,10 @@ import (
 // Migrator 将配置从版本 from 迁移到版本 to。
 // 结构迁移必须基于结构化的 yaml.Node 操作，禁止字符串 contains / 行号 / 缩进 / 手工 append YAML。
 //
-// 与手术层（migrate_surgery.go）的分工：MigrateFile 的回写不再走节点树重序列化
-// （那会把原文件的手工格式归一化丢失），改为在原文上做字节级手术——键 token 级替换 +
-// 版本行处理；结构语义仍以节点树（MigrateTree）为 oracle，手术输出与 oracle 语义等价、
-// 过逐行 diff 门与解析/解码门后才写盘。
+// 与回写层（migrate_surgery.go）的分工：结构迁移由本文件的节点树操作完成
+// （MigrateTree）；回写层把迁移后的节点树经 marshalNode 序列化为规范化排版
+// （2 空格缩进、冒号后单空格、注释随节点保留），再过正确性门（语义 diff /
+// 幂等 / DTO 等价）后才写盘。
 type Migrator interface {
 	CanMigrate(from, to int) bool
 	Migrate(node *yaml.Node, from, to int) error
@@ -187,7 +187,8 @@ const v1BackupName = "config.yml.v1.bak"
 
 // MigrateFile 将 path 配置文件原地迁移到 CurrentSchemaVersion（启动自动迁移入口）：
 //   - 版本已 ≥ 当前版本：空操作（幂等，不写盘不备份；高于当前版本时另记一条警告日志）
-//   - 版本低于当前版本：回写用字节级手术保留原文件手工格式（空行/注释/对齐/尾随空格，
+//   - 版本低于当前版本：改名+升版本走节点树（oracle），回写经 marshalNode 输出规范化
+//     排版（2 空格缩进、冒号后单空格、注释随节点保留；空行/对齐等手工格式不保留，
 //     见 migrate_surgery.go），原文件备份为同目录 config.yml.v1.bak
 //     （0600，已存在则覆盖），再原子写新版（临时文件 + rename）
 //   - 任一步失败返回错误：启动路径（main.go）log.Fatalf 退出；热重载路径记录日志并跳过本次重载
@@ -208,7 +209,7 @@ func MigrateFile(path string) error {
 	if v >= CurrentSchemaVersion {
 		return nil
 	}
-	// oracle：节点树迁移结果作为手术输出的语义参照（结构语义仍走节点树）
+	// oracle：节点树迁移结果作为回写的语义参照（结构语义仍走节点树）
 	if err := MigrateTree(root); err != nil {
 		return err
 	}
@@ -216,10 +217,12 @@ func MigrateFile(path string) error {
 	if err := root.Decode(&oracle); err != nil {
 		return newParseError(err)
 	}
-	// 手术行白名单取自 oracle 树：只改 oracle 实际改名的键行与根版本键行
-	renameLines, versionLine := surgeryTargets(root)
-	out := surgeryMigrate(data, renameLines, versionLine)
-	if err := surgeryGates(data, out, &oracle); err != nil {
+	// 回写：迁移后的节点树序列化为规范化排版，过正确性门后写盘
+	out, err := marshalNode(root)
+	if err != nil {
+		return newParseError(err)
+	}
+	if err := migrationGates(data, out, &oracle); err != nil {
 		return err
 	}
 	return atomicWriteWithBackup(path, out, filepath.Join(filepath.Dir(path), v1BackupName))

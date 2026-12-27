@@ -192,7 +192,7 @@ OneBot 后端 → handlers/ (出站 API 调用) → parseMessageContent → foun
 
 Processor 有两种初始化方式：
 - `NewProcessor(api, apiV2, settings, wsClients)` — 有反向 WS 连接时使用，持有 `[]*wsclient.WebSocketClient`
-- `NewProcessorV2(api, apiV2, settings)` — 无反向 WS 时使用（仅正向 WS/HTTP），后续通过 `WsServerClients` 字段动态添加正向 WS 客户端
+- `NewProcessorV2(api, apiV2, settings)` — 无反向 WS 时使用（仅正向 WS/HTTP），后续通过 `AddWsServerClient()`/`RemoveWsServerClient()` 动态注册/移除正向 WS 客户端（线程安全，写侧加锁），遍历经 `WsServerClientsSnapshot()` 取快照
 
 `callapi.Client` 接口（`SendMessage(map[string]interface{}) error`）是消息发送的统一抽象，`wsclient.WebSocketClient` 和正向 WS 客户端均实现此接口，避免循环依赖。
 
@@ -302,8 +302,7 @@ Handler 签名：`func(client callapi.Client, api openapi.OpenAPI, apiv2 openapi
 | 静态分析 | `go vet ./...` |
 | 运行全部测试 | `go test ./handlers/` |
 | 运行单个测试 | `go test ./handlers/ -run TestFunctionName -v` |
-| 前端单元测试（vitest） | `cd frontend && npm test` |
-| 前端语法门控 | `cd frontend && npm run test:syntax` |
+| 前端（零构建） | 无 npm 步骤——直接编辑 `webui/dist/`（vendored Vue3 ESM），刷新页面即生效 |
 | 构建当前平台（默认） | `.\build.ps1` |
 | 构建指定平台 | `.\build.ps1 linux amd64` |
 | 构建所有平台（双版本） | `.\build.ps1 -All` |
@@ -335,6 +334,7 @@ Handler 签名：`func(client callapi.Client, api openapi.OpenAPI, apiv2 openapi
 - **热重载**：`fsnotify` 监听 `config.yml`（文件+父目录双监听，rename-over 替换后重挂文件监听）变动自动重载（重载分支先 `MigrateFile` 再 `LoadConfig`，与启动迁移同源），但 `restartRequiredFields` 列表中的字段修改后需要重启
 - **配置 v2 自动迁移**：启动时 `internal/infrastructure/config.MigrateFile("config.yml")`（在旧链 `LoadConfig` 与新链 `Bootstrap` 之前）检测版本 <2 原地升级——版本链 0→1→2、原文件备份为同目录 `config.yml.v1.bak`（固定名、已存在则覆盖、0600）、临时文件 + rename 原子写、任一步失败 `log.Fatalf` 退出；版本 ≥2 幂等跳过。v2 = 纯键名规范化（18 个旧键 → 全小写下划线，映射表冻结于 `migrator.go` `v2KeyRenames`；`CurrentSchemaVersion = 2`），不做结构扁平化；Rust 重写分支暂不识别 v2 键名，兼容窗口见 `release_log/CHANGELOG_v017.md` ⚠️ 条目
 - **网页控制台配置保存**：`webui` `handlePatchConfig` 走 `configbootstrap.SaveConfigContent`（解析 → 迁移 → Validate 校验 → 原子写），版本不匹配 / 内容损坏 / 校验失败回 400 且不写盘；保存不重启进程（热重载接管）
+- **WebUI REST 端点形状**：新增 `GET /webui/api/{uin}/devices` / `GET /webui/api/{uin}/sessions` / `DELETE /webui/api/{uin}/sessions/{id}`（cookie 鉴权沿用既有中间件）；新端点错误体统一 `{"code","message"}`，既有端点保持 `{"error"}`，两形状并存；反向 WS 会话 DELETE 断开后不自动重连（closed 守卫），需重启进程恢复。详见 `docs/本版新增功能.md` 「Web 控制台」
 - **`StringOb11` 模式**：`config.GetStringOb11()` 控制消息 ID 类型（string vs int64），影响大量 ID 转换逻辑
 
 ### 消息系统特殊机制
@@ -366,8 +366,7 @@ Handler 签名：`func(client callapi.Client, api openapi.OpenAPI, apiv2 openapi
 ├── go-silk/          # Silk 音频编码 SDK Fork（replace 引用）
 ├── silk/             # Silk 音频编码 Go 封装（go:embed exec/*）
 ├── mylog/            # 自定义日志库 + Prometheus 指标计数
-├── webui/            # WebUI API + go:embed 前端产物
-├── frontend/         # WebUI 前端源码（Vue3 + Quasar）
+├── webui/            # WebUI API + go:embed 前端产物（零构建 ESM，dist 直接入库）
 ├── template/         # 配置模板（首次运行生成 config.yml）
 ├── server/           # HTTP 路由（图片上传、webhook、正向WS、getid）
 ├── wsclient/         # 反向 WebSocket 客户端（含重连、写通道）

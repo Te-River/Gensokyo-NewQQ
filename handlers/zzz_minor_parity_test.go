@@ -59,7 +59,7 @@ func (m *parityOpenAPI) PostGroupMessage(_ context.Context, groupID string, msg 
 // parityLoadConfig 注入 lazy_message_id=true（修复 1/2 的 2000 与 SSM 分支需要）。
 func parityLoadConfig(t *testing.T) {
 	t.Helper()
-	yml := strings.Replace(template.ConfigTemplate, "lazy_message_id : false", "lazy_message_id : true", 1)
+	yml := strings.Replace(template.ConfigTemplate, "lazy_message_id: false", "lazy_message_id: true", 1)
 	path := filepath.Join(t.TempDir(), "config.yml")
 	if err := os.WriteFile(path, []byte(yml), 0600); err != nil {
 		t.Fatalf("写入测试配置失败: %v", err)

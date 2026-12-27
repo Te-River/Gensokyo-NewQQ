@@ -6,6 +6,22 @@
 
 ## ✨ 新功能 / 变更
 
+### WebUI 重写（后端）：设备/会话端点、死路由清理、错误码对齐官方（2026-12-27）
+
+WebUI 后端新增 devices/sessions 只读端点与会话断开能力，删除旧前端遗留的三条死/假路由；错误码表同步官方 20261225 变更；前端转零构建（vendored Vue3 ESM 直接入库 `webui/dist/`，`frontend/` Quasar 工程移除，CI 摘除 npm 步骤）。
+
+- **修改**：新增 `webui/sessions.go`（`SessionView`/`SessionProvider`/`SetSessionProvider` + `HandleDevicesRequest`/`HandleSessionsRequest`/`HandleSessionDelete` + `writeJSONError` 统一新端点错误体 `{"code","message"}`）；`webui/api.go` 新增 `GET /webui/api/{uin}/devices`、`GET /webui/api/{uin}/sessions`、`DELETE /webui/api/{uin}/sessions/{id}` 三路由，删除 `PUT /api/{uin}`（回显）、`POST /api/{uin}/api?name=*`（恒 400）、`GET /api/{uin}/process/status`（硬编码假数据）三条死/假路由，`getContentType` 补 `.svg`/`.woff2`/`.json`/`.ico`；`wsclient/ws.go` 新增只读 `SessionView()`（会话 id = `rws-` + sha256(urlStr) 前 16 hex，端点经 `redactToken` 脱敏）；`main.go` 注入会话 provider（反向 `wsClients` + 正向 `p.WsServerClients`）；`handlers/qq_error_codes.go` 同步官方 changelog 20261225（新增 `40034122`/`40034142`/`40111003`，`40064010` 描述对齐官方措辞）；`.github/workflows/cross_compile.yml` 摘除 setup-node/npm ci/npm run build
+- **影响**：反向 WS 会话经 `DELETE` 断开后不会自动重连（closed 守卫），需重启进程恢复——session 页确认对话框须写明此语义；既有端点错误体保持 `{"error"}` 形状不变；`DELETE /api/{uin}/process`（os.Exit）保留但新 UI 不暴露；正向 HTTP API 无会话实体、不枚举；空凭据（`server_user_name`/`server_user_password` 为空）默认可登录面板的风险仅记录未修；`.gitignore` 已同 PR 改为 `webui/dist` 全量入库，CI 摘除 npm 步骤的前提成立；网页保存与 v2 迁移会规范化 YAML 版式（空行/对齐/行内转块式，值与注释内容保留）
+- **测试**：`go build ./...`、`go vet ./...`、`go test ./... -count=1` 全部通过（含 handlers/webui/wsclient/Processor）
+
+### WebUI 前端零构建重写与配置美观、启动体验（2026-12-27）
+
+前端转零构建并全页重写，配置模板/迁移美化，本地控制台地址与双击/旧壳启动体验修复。
+
+- **修改**：`frontend/` Quasar 工程移除，`webui/dist/` 零构建入库（vendored Vue 3.5.48 + js-yaml 4.1.0，版本/sha256 记 `vendor/README.md`，go build 不碰 npm）；登录/状态/配置/日志/监控/设备/会话 7 页重写，配置页加「图形/源码」切换（图形表单限定 `settings:` 子树行级合并，保留块外注释与未知键）；主题改亮/暗两态、初始跟随系统；boot 先 `await loadUin()` 再放行路由修保护页骨架竞态；清理死图标；`template/config_template.go` 美化（`key: value` 单空格、注释对齐、一句话注释）；迁移改 `marshalNode` 规范化回写 + 白名单语义 diff 门；`config.ComposeWebUIURL` 本地主机固定 `127.0.0.1`（不再误用 `server_dir` 占位）；`sys/re.go` 双击改 chdir 到 exe 目录后正常启动（删弹窗/bat 生成死代码）；`build.ps1` 顶部守卫 PS<7 自动转发 pwsh7（bat/cmd 兼容、只建议不自动安装、免提权）
+- **影响**：dist gzip≈117KB（≤200KB 预算）；双击不再弹「请勿双击」警告；本地控制台横幅地址可直接打开；图形配置编辑静默失效/根级垃圾键缺陷已修；正向 `WsServerClients` 改加锁注册表+快照遍历（修数据竞争）
+- **测试**：`go build`/`go vet`/`go test ./...` 全绿；浏览器冒烟（登录/配置/日志/设备/会话、≥5 次新鲜加载无骨架卡死、图形配置注释保留、主题两态）；`Add/Remove/WsServerClientsSnapshot` 并发压力无 panic（`-race` 待 Linux CI，本机无 gcc）
+
 ### ⚠️ 破坏性变化：配置文件 schema v2——键名规范化与启动自动迁移（2026-12-26）
 
 `config.yml` schema 升至版本 2：非下划线命名的旧键改为全小写下划线规范名（纯键名规范化，结构不变、不扁平化）；启动时自动原地迁移，任一步失败进程退出。

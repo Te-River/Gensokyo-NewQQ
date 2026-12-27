@@ -313,7 +313,7 @@ func TestC1LegacyModeMemberAddCrossGroupEventID(t *testing.T) {
 // round2LoadConfigNoRetMsg 注入 no_ret_msg=true。
 func round2LoadConfigNoRetMsg(t *testing.T) {
 	t.Helper()
-	yml := strings.Replace(template.ConfigTemplate, "no_ret_msg : false", "no_ret_msg : true", 1)
+	yml := strings.Replace(template.ConfigTemplate, "no_ret_msg: false", "no_ret_msg: true", 1)
 	path := filepath.Join(t.TempDir(), "config.yml")
 	if err := os.WriteFile(path, []byte(yml), 0600); err != nil {
 		t.Fatalf("写入测试配置失败: %v", err)

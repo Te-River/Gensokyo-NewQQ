@@ -1199,11 +1199,11 @@ func GetDeveloperLog() bool {
 	return instance.Settings.DeveloperLog
 }
 
-// ComposeWebUIURL 组合webui的完整访问地址
+// ComposeWebUIURL 组合本地/内网 webui 的完整访问地址
 // 参数 useBackupPort 控制是否使用备用端口
+// 主机固定 127.0.0.1：server_dir 是 SSL 域名目录配置（默认 <YOUR_SERVER_DIR> 占位），
+// 不能当本机主机名用；公网地址走 ComposeWebUIURLv2
 func ComposeWebUIURL(useBackupPort bool) string {
-	serverDir := GetServer_dir()
-
 	var port string
 	if useBackupPort {
 		port = GetBackupPort()
@@ -1218,7 +1218,7 @@ func ComposeWebUIURL(useBackupPort bool) string {
 	}
 
 	// 组合出完整的URL
-	return fmt.Sprintf("%s://%s:%s/webui", protocol, serverDir, port)
+	return fmt.Sprintf("%s://%s:%s/webui", protocol, "127.0.0.1", port)
 }
 
 // ComposeWebUIURLv2 组合webui的完整访问地址

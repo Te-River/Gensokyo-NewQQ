@@ -108,8 +108,8 @@ func wsHandler(api openapi.OpenAPI, apiV2 openapi.OpenAPI, p *Processor.Processo
 		API:   api,
 		APIv2: apiV2,
 	}
-	// 将此客户端添加到Processor的WsServerClients列表中
-	p.WsServerClients = append(p.WsServerClients, client)
+	// 将此客户端注册到Processor的正向WS客户端列表（写侧加锁）
+	p.AddWsServerClient(client)
 
 	// 获取botID
 
@@ -135,13 +135,8 @@ func wsHandler(api openapi.OpenAPI, apiV2 openapi.OpenAPI, p *Processor.Processo
 
 	// 在defer语句之前运行
 	defer func() {
-		// 移除客户端从WsServerClients
-		for i, wsClient := range p.WsServerClients {
-			if wsClient == client {
-				p.WsServerClients = append(p.WsServerClients[:i], p.WsServerClients[i+1:]...)
-				break
-			}
-		}
+		// 移除客户端从正向WS客户端列表（写侧加锁）
+		p.RemoveWsServerClient(client)
 	}()
 	//退出时候的清理
 	defer conn.Close()
