@@ -507,6 +507,8 @@ func SendFoundItemsGroup(ctx context.Context, groupOpenID, messageText string, f
 		msgseq := nextMappingSeq(messageID)
 		reply := generateGroupMessage(messageID, eventID, nil, messageText, msgseq, apiv2, groupOpenID)
 		if gm, ok := reply.(*dto.MessageToCreate); ok {
+			// 纯文本路 @ 渲染（[CQ:at]→<@OpenID>、@all→tag）：md/card 分支随后清空 Content，幂等安全
+			gm.Content = resolvePlainTextAtMentions(gm.Content)
 			gm.Timestamp = time.Now().Unix()
 			applyGroupMarkdownKeyboard(gm, foundItems, apiv2)
 			applyGroupCard(gm, foundItems)
@@ -524,8 +526,9 @@ func SendFoundItemsGroup(ctx context.Context, groupOpenID, messageText string, f
 
 	// 纯卡片（无文本）
 	if cardItems, ok := foundItems["card"]; ok && len(cardItems) > 0 {
+		// 无论构建成败先删除：残留 card 会进媒体循环发出空 POST（40011021）
+		delete(foundItems, "card")
 		if gm := buildGroupCard(cardItems[0], messageID, eventID); gm != nil {
-			delete(foundItems, "card")
 			resp, err := postGroupMessageWithEventIDFallback(ctx, apiv2, groupOpenID, gm)
 			if resp != nil && resp.Message != nil {
 				lastID = resp.Message.ID
@@ -534,6 +537,8 @@ func SendFoundItemsGroup(ctx context.Context, groupOpenID, messageText string, f
 			if err != nil {
 				return lastID, err
 			}
+		} else {
+			mylog.Printf("[outbound] card 载荷无效（JSON 损坏或缺 pic/url），跳过发送: %s", cardItems[0])
 		}
 	}
 
@@ -661,6 +666,9 @@ func SendFoundItemsPrivate(ctx context.Context, userOpenID, messageText string, 
 		msgseq := nextMappingSeq(messageID)
 		reply := generatePrivateMessage(messageID, eventID, nil, messageText, msgseq, apiv2, userOpenID)
 		if gm, ok := reply.(*dto.MessageToCreate); ok {
+			// 纯文本路 @ 渲染：[CQ:at,qq=all] 已在函数入口剥离（C2C 不产出 @全体 tag），
+			// 此处只渲染数字 @；md/card 分支随后清空 Content，幂等安全
+			gm.Content = resolvePlainTextAtMentions(gm.Content)
 			gm.Timestamp = time.Now().Unix()
 			applyPrivateMarkdownKeyboard(gm, foundItems, userOpenID, apiv2)
 			// 图文卡片：msg_type=8（官方 2026-10-28 起单聊支持，payload 与群聊 tuwen 等价）
@@ -688,9 +696,10 @@ func SendFoundItemsPrivate(ctx context.Context, userOpenID, messageText string, 
 
 	// 纯卡片（无文本）：msg_type=8（官方 2026-10-28 起单聊支持）
 	if cardItems, ok := foundItems["card"]; ok && len(cardItems) > 0 {
+		// 无论构建成败先删除：残留 card 会进媒体循环发出空 POST（40011021）
+		delete(foundItems, "card")
 		if gm := buildGroupCard(cardItems[0], messageID, eventID); gm != nil {
 			applyWakeup(gm, wakeup)
-			delete(foundItems, "card")
 			resp, err := postC2CMessageWithEventIDFallback(ctx, apiv2, userOpenID, gm)
 			if resp != nil && resp.Message != nil {
 				lastID = resp.Message.ID
@@ -698,6 +707,8 @@ func SendFoundItemsPrivate(ctx context.Context, userOpenID, messageText string, 
 			if err != nil {
 				return lastID, err
 			}
+		} else {
+			mylog.Printf("[outbound] card 载荷无效（JSON 损坏或缺 pic/url），跳过发送: %s", cardItems[0])
 		}
 	}
 
@@ -1004,13 +1015,38 @@ func applyPrivateMarkdownKeyboard(gm *dto.MessageToCreate, foundItems map[string
 	}
 }
 
+// parseCardFields 把卡片 JSON 解析为扁平字段表，支持两种形态：
+//  1. 扁平语法 {"title":...,"desc":...,"pic":...,"url":...}（原样）；
+//  2. 嵌套形态 {"data":"<JSON 对象串>"}（new 解析链 cqparse.resolveCard 对
+//     [CQ:card,data={...}] 的产物）：嵌套字段并入顶层，已有顶层键优先。
+func parseCardFields(cardJSON string) (map[string]string, bool) {
+	var cardData map[string]string
+	if err := json.Unmarshal([]byte(cardJSON), &cardData); err != nil {
+		return nil, false
+	}
+	if raw := cardData["data"]; raw != "" {
+		var nested map[string]string
+		if err := json.Unmarshal([]byte(raw), &nested); err == nil {
+			for k, v := range nested {
+				if _, exists := cardData[k]; !exists {
+					cardData[k] = v
+				}
+			}
+		}
+	}
+	return cardData, true
+}
+
 func applyGroupCard(gm *dto.MessageToCreate, foundItems map[string][]string) {
 	cardItems, ok := foundItems["card"]
 	if !ok || len(cardItems) == 0 || gm.MsgType == 2 {
 		return
 	}
-	var cardData map[string]string
-	if err := json.Unmarshal([]byte(cardItems[0]), &cardData); err != nil {
+	cardData, ok := parseCardFields(cardItems[0])
+	if !ok {
+		// 解析失败同样删除：否则残留 card 进媒体循环发空 POST（与纯卡片分支同害）
+		delete(foundItems, "card")
+		mylog.Printf("[outbound] card 载荷 JSON 损坏，已丢弃: %s", cardItems[0])
 		return
 	}
 	if cardData["pic"] == "" || cardData["url"] == "" {
@@ -1032,8 +1068,8 @@ func applyGroupCard(gm *dto.MessageToCreate, foundItems map[string][]string) {
 }
 
 func buildGroupCard(cardJSON, messageID, eventID string) *dto.MessageToCreate {
-	var cardData map[string]string
-	if err := json.Unmarshal([]byte(cardJSON), &cardData); err != nil {
+	cardData, ok := parseCardFields(cardJSON)
+	if !ok {
 		return nil
 	}
 	if cardData["pic"] == "" || cardData["url"] == "" {

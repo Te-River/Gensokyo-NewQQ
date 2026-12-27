@@ -2570,9 +2570,11 @@ func ConvertMapToJSONString(m map[string]interface{}) (string, error) {
 }
 
 // unwrapNestedMarkdown 尝试从可能的嵌套/非标准 JSON 中提取 markdown 字段。
-// 处理两种场景：
+// 处理三种场景：
 //  1. 双层包装 {"markdown":{"markdown":{"content":"..."}}} → 取内层 markdown
 //  2. 顶层 content 为字符串 {"content":"markdown text"} → 降级视为 markdown content
+//  3. 顶层无 markdown/content 时沿 "data" 链下钻（{"data":{"data":{...}}}，
+//     深度上限 5 层防环），在每层重新尝试场景 1/2 的提取
 //
 // 返回提取到的 mdFields 和 true，或零值和 false（无需解包 / 解包失败）。
 func unwrapNestedMarkdown(raw []byte) (struct {
@@ -2587,24 +2589,43 @@ func unwrapNestedMarkdown(raw []byte) (struct {
 	}
 	var zero mdFields
 
-	s := string(raw)
-	// 场景1: 检查顶层 "markdown" 键
-	if md := gjson.Get(s, "markdown"); md.Exists() && md.Type == gjson.JSON {
-		var inner mdFields
-		// 先尝试直接解析为 markdown 内容（{"content":"..."}/{"custom_template_id":"..."}）
-		if err := json.Unmarshal([]byte(md.Raw), &inner); err == nil && (inner.Content != "" || inner.CustomTemplateID != nil) {
-			return inner, true
-		}
-		// 若失败，检查是否双层包装 {"markdown":{"markdown":{...}}}
-		if nested := gjson.Get(md.Raw, "markdown"); nested.Exists() && nested.Type == gjson.JSON {
-			if err := json.Unmarshal([]byte(nested.Raw), &inner); err == nil && (inner.Content != "" || inner.CustomTemplateID != nil) {
+	// extractOnce 对单层 JSON 尝试提取：markdown 键（含双层包装）优先，其次顶层 content 字符串
+	extractOnce := func(s string) (mdFields, bool) {
+		if md := gjson.Get(s, "markdown"); md.Exists() && md.Type == gjson.JSON {
+			var inner mdFields
+			// 先尝试直接解析为 markdown 内容（{"content":"..."}/{"custom_template_id":"..."}）
+			if err := json.Unmarshal([]byte(md.Raw), &inner); err == nil && (inner.Content != "" || inner.CustomTemplateID != nil) {
 				return inner, true
 			}
+			// 若失败，检查是否双层包装 {"markdown":{"markdown":{...}}}
+			if nested := gjson.Get(md.Raw, "markdown"); nested.Exists() && nested.Type == gjson.JSON {
+				if err := json.Unmarshal([]byte(nested.Raw), &inner); err == nil && (inner.Content != "" || inner.CustomTemplateID != nil) {
+					return inner, true
+				}
+			}
 		}
+		// 顶层无 "markdown" 但有 "content" 字符串 → 降级视为 markdown content
+		if c := gjson.Get(s, "content"); c.Exists() && c.Type == gjson.String {
+			return mdFields{Content: c.String()}, true
+		}
+		return zero, false
 	}
-	// 场景2: 顶层无 "markdown" 但有 "content" 字符串 → 降级视为 markdown content
-	if c := gjson.Get(s, "content"); c.Exists() && c.Type == gjson.String {
-		return mdFields{Content: c.String()}, true
+
+	s := string(raw)
+	if inner, ok := extractOnce(s); ok {
+		return inner, true
+	}
+	// 场景3: 顶层提取失败 → 沿 data 链下钻（每层重新提取），上限 5 层防环
+	cur := s
+	for i := 0; i < 5; i++ {
+		d := gjson.Get(cur, "data")
+		if !d.Exists() || d.Type != gjson.JSON {
+			break
+		}
+		cur = d.Raw
+		if inner, ok := extractOnce(cur); ok {
+			return inner, true
+		}
 	}
 	return zero, false
 }
