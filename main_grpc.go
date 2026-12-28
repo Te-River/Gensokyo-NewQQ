@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -14,11 +15,11 @@ import (
 	"google.golang.org/grpc"
 )
 
-// initLotusGrpc 初始化 gRPC 客户端或服务端（Lotus 模式）
-// 返回 true 表示已使用 gRPC（路由 /getid 不应注册 HTTP handler）
-func initLotusGrpc(lotus bool, lotusGrpc bool, lotusGrpcPort int) bool {
+// initLotusGrpc 初始化 gRPC 客户端或服务端（Lotus 模式），返回关闭函数（未启用时返回 nil）。
+// 主进程模式的 Serve 在后台 goroutine 运行，不再阻塞调用方的启动序列。
+func initLotusGrpc(lotus bool, lotusGrpc bool, lotusGrpcPort int) func() {
 	if !lotusGrpc {
-		return false
+		return nil
 	}
 
 	if lotus {
@@ -32,6 +33,7 @@ func initLotusGrpc(lotus bool, lotusGrpc bool, lotusGrpcPort int) bool {
 				fmt.Printf("成功连接到GRPC服务器: %v\n", serverDir+":50051")
 			}
 			idmap.GrpcClient = proto.NewIDMapServiceClient(conn)
+			return func() { _ = conn.Close() }
 		}
 	} else {
 		// Lotus 主进程模式：初始化 gRPC 服务端
@@ -44,9 +46,12 @@ func initLotusGrpc(lotus bool, lotusGrpc bool, lotusGrpcPort int) bool {
 		proto.RegisterIDMapServiceServer(grpcServer, &idmap.Server{})
 
 		log.Println("Starting gRPC server on port :" + strconv.Itoa(lotusGrpcPort))
-		if err := grpcServer.Serve(lis); err != nil {
-			log.Fatalf("failed to serve: %v", err)
-		}
+		go func() {
+			if err := grpcServer.Serve(lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+				log.Printf("failed to serve: %v", err)
+			}
+		}()
+		return grpcServer.Stop
 	}
-	return true
+	return nil
 }

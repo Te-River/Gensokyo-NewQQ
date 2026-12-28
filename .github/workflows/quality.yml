@@ -1,0 +1,216 @@
+name: Quality Gate
+
+# 与 cross_compile.yml（PR 上的 go vet + go test + 多平台构建）互补，不重复其职责：
+# 本工作流负责 race / shuffle / -tags=small / 静态检查 / 依赖安全 / WebUI 前端与 API 测试 / 协议一致性。
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main, Pr-Edit]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # 占位 embed 目录：webui/dist 已入库，这里兜底防 checkout 缺文件
+  PLACEHOLDER_STEP: "true"
+
+jobs:
+  race:
+    name: Race detector (go test -race)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Create webui embed placeholders
+        run: |
+          mkdir -p webui/dist/css webui/dist/fonts webui/dist/icons webui/dist/js
+          touch webui/dist/placeholder.html \
+            webui/dist/css/placeholder.css \
+            webui/dist/fonts/placeholder.txt \
+            webui/dist/icons/placeholder.txt \
+            webui/dist/js/placeholder.js
+
+      - name: go test -race
+        run: go test -race ./... -count=1
+
+  shuffle-small:
+    name: Shuffle, -tags=small & module verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Create webui embed placeholders
+        run: |
+          mkdir -p webui/dist/css webui/dist/fonts webui/dist/icons webui/dist/js
+          touch webui/dist/placeholder.html \
+            webui/dist/css/placeholder.css \
+            webui/dist/fonts/placeholder.txt \
+            webui/dist/icons/placeholder.txt \
+            webui/dist/js/placeholder.js
+
+      - name: go test -shuffle=on
+        run: go test ./... -shuffle=on -count=1
+
+      - name: go test -tags=small
+        run: go test -tags=small ./... -count=1
+
+      - name: go build -tags=small
+        run: go build -tags=small ./...
+
+      - name: go mod verify
+        run: go mod verify
+
+      - name: botgo module tests
+        working-directory: botgo
+        run: go test ./... -count=1
+
+  static:
+    name: Static checks (gofmt on changed files / staticcheck advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      # 只门控「本次新增或基线已格式化」的 Go 文件：基线里既有的未格式化文件（历史债务）
+      # 不阻断本门禁，避免要求无关的大规模格式化。
+      - name: gofmt check on changed Go files
+        run: |
+          set -euo pipefail
+          base_ref="${{ github.base_ref || 'main' }}"
+          base="origin/${base_ref}"
+          if [ "$base_ref" != "main" ] && [ "${{ github.event_name }}" = "push" ]; then
+            base="origin/main"
+          fi
+          git fetch --no-tags origin "${base#origin/}" || true
+          if git rev-parse --verify "$base^{commit}" >/dev/null 2>&1; then
+            files=$(git diff --name-only --diff-filter=ACMR "$base...HEAD" -- '*.go' | grep -v '/webui/dist/' || true)
+          else
+            files=$(git ls-files '*.go' | grep -v '/webui/dist/' || true)
+          fi
+          bad=""
+          for f in $files; do
+            [ -f "$f" ] || continue
+            if git cat-file -e "$base:$f" 2>/dev/null; then
+              # 基线版本本身未格式化 → 历史债务，放行
+              if [ -n "$(git show "$base:$f" | gofmt -l)" ]; then
+                continue
+              fi
+            fi
+            if [ -n "$(gofmt -l "$f")" ]; then
+              bad="$bad $f"
+            fi
+          done
+          if [ -n "$bad" ]; then
+            echo "gofmt required on:"; echo $bad; exit 1
+          fi
+
+      - name: staticcheck (advisory, pinned)
+        continue-on-error: true
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@v0.6.1
+          "$(go env GOPATH)/bin/staticcheck" ./wsclient/... ./webui/... ./server/... ./internal/... ./Processor/... ./config/... 2>&1 | tail -80
+
+  security:
+    name: Dependency vulnerability scan (govulncheck)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Run govulncheck
+        uses: golang/govulncheck-action@v1
+        with:
+          go-package: ./...
+
+  webui:
+    name: WebUI automation (zero-build frontend)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Create webui embed placeholders
+        run: |
+          mkdir -p webui/dist/css webui/dist/fonts webui/dist/icons webui/dist/js
+          touch webui/dist/placeholder.html \
+            webui/dist/css/placeholder.css \
+            webui/dist/fonts/placeholder.txt \
+            webui/dist/icons/placeholder.txt \
+            webui/dist/js/placeholder.js
+
+      - name: WebUI + server API tests (auth / csrf / sessions / audit / rate limit / webhook)
+        run: go test ./webui/... ./server/... -count=1
+
+      - name: Frontend ESM syntax check (zero-build, no bundler)
+        run: |
+          set -euo pipefail
+          for f in $(find webui/dist/js -name '*.js'); do
+            node --input-type=module --check < "$f"
+          done
+
+  protocol-consistency:
+    name: Protocol contract samples (Go side)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Create webui embed placeholders
+        run: |
+          mkdir -p webui/dist/css webui/dist/fonts webui/dist/icons webui/dist/js
+          touch webui/dist/placeholder.html \
+            webui/dist/css/placeholder.css \
+            webui/dist/fonts/placeholder.txt \
+            webui/dist/icons/placeholder.txt \
+            webui/dist/js/placeholder.js
+
+      - name: Shared protocol fixtures (CQ / receipts / config schema v2 / error codes)
+        run: go test ./protocol/... ./internal/domain/message/... ./adapter/onebot/... ./internal/infrastructure/config/... -count=1
+
+      - name: Config schema v2 migration contract
+        run: go test ./internal/infrastructure/config/... -run 'Migrate|Schema|Contract|V2' -count=1

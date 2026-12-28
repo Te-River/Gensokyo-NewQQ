@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "source": "internal/infrastructure/config/migrator.go:93 v2KeyRenames（冻结，勿增删）",
+  "renames": [
+    { "old": "record_sampleRate", "new": "record_sample_rate" },
+    { "old": "record_bitRate", "new": "record_bit_rate" },
+    { "old": "No_White_Response", "new": "no_white_response" },
+    { "old": "AMsgRetryAsPMsg_Count", "new": "a_msg_retry_as_p_msg_count" },
+    { "old": "enableChangeWord", "new": "enable_change_word" },
+    { "old": "defaultChangeWord", "new": "default_change_word" },
+    { "old": "t_COS_BUCKETNAME", "new": "t_cos_bucket_name" },
+    { "old": "t_COS_REGION", "new": "t_cos_region" },
+    { "old": "t_COS_SECRETID", "new": "t_cos_secret_id" },
+    { "old": "t_COS_SECRETKEY", "new": "t_cos_secret_key" },
+    { "old": "b_BOS_BUCKETNAME", "new": "b_bos_bucket_name" },
+    { "old": "b_BCE_AK", "new": "b_bce_ak" },
+    { "old": "b_BCE_SK", "new": "b_bce_sk" },
+    { "old": "a_OSS_EndPoint", "new": "a_oss_endpoint" },
+    { "old": "a_OSS_BucketName", "new": "a_oss_bucket_name" },
+    { "old": "a_OSS_AccessKeyId", "new": "a_oss_access_key_id" },
+    { "old": "a_OSS_AccessKeySecret", "new": "a_oss_access_key_secret" },
+    { "old": "whiteList", "new": "white_list" }
+  ]
+}

@@ -2,6 +2,7 @@ package webui
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/hoshinonyaruko/gensokyo/buildinfo"
@@ -15,6 +16,12 @@ import (
 // main 注入的 provider（反向 WS = wsclient.WebSocketClient，正向 WS = Processor.WsServerClients）。
 // 新端点错误体统一 {"code","message"}；既有端点错误体保持 {"error":...} 不动。
 
+// SessionStats 是单条会话的累计计数与最近消息时间。
+type SessionStats struct {
+	Sent, Received, SendFailures, Dropped, ReconnectAttempts uint64
+	LastMessageAt                                            time.Time
+}
+
 // SessionView 是 provider 返回的单条会话只读快照。
 // ID 由数据源自行计算（反向 sha256(urlStr)、正向 sha256(remoteAddr)，各取前 16 hex）。
 type SessionView struct {
@@ -25,14 +32,18 @@ type SessionView struct {
 	BotID        uint64
 	Connected    bool
 	Reconnecting bool
+	State        string
+	LastError    string
+	Stats        SessionStats
 }
 
 // SessionProvider 聚合反向/正向 WS 会话状态，由 main 经 SetSessionProvider 注入。
 type SessionProvider interface {
 	Sessions() []SessionView
-	// Kill 断开指定 ID 的会话，未知 ID 返回 false。
-	// 反向 WS 断开后不会自动重连（closed 守卫），需重启进程恢复。
+	// Kill 断开指定 ID 的会话（反向 WS：暂停自动重连；正向 WS：关闭连接），未知 ID 返回 false。
 	Kill(id string) bool
+	// Reconnect 重新连接指定 ID 的反向 WS 会话；found=false 表示 ID 不存在，err 为连接失败原因。
+	Reconnect(id string) (found bool, err error)
 }
 
 var sessionProvider SessionProvider
@@ -83,6 +94,21 @@ func HandleDevicesRequest(c *gin.Context) {
 	})
 }
 
+// sessionStatsJSON 装配会话统计字段；LastMessageAt 为零值时省略（无历史消息）。
+func sessionStatsJSON(s SessionStats) gin.H {
+	out := gin.H{
+		"sent":               s.Sent,
+		"received":           s.Received,
+		"send_failures":      s.SendFailures,
+		"dropped":            s.Dropped,
+		"reconnect_attempts": s.ReconnectAttempts,
+	}
+	if !s.LastMessageAt.IsZero() {
+		out["last_message_at"] = s.LastMessageAt.UTC().Format(time.RFC3339)
+	}
+	return out
+}
+
 // HandleSessionsRequest GET /webui/api/{uin}/sessions — 反向/正向 WS 会话列表，空列表返回 []。
 // 正向 HTTP API 为无状态请求/响应、无会话实体，不枚举。
 func HandleSessionsRequest(c *gin.Context) {
@@ -96,40 +122,70 @@ func HandleSessionsRequest(c *gin.Context) {
 	views := sessionProvider.Sessions()
 	sessions := make([]gin.H, 0, len(views))
 	for _, v := range views {
-		if v.Kind == "forward_ws" {
-			// 正向 WS 在列表即 connected（断开时自动移除），无重连概念
-			sessions = append(sessions, gin.H{
-				"id":          v.ID,
-				"kind":        v.Kind,
-				"remote_addr": v.RemoteAddr,
-				"connected":   v.Connected,
-			})
-			continue
+		entry := gin.H{
+			"id":         v.ID,
+			"kind":       v.Kind,
+			"connected":  v.Connected,
+			"state":      v.State,
+			"last_error": v.LastError,
+			"stats":      sessionStatsJSON(v.Stats),
 		}
-		sessions = append(sessions, gin.H{
-			"id":           v.ID,
-			"kind":         v.Kind,
-			"endpoint":     v.Endpoint,
-			"bot_id":       v.BotID,
-			"connected":    v.Connected,
-			"reconnecting": v.Reconnecting,
-		})
+		if v.Kind == "forward_ws" {
+			// 正向 WS 在列表即 connected（断开时自动移除），无重连/重连次数概念
+			entry["remote_addr"] = v.RemoteAddr
+		} else {
+			entry["endpoint"] = v.Endpoint
+			entry["bot_id"] = v.BotID
+			entry["reconnecting"] = v.Reconnecting
+		}
+		sessions = append(sessions, entry)
 	}
 	c.JSON(http.StatusOK, gin.H{"sessions": sessions})
 }
 
 // HandleSessionDelete DELETE /webui/api/{uin}/sessions/{id} — 断开会话。
-// 反向 WS 断开后不会自动重连，需重启进程恢复；未知 ID 回 404。
+// 反向 WS 断开后暂停自动重连；未知 ID 回 404。
 func HandleSessionDelete(c *gin.Context, id string) {
 	defer recoverJSON500(c)
+	ip := c.ClientIP()
 
 	if sessionProvider == nil {
+		Audit(ip, "session_disconnect", id, "provider unavailable")
 		writeJSONError(c, http.StatusInternalServerError, "session provider not available")
 		return
 	}
 	if !sessionProvider.Kill(id) {
+		Audit(ip, "session_disconnect", id, "not_found")
 		writeJSONError(c, http.StatusNotFound, "session not found")
 		return
 	}
+	Audit(ip, "session_disconnect", id, "ok")
 	c.Status(http.StatusNoContent)
+}
+
+// HandleSessionReconnect POST /webui/api/{uin}/sessions/{id}/reconnect — 重新连接反向 WS 会话。
+// 未知 ID 回 404；provider 返回连接错误回 400。
+func HandleSessionReconnect(c *gin.Context, id string) {
+	defer recoverJSON500(c)
+	ip := c.ClientIP()
+
+	if sessionProvider == nil {
+		Audit(ip, "session_reconnect", id, "provider unavailable")
+		writeJSONError(c, http.StatusInternalServerError, "session provider not available")
+		return
+	}
+	found, err := sessionProvider.Reconnect(id)
+	if !found {
+		Audit(ip, "session_reconnect", id, "not_found")
+		writeJSONError(c, http.StatusNotFound, "session not found")
+		return
+	}
+	if err != nil {
+		// 内部错误文案（如未导出 sentinel）不直接回给前端，仅记审计
+		Audit(ip, "session_reconnect", id, "error")
+		writeJSONError(c, http.StatusBadRequest, "session cannot be reconnected")
+		return
+	}
+	Audit(ip, "session_reconnect", id, "ok")
+	c.JSON(http.StatusOK, gin.H{"code": 0, "message": "reconnecting"})
 }

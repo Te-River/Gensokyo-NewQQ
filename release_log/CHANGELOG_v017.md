@@ -6,6 +6,52 @@
 
 ## ✨ 新功能 / 变更
 
+### WebSocket 生命周期统一重构 + 正反向会话统一管理（P0-1，2026-12-28）
+
+`wsclient/ws.go` 整体重写为显式状态机（`connecting/connected/reconnecting/disconnected/failed/closed`），并新增统一会话管理器 `wsclient.Default`（`wsclient/manager.go`）：
+
+- **修改**：`WebSocketClient` 全部共享状态受锁/原子保护（移除无锁 `sendFailures`）；单一写 goroutine + 10s 写超时 + 有界待重发缓冲（1024 条，超限丢最旧计 `Dropped`，重连后按 FIFO 补发**原始已序列化字节**，不再被重封装成 `{"message": ...}` 改变协议结构）；有界收包 worker 池（8 worker / 256 缓冲）；指数退避重连（base 1s ×2 封顶 30s，±20% 抖动，可被 Close/Disconnect 立即取消，拨号用 `DialContext`）；重连次数耗尽落 `StateFailed` + `LastError`（不再卡死 `Reconnecting`，`ReconnectNow()` 重置计数）；断线自动重连次数沿用 `reconnect_times`（模板 100），`launch_reconnect_times` 仅用于首连；新增 `Disconnect()`（暂停自动重连，可 `ReconnectNow()` 恢复）与 `Manager.{List,Disconnect,Reconnect,CloseAll}`；`SendMessage` 写队列满时非阻塞返回 `ErrSendQueueFull` 并计 `Dropped`；心跳字段全部真实（`interval`=真实间隔毫秒、`online`=真实连接态、`packet_*`/`disconnect_times`/`lost_times` 取真实统计，移除硬编码 34933/8513）；新增 Ping/Pong 保活与读 deadline（心跳超时计 `HeartbeatFailures` 并重连）；`Close()` 幂等并等待全部 goroutine 退出
+- **正向 WS**：`server/wsserver.go` 的 `WebSocketServerClient` 实现 `wsclient.ManagedSession` 并注册到统一管理器（Kind=`forward_ws`）；写路径拆分 `writeMu`（`Close()` 不再被 10s 阻塞写拖住）；读 deadline 60s + 30s Ping；action 处理改为有界并发（信号量 32）；Origin 校验改为精确同源/精确 `server_dir` host 比较（拒绝 `localhost.evil.com` 等前缀伪造），回环代理可经 `X-Forwarded-Host` 放行；token 错误日志不再打印请求头/明文 token
+- **影响**：WS 心跳 `stat` 由伪常量变为真实值（键名/类型不变）；对不回 Pong 的客户端会按心跳超时重连
+- **测试**：`wsclient/lifecycle_test.go`、`wsclient/manager_test.go`、`server/wsserver_origin_test.go`
+
+### 启动/关闭流程重构：Processor 单例、/healthz 与 /readyz 语义分离、优雅关闭编排（P0-2，2026-12-28）
+
+- **修改**：`main.go` 中 `Processor` 全进程只创建一次（`NewProcessorV2` 单点），dial 完成后经 `SetReverseClients()` 更新反向 WS 列表（不再重建 Processor 导致既有正向 WS 客户端脱管）；processor 在 idmap/botstats/`handlers.BotID`/intent handler 全部就绪后才发布（发布前 webhook 路由 503 `not ready`、正向 WS 路由 503 `processor not ready`，避免启动窗口事件被 ACK 后丢弃）；`/healthz`（liveness，恒 200）与 `/readyz`（就绪判定：`startup_not_complete` / `qq_init_failed` / `qq_login_failed` / `qq_api_not_ready` / `processor_not_ready` / `shutting_down`，未就绪 503 + `reasons`）不再挂 `uploadAuth`；QQ `token.InitToken` 失败、`apiV2.WS` 失败、`api.Me` 失败不再 `log.Fatalln` 杀掉进程——WebUI/HTTP 继续运行，`/readyz` 报告原因；反向 WS dial 改为后台 goroutine（不阻塞信号处理与就绪）；信号（SIGINT/SIGTERM）提前注册；`DELETE /webui/api/{uin}/process` 走统一 `shutdownCh`（202 accepted，不再 `os.Exit(0)`）；关闭序列（幂等 + 45s watchdog）：readyz→503 → 停 watcher → 停 echo 清理 → webhook 排空(≤5s) → `wsclient.Default.CloseAll()` → HTTP 全部 server `Shutdown` → 停 gRPC → 关 DB；HTTP 监听改为同步 `net.Listen` 先绑定（端口冲突 fail-fast，运行期错误才触发优雅关闭）；`initLotusGrpc` 改为可停止（`Serve` 入 goroutine）；`tidyConfig` 走 `config.ConfigPath()`
+- **CLI**：新增 `-check-config`（只读校验，输出问题/警告/未知键，退出码 0/1）、`-config-backup`、`-config-restore <name>`、`-config-diff <file>`
+- **测试**：`main_lifecycle_test.go`（配置检查/备份恢复差分助手、readyz 各原因码、路由守卫、会话 provider、shutdown 触发器、X-Forwarded-For 不可伪造 IP）
+
+### 消息可靠性：Webhook 同步入队 ACK、去重、有界 worker 池、死信（P0-3，2026-12-28）
+
+- **修改**：`server/webhook.go` 在回 `{"op":12}` ACK **之前**同步非阻塞入队（队列满/关闭返回 503 让 QQ 平台重试，不再「丢弃但回 200」）；按事件 ID 去重（TTL 10 分钟、上限 10000，未成功入队不留占位——去重占位与入队在临界区内完成）；8 worker 有界池 + 按群/作者 session 分区保序（复用 `internal/application/queue`，修复其 Close/Enqueue 竞态）；处理失败不盲目重试（避免非幂等副作用重复），写入有界死信表（100 条）；`Stats()`/`DeadLetters()` 真实统计接入 `/metrics`（`gensokyo_webhook_*`）；`Close()` 幂等并最多等 5s 排空
+- **非幂等出站重试保护**：`outbound.DeliveryPolicy.RetrySafe`（默认 false）控制 `OutboundService.Send` 是否允许超时重试；旧链 `postGroupMessageWithRetry`/`postC2CMessageWithRetry` 重试复用同一 `msg_id`+`msg_seq` 且仅被动消息可重试；富媒体（清空 EventID 后无去重凭据）超时不再重试
+- **测试**：`server/webhook_reliability_test.go`、`internal/application/queue/queue_test.go`、`internal/application/outbound/service_test.go`、`handlers/send_group_msg_test.go`
+
+### 配置管理加固：YAML 安全检查、迁移嵌套校验、热重载保护、备份/恢复/差异预览（P1-2，2026-12-28）
+
+- **修改**：新增 `internal/infrastructure/config/yamlcheck.go`（`Check/CheckFile/CheckReport`：重复键——显式/merge 源冲突阻断、显式覆盖 merge 仅警告；非标准 tag；alias 环/展开预算 1000；嵌套深度 64；未知键只告警；版本提示），阻断性问题接入 `SaveConfigContent`/`BuildSnapshot`/`LoadConfig`/`MigrateFile`（启动仍容忍 `arch_mode` 等未知键）；修复迁移手术嵌套 mapping 长度/Kind 校验缺失（`migrate_surgery.go`）并限制改名范围仅 `settings` 直接键与 `visual_prefixs` 子项（`migrator.go`）；`config.LoadConfig` 热重载先校验临时结构、失败保留旧实例；新增 `SetConfigPath/ConfigPath` 统一删除/模板/备份路径（`DeleteConfig`、`CreateAndWriteConfigTemp` 不再取 exe 目录或硬编码）；新增 `backup.go`（`BackupFile/ListBackups/RestoreBackup`，保留 10 份、恢复前校验+备份、原子写 0600）、`diff.go`（`DiffConfig`，限 512KiB/2000 行）；`ValidateSemantic` 新增公网 WebUI 强凭证强制（公网 `server_dir` + WebUI 启用且用户名空/口令 <8 位 → 校验错误；私有 IP/占位符/未启用不受影响）
+- **测试**：`yamlcheck_test.go`、`backup_test.go`、`diff_test.go`、`migrate_nested_test.go`、`watcher_reload_test.go`、`validator_test.go`
+
+### WebUI 安全加固与功能完善（P1-4，2026-12-28）
+
+- **修改**：登录失败限流（IP 滑动窗口 5 次/5 分钟 → 429 + Retry-After）、凭据常量时间比较（SHA-256 定长化）、输入长度上限、登录响应不再回传 cookie 值；Cookie 加 `HttpOnly`/`SameSite=Lax`/`Secure`（TLS 或 `X-Forwarded-Proto: https`）；CSRF 双提交（`csrf_token` cookie + `X-CSRF-Token` 头，`webui/dist/js/api.js` 自动附带）与同源校验（回环代理可经 `X-Forwarded-Host`）；`POST /webui/api/logout`、`POST /webui/api/sessions/revoke-all`（返回 `revoked`/`active_cookies` 并轮换 CSRF）、`GET /webui/api/{uin}/audit`、`POST /webui/api/{uin}/sessions/{id}/reconnect`；配置备份/恢复/差异预览端点（`GET|POST .../config/backups`、`POST .../config/restore`、`POST .../config/preview`）；管理审计环形缓冲（500 条，字段 ≤128 rune，用户名/目标脱敏）；消息发送限流（20/min 突发 5）；API 请求体 1MiB 上限；静态路径穿越拒绝；上传端点请求体上限（10MiB+64KiB）与解码后大小检查；`gh` gin 不信任代理头（`SetTrustedProxies(nil)`，限流/审计 IP 不可用 `X-Forwarded-For` 伪造）；普通日志不再打印完整 openid/username；WebUI 消息发送改用 `handlers.SendFoundItemsPrivate/Group` 出站服务
+- **测试**：`webui/csrf_test.go`、`webui/security_test.go`、`webui/security_extra_test.go`、`webui/audit_test.go`、`webui/webui_auth_test.go`、`server/uploadpic_size_test.go`
+
+### 运行时性能与稳定性修复（2026-12-28）
+
+- **idmap 读快路径**：`storeIdentity`/`StoreMsgID` 已存在映射改走只读事务（`View`），消除每次 OpenID→虚拟 ID 查询的 bbolt 写事务 fsync（基线基准实测约 7.08 ms/op）
+- **echo 清理协程可退出**：`StopCleanupRoutine` 关闭 done 通道，goroutine 不再泄漏
+- **mylog 日志 WS 广播**：单 broadcaster fan-out（修复多连接竞争同一 `logChannel` 每条日志只到一个客户端 + 每连接 goroutine 永不退出的泄漏）；`CheckOrigin` 改为同源校验
+- **`get_status` 真实统计**：包收发/丢包/重连统计改为聚合 `wsclient.Default` 会话真实值
+- **CQ 序列化确定性**：`adapter/onebot/serializer.go` 多参数 CQ 段按键排序输出（Fuzz `FuzzSerializeStringRoundTrip` 发现：原 map 迭代序导致往返不幂等，也破坏 Go/Rust 逐字节契约）
+
+### 协议契约样本、性能基准、Fuzz 与 CI（P2，2026-12-28）
+
+- 新增 `protocol/` 包：`testdata/{cq_samples,action_receipt_samples,config_schema_v2,error_codes}.json` 作为 Go/Rust 共享契约样本 + `contract_test.go` 逐条断言；新增 `docs/Go-Rust契约一致性.md`、`docs/OneBot-V11-能力兼容矩阵.md`
+- 新增 `perf/bench_test.go`：16 项全链路基准（CQ 解析/序列化、Markdown 构建、事件上报、出站服务、idmap 双向查询、图片压缩、队列、WS 发送、WS 重连/断网恢复、配置快照、Webhook ACK、WebUI 首页/API），全部本地 Mock 离线
+- 新增 Fuzz：`internal/domain/message/fuzz_test.go`、`internal/infrastructure/config/fuzz_test.go`、`adapter/onebot/fuzz_test.go`
+- 新增 `.github/workflows/quality.yml`：Race Detector、shuffle、`-tags=small`、gofmt（仅门控新增/基线已格式化文件）、staticcheck（advisory，固定版本）、govulncheck、WebUI 测试 + 零构建前端 ESM 语法检查、协议契约测试
+
 ### 消息台持久会话历史：收发记录 + history 端点（2026-12-27）
 
 消息台不再「只发不收」：为每个联系人持久记录收发文本消息（bbolt，重启不丢），新增只读查询端点供前端 5s 轮询渲染对话流。
@@ -155,6 +201,23 @@ WebUI 后端新增 devices/sessions 只读端点与会话断开能力，删除�
 
 ## 🐛 修复
 
+### 稳定性缺陷修复清单（2026-12-28，对应上文各节）
+
+- `wsclient/ws.go`：`conn`/`sendFailures` 跨 goroutine 无锁访问（data race）；失败消息重封装为 `{"message": ...}` 改变协议结构；重连固定 sleep 5s 不可取消；重试耗尽后 `isReconnecting` 永不复位；心跳硬编码假数据（`packet_received:34933` 等）；无读写超时/Ping-Pong；入站消息每条无界建 goroutine；失败缓冲无上限；Close 不等待 goroutine
+- `server/wsserver.go`：Origin 校验前缀/包含匹配可绕（`http://localhost.evil.com`）；写锁内 10s 阻塞写拖住 Close；读无 deadline；token 错误日志打印完整请求头；action 无界 goroutine
+- `main.go`：dial 后重建 Processor 导致正向 WS 客户端脱管；`/healthz` 与 `/readyz` 同义；关闭流程遗漏 webhook/HTTP/gRPC/watcher 等；QQ 初始化失败 `Fatalln` 杀掉 WebUI；HTTP 监听失败不 fail-fast；`tidyConfig` 硬编码 `config.yml`
+- `server/webhook.go`：队列满静默丢弃仍回 200 ACK（丢消息）；每消息无界 goroutine；Close 直接关 channel 有 panic 风险且不排空；无去重/死信/统计
+- `internal/application/queue`：Close 与 Enqueue 竞态（send on closed channel）
+- `internal/application/outbound` + `handlers/send_*_msg.go`：非幂等发送超时自动重试（旧链每次重试递增 msgseq 使平台去重失效 → 重复发送）
+- `webui/api.go`：无登录限流/CSRF/注销/审计；cookie 无 `Secure`/`SameSite`；登录响应回传 cookie；凭据非恒时比较；`DELETE /process` 直接 `os.Exit(0)`；WebUI 消息裸调 API 未复用出站服务；审计字段未截断（可内存放大）；上传端点无大小限制
+- `config/config.go`：`DeleteConfig` 用 exe 目录而非统一配置路径；fastload 热重载失败可能覆盖有效配置
+- `internal/infrastructure/config`：迁移手术嵌套 mapping 长度/Kind 校验缺失、改名范围越权递归
+- `idmap/new_service.go`：`StoreUserID`/`StoreMsgID` 对已存在映射也走写事务 fsync（7ms/op → 读快路径）
+- `echo/echo.go`：`StopCleanupRoutine` 后清理 goroutine 永不退出
+- `mylog/mylog.go`：日志 WS 每连接 goroutine 泄漏 + 多连接竞争同一日志通道 + `CheckOrigin` 恒 true
+- `handlers/get_status.go`：包/连接统计恒 0（改用真实 WS 统计）
+- `adapter/onebot/serializer.go`：多参数 CQ 段按 map 迭代序输出、往返不幂等（Fuzz 发现）
+
 ### 主动消息频控日志的过期说法修正（2026-12-11）
 
 `lazymessage_id` 模式的主动消息日志仍写「群聊每月 4 次机会」，与 QQ 官方现行频控不符：
@@ -181,6 +244,13 @@ WebUI 后端新增 devices/sessions 只读端点与会话断开能力，删除�
 ---
 
 ## 📝 工程与文档变更
+
+### 文档与架构说明同步（2026-12-28）
+
+- 新增 [docs/OneBot-V11-能力兼容矩阵.md](../docs/OneBot-V11-能力兼容矩阵.md)（55 个注册 action 的真实实现/模拟回退/明确不支持/平台限制分类与证据）、[docs/Go-Rust契约一致性.md](../docs/Go-Rust契约一致性.md)（共享契约样本位置、schema v2 差异、未验证项如实标注）
+- `AGENTS.md` 增补：WS 统一状态机/管理器、`/healthz` 与 `/readyz`、`-check-config`/`-config-backup`/`-config-restore`/`-config-diff`、WebUI 安全语义（CSRF/限流/审计/登录 cookie）、配置校验与备份恢复
+- **破坏性/行为变化提示**：WebUI 除登录外的非 GET API 需携带 `X-CSRF-Token`（旧缓存页面需刷新）；登录响应不再返回 `cookie` 字段；`DELETE /api/{uin}/process` 返回 202 JSON 并由优雅关闭退出；`/healthz`、`/readyz` 不再要求 upload token；公网 `server_dir` + WebUI 启用时必须配置强凭证（启动/保存校验）
+- 性能基准与优化前后对照见交付报告（`reports/` 与 PR 描述）
 
 ### 40034105 排障文档（2026-12-11）
 

@@ -20,14 +20,41 @@ func init() {
 }
 
 func startCleanupRoutine() {
-	cleanupTicker = time.NewTicker(30 * time.Minute)
+	startCleanupLoop(30*time.Minute, "echo.cleanup", cleanupGlobalMaps)
+}
+
+// startCleanupLoop 启动可取消的清理协程（重复调用先停止旧协程）
+func startCleanupLoop(interval time.Duration, scope string, cleanup func()) {
+	cleanupMu.Lock()
+	defer cleanupMu.Unlock()
+	stopCleanupLocked()
+	done := make(chan struct{})
+	ticker := time.NewTicker(interval)
+	cleanupDone = done
+	cleanupTicker = ticker
 	go func() {
-		defer mylog.RecoverPanic("echo.cleanup")
+		defer mylog.RecoverPanic(scope)
 		for {
-			<-cleanupTicker.C
-			cleanupGlobalMaps()
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				cleanup()
+			}
 		}
 	}()
+}
+
+// stopCleanupLocked 通知清理协程退出并停止 ticker；调用方必须持有 cleanupMu
+func stopCleanupLocked() {
+	if cleanupDone != nil {
+		close(cleanupDone)
+		cleanupDone = nil
+	}
+	if cleanupTicker != nil {
+		cleanupTicker.Stop()
+		cleanupTicker = nil
+	}
 }
 
 func cleanupGlobalMaps() {
@@ -115,8 +142,9 @@ type globalMessageGroup struct {
 var (
 	globalSyncMapMsgid    sync.Map
 	globalReverseMapMsgid sync.Map // 用于存储反向键值对
+	cleanupMu             sync.Mutex
 	cleanupTicker         *time.Ticker
-	onceMsgid             sync.Once
+	cleanupDone           chan struct{}
 	// globalRefIdxMap 存储 消息ID → REFIDX（引用消息索引）映射，供出站 [CQ:reply] 引用时使用
 	globalRefIdxMap sync.Map
 )
@@ -457,36 +485,17 @@ func StoreRefIdxFromScene(msgID string, scene *dto.MessageScene) {
 
 // StartCleanupRoutine 启动定时清理函数，每5分钟清空 globalSyncMapMsgid 和 globalReverseMapMsgid
 func StartCleanupRoutine() {
-	onceMsgid.Do(func() {
-		cleanupTicker = time.NewTicker(5 * time.Minute)
-
-		// 启动一个协程执行清理操作
-		go func() {
-			defer mylog.RecoverPanic("echo.cleanup5m")
-			for range cleanupTicker.C {
-				fmt.Println("Starting cleanup...")
-
-				// 清空 sync.Map
-				globalSyncMapMsgid.Range(func(key, value interface{}) bool {
-					globalSyncMapMsgid.Delete(key)
-					return true
-				})
-
-				// 清空反向映射 sync.Map
-				globalReverseMapMsgid.Range(func(key, value interface{}) bool {
-					globalReverseMapMsgid.Delete(key)
-					return true
-				})
-
-				fmt.Println("Cleanup completed.")
-			}
-		}()
+	startCleanupLoop(5*time.Minute, "echo.cleanup5m", func() {
+		fmt.Println("Starting cleanup...")
+		cleanupSyncMap(&globalSyncMapMsgid)
+		cleanupSyncMap(&globalReverseMapMsgid)
+		fmt.Println("Cleanup completed.")
 	})
 }
 
-// StopCleanupRoutine 停止定时清理函数
+// StopCleanupRoutine 停止定时清理函数（可重复调用，停止后清理协程退出）
 func StopCleanupRoutine() {
-	if cleanupTicker != nil {
-		cleanupTicker.Stop()
-	}
+	cleanupMu.Lock()
+	defer cleanupMu.Unlock()
+	stopCleanupLocked()
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -30,8 +31,10 @@ const (
 var currentLevel = LogLevelInfo // 默认日志级别为 INFO
 
 type Client struct {
-	conn *websocket.Conn
-	send chan EnhancedLogEntry
+	conn      *websocket.Conn
+	send      chan EnhancedLogEntry
+	done      chan struct{}
+	closeOnce sync.Once
 }
 
 type MyLogAdapter struct {
@@ -422,6 +425,7 @@ func (adapter *MyLogAdapter) Sync() error {
 // 全局 WebSocket 客户端集合
 var wsClients = make(map[*Client]bool)
 var lock = sync.RWMutex{}
+var broadcasterOnce sync.Once
 
 type EnhancedLogEntry struct {
 	Time    string `json:"time"`
@@ -506,9 +510,44 @@ func LogChannel() chan EnhancedLogEntry {
 }
 
 var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool {
+	CheckOrigin: checkLogOrigin,
+}
+
+// checkLogOrigin 只放行空 Origin（非浏览器客户端）与同源 Origin，跨源拒绝升级。
+func checkLogOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
 		return true
-	},
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		fmt.Printf("拒绝非法 Origin 的日志 websocket 连接: host=%s\n", r.Host)
+		return false
+	}
+	if !strings.EqualFold(u.Host, r.Host) {
+		fmt.Printf("拒绝跨源日志 websocket 连接: origin=%s host=%s\n", u.Host, r.Host)
+		return false
+	}
+	return true
+}
+
+// startLogBroadcaster 进程内只启动一个广播协程，把 logChannel 的日志扇出给所有已注册客户端。
+func startLogBroadcaster() {
+	broadcasterOnce.Do(func() {
+		go func() {
+			for logEntry := range logChannel {
+				lock.RLock()
+				for client := range wsClients {
+					// 非阻塞写入：慢客户端的 send 队列满了直接丢帧
+					select {
+					case client.send <- logEntry:
+					default:
+					}
+				}
+				lock.RUnlock()
+			}
+		}()
+	})
 }
 
 func WsHandlerWithDependencies(c *gin.Context) {
@@ -518,40 +557,45 @@ func WsHandlerWithDependencies(c *gin.Context) {
 		return
 	}
 
-	client := &Client{conn: ws, send: make(chan EnhancedLogEntry)}
+	client := &Client{conn: ws, send: make(chan EnhancedLogEntry, 256), done: make(chan struct{})}
 
 	lock.Lock()
 	wsClients[client] = true
 	lock.Unlock()
+	startLogBroadcaster()
 
 	// 输出新的 WebSocket 客户端连接信息
 	fmt.Println("新的webui用户已连接!")
 
-	go client.writePump()
-	go client.readPump()
+	var pumps sync.WaitGroup
+	pumps.Add(2)
+	go func() {
+		defer pumps.Done()
+		client.writePump()
+	}()
+	go func() {
+		defer pumps.Done()
+		client.readPump()
+	}()
 
-	for logEntry := range LogChannel() {
-		lock.RLock()
-		// 去掉对wsClients长度的检查，已经在emitLog里面做了防阻塞处理
-		for client := range wsClients {
-			select {
-			case client.send <- logEntry:
-				// 成功发送日志到客户端
-			default:
-				// 客户端的send通道满了，可以选择断开客户端连接或者其他处理
-			}
-		}
-		lock.RUnlock()
-	}
+	// 连接结束时两个泵均已退出，handler 返回（不再持有任何日志消费循环）
+	<-client.done
+	pumps.Wait()
+}
+
+// close 幂等关闭客户端：移出广播集合、关闭连接并唤醒等待方
+func (c *Client) close() {
+	c.closeOnce.Do(func() {
+		lock.Lock()
+		delete(wsClients, c)
+		lock.Unlock()
+		_ = c.conn.Close()
+		close(c.done)
+	})
 }
 
 func (c *Client) readPump() {
-	defer func() {
-		lock.Lock()
-		delete(wsClients, c) // 从客户端集合中移除当前客户端
-		lock.Unlock()
-		c.conn.Close() // 关闭WebSocket连接
-	}()
+	defer c.close()
 
 	// 设置读取超时时间
 	c.conn.SetReadDeadline(time.Now().Add(60 * time.Second))
@@ -578,12 +622,7 @@ func (c *Client) readPump() {
 }
 
 func (c *Client) writePump() {
-	defer func() {
-		lock.Lock()
-		delete(wsClients, c) // 从客户端集合中移除当前客户端
-		lock.Unlock()
-		c.conn.Close() // 关闭WebSocket连接
-	}()
+	defer c.close()
 
 	// 设置心跳发送间隔
 	heartbeatTicker := time.NewTicker(10 * time.Second)
@@ -591,11 +630,9 @@ func (c *Client) writePump() {
 
 	for {
 		select {
-		case message, ok := <-c.send:
-			if !ok {
-				// 如果send通道已经关闭，那么直接退出
-				return
-			}
+		case <-c.done:
+			return
+		case message := <-c.send:
 			// 更新写入超时时间
 			c.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 			err := c.conn.WriteJSON(message)

@@ -34,6 +34,9 @@ type DeliveryPolicy struct {
 	Wakeup bool
 	// FallbackToPassive 主动失败时是否回退被动补发。
 	FallbackToPassive bool
+	// RetrySafe 该指令是否可安全重试（幂等或携带平台去重凭据：同一 msg_id + 同一 msg_seq）。
+	// 发送类消息默认 false：超时后无法确认是否已送达，自动重试可能造成重复发送。
+	RetrySafe bool
 }
 
 // OutboundCommand 一条完整的出站指令。

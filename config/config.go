@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	infraconfig "github.com/hoshinonyaruko/gensokyo/internal/infrastructure/config"
 	"github.com/hoshinonyaruko/gensokyo/structs"
 	"github.com/hoshinonyaruko/gensokyo/sys"
 	"github.com/hoshinonyaruko/gensokyo/template"
@@ -20,7 +21,24 @@ import (
 var (
 	instance *Config
 	mu       sync.RWMutex
+
+	configPathMu sync.RWMutex
+	configPath   = "config.yml"
 )
+
+// SetConfigPath 设置配置文件路径的单一真源。
+func SetConfigPath(p string) {
+	configPathMu.Lock()
+	configPath = p
+	configPathMu.Unlock()
+}
+
+// ConfigPath 返回当前配置文件路径。
+func ConfigPath() string {
+	configPathMu.RLock()
+	defer configPathMu.RUnlock()
+	return configPath
+}
 
 type Config struct {
 	Version  int              `yaml:"version"`
@@ -74,6 +92,11 @@ func LoadConfig(path string, fastload bool) (*Config, error) {
 	// 	}
 	// }
 
+	// 安全检查：重复键/非法 tag/alias 或深度超限/schema 语义问题阻断加载，保留当前有效实例
+	if report := infraconfig.Check(configData); !report.OK() {
+		return nil, report.Err()
+	}
+
 	// 尝试解析配置数据
 	conf := &Config{}
 	if err = yaml.Unmarshal(configData, conf); err != nil {
@@ -86,8 +109,14 @@ func LoadConfig(path string, fastload bool) (*Config, error) {
 			return nil, err
 		}
 	} else {
-		if isValidConfig(conf) {
-			//log.Printf("instance.Settings：%v", instance.Settings)
+		// 热重载：先完整校验临时结构，失败保留当前有效实例并返回错误
+		if !isValidConfig(conf) {
+			return nil, fmt.Errorf("config: 配置文件为空或缺少 version")
+		}
+		if err := infraconfig.Validate(infraconfig.ConfigDTO{Version: conf.Version, Settings: conf.Settings}); err != nil {
+			return nil, err
+		}
+		if instance != nil {
 			// 用现有的instance比对即将覆盖赋值的conf,用[]string返回配置发生了变化的配置项
 			changedFields := compareConfigChanges("Settings", instance.Settings, conf.Settings)
 			// 根据changedFields进行进一步的操作，在不支持热重载的字段实现自动重启
@@ -95,7 +124,7 @@ func LoadConfig(path string, fastload bool) (*Config, error) {
 				log.Printf("配置已变更的字段：%v", changedFields)
 				checkForRestart(changedFields) // 检查变更字段是否需要重启
 			}
-		} //conf为空时不对比
+		}
 	}
 
 	// 更新单例实例，即使它已经存在 更新前检查是否有效,vscode对文件的更新行为会触发2次文件变动
@@ -177,16 +206,18 @@ func checkForRestart(changedFields []string) {
 }
 
 func CreateAndWriteConfigTemp() error {
-	// 读取config.yml
-	configFile, err := os.ReadFile("config.yml")
+	configPath := ConfigPath()
+	// 读取当前配置
+	configFile, err := os.ReadFile(configPath)
 	if err != nil {
 		return err
 	}
 
 	// 获取当前日期
 	currentDate := time.Now().Format("2006-1-2")
-	// 重命名原始config.yml文件
-	err = os.Rename("config.yml", "config"+currentDate+".yml")
+	// 重命名原始配置文件为按日期命名的备份（与配置同目录）
+	backupPath := filepath.Join(filepath.Dir(configPath), "config"+currentDate+".yml")
+	err = os.Rename(configPath, backupPath)
 	if err != nil {
 		return err
 	}
@@ -197,8 +228,8 @@ func CreateAndWriteConfigTemp() error {
 		return err
 	}
 
-	// 创建config_temp.yml文件
-	tempFile, err := os.Create("config.yml")
+	// 创建新的配置文件
+	tempFile, err := os.Create(configPath)
 	if err != nil {
 		return err
 	}
@@ -213,7 +244,7 @@ func CreateAndWriteConfigTemp() error {
 	}
 
 	// 处理注释并重命名文件
-	err = addCommentsToConfigTemp(template.ConfigTemplate, "config.yml")
+	err = addCommentsToConfigTemp(template.ConfigTemplate, configPath)
 	if err != nil {
 		return err
 	}
@@ -454,17 +485,17 @@ func getMissingSettingsByText(templateContent, currentConfigContent string) (map
 			missingSettings[key] = "missing"
 		}
 	}
-		// 第一轮过滤：如果父 key 已在配置中存在 → 跳过（属于已存在的块）
-	  // 但父 key 为 "settings" 时不过滤（顶级配置项，单独缺失需要追加）
-	  for key := range missingSettings {
-	   parent, hasParent := parentMap[key]
-	   if !hasParent || parent == "settings" {
-	    continue
-	   }
-	   if _, parentExists := currentKeys[parent]; parentExists {
-	    delete(missingSettings, key)
-	   }
-	  }
+	// 第一轮过滤：如果父 key 已在配置中存在 → 跳过（属于已存在的块）
+	// 但父 key 为 "settings" 时不过滤（顶级配置项，单独缺失需要追加）
+	for key := range missingSettings {
+		parent, hasParent := parentMap[key]
+		if !hasParent || parent == "settings" {
+			continue
+		}
+		if _, parentExists := currentKeys[parent]; parentExists {
+			delete(missingSettings, key)
+		}
+	}
 
 	// 第二轮：如果某个缺失 key 的祖先 key 不在配置中，补上祖先 key
 	// 例如子 key 缺失但父 `image_hosting` 也不在配置中 → 把 `image_hosting` 加入缺失
@@ -548,23 +579,23 @@ func buildParentKeyMap(templateContent string) map[string]string {
 	return parentMap
 }
 
-	// extractKeysFromString reads a string and extracts the keys (text before the colon).
-	func extractKeysFromString(content string) map[string]bool {
-		keys := make(map[string]bool)
-		lines := strings.Split(content, "\n")
-		for _, line := range lines {
-			trimmed := strings.TrimSpace(line)
-			// 跳过空行和注释行
-			if trimmed == "" || strings.HasPrefix(trimmed, "#") {
-				continue
-			}
-			if strings.Contains(line, ":") {
-				key := strings.TrimSpace(strings.Split(line, ":")[0])
-				keys[key] = true
-			}
+// extractKeysFromString reads a string and extracts the keys (text before the colon).
+func extractKeysFromString(content string) map[string]bool {
+	keys := make(map[string]bool)
+	lines := strings.Split(content, "\n")
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		// 跳过空行和注释行
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
 		}
-		return keys
+		if strings.Contains(line, ":") {
+			key := strings.TrimSpace(strings.Split(line, ":")[0])
+			keys[key] = true
+		}
 	}
+	return keys
+}
 
 func extractMissingConfigLines(missingSettings map[string]string, configTemplate string) ([]string, error) {
 	var missingConfigLines []string
@@ -807,30 +838,19 @@ func UpdateConfig(conf *Config, path string) error {
 
 // DeleteConfig 删除配置文件并创建一个新的配置文件模板
 func DeleteConfig() error {
-	// 获取当前执行的可执行文件的路径
-	exePath, err := os.Executable()
-	if err != nil {
-		fmt.Println("Error getting executable path:", err)
-		return err
-	}
-
-	// 获取可执行文件所在的目录
-	exeDir := filepath.Dir(exePath)
-
-	// 构建config.yml的完整路径
-	configPath := filepath.Join(exeDir, "config.yml")
+	configPath := ConfigPath()
 
 	// 删除配置文件
 	if err := os.Remove(configPath); err != nil {
 		fmt.Println("Error removing config file:", err)
-		return err
+		return fmt.Errorf("删除配置文件失败: %w", err)
 	}
 
 	// 获取内网IP地址
 	ip, err := sys.GetLocalIP()
 	if err != nil {
 		fmt.Println("Error retrieving the local IP address:", err)
-		return err
+		return fmt.Errorf("获取本机 IP 失败: %w", err)
 	}
 
 	// 将 <YOUR_SERVER_DIR> 替换成实际的内网IP地址
@@ -839,7 +859,7 @@ func DeleteConfig() error {
 	// 创建一个新的配置文件模板 写到配置
 	if err := os.WriteFile(configPath, []byte(configData), 0600); err != nil {
 		fmt.Println("Error writing config.yml:", err)
-		return err
+		return fmt.Errorf("写入配置文件模板失败: %w", err)
 	}
 
 	sys.RestartApplication()

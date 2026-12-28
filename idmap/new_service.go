@@ -165,8 +165,22 @@ func hasOldDB() bool {
 func storeIdentity(openID string) (int64, error) {
 	initNewDBs()
 
-	var newRow int64
 	key := uinKey(openID)
+
+	// 只读快路径：已有非零映射直接返回，避免每条消息都走 bbolt 写事务 + fsync
+	var cached int64
+	if err := identityDB.View(func(tx *bbolt.Tx) error {
+		b := tx.Bucket([]byte(IdentityBucketName))
+		if existing := b.Get([]byte(key)); existing != nil {
+			cached = int64(binary.BigEndian.Uint64(existing))
+		}
+		return nil
+	}); err == nil && cached != 0 {
+		dualWriteToOldDB(key, openID, cached)
+		return cached, nil
+	}
+
+	var newRow int64
 	revPrefix := uinRowKey("")
 
 	err := identityDB.Update(func(tx *bbolt.Tx) error {
@@ -753,8 +767,21 @@ func RetrieveUserID(virtualID string) (string, error) {
 func StoreMsgID(realMsgID string) (int64, error) {
 	initNewDBs()
 
-	var newRow int64
 	key := uinKey(realMsgID)
+
+	// 只读快路径：已缓存的消息 ID 直接返回，避免入站每条消息都走写事务 + fsync
+	var cached int64
+	if err := msgDB.View(func(tx *bbolt.Tx) error {
+		b := tx.Bucket([]byte(MsgBucketName))
+		if existing := b.Get([]byte(key)); existing != nil {
+			cached = int64(binary.BigEndian.Uint64(existing))
+		}
+		return nil
+	}); err == nil && cached != 0 {
+		return cached, nil
+	}
+
+	var newRow int64
 	revPrefix := uinRowKey("")
 
 	err := msgDB.Update(func(tx *bbolt.Tx) error {

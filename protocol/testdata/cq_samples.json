@@ -1,0 +1,122 @@
+[
+  {
+    "name": "plain_text",
+    "input": "hello world",
+    "expect_string": "hello world"
+  },
+  {
+    "name": "empty_string",
+    "input": "",
+    "expect_string": ""
+  },
+  {
+    "name": "escape_entities_text",
+    "input": "a &amp; b &#91; c &#93; d",
+    "expect_string": "a &amp; b &#91; c &#93; d"
+  },
+  {
+    "name": "cq_at",
+    "input": "[CQ:at,qq=123456]",
+    "expect_string": "[CQ:at,qq=123456]"
+  },
+  {
+    "name": "cq_image_url",
+    "input": "[CQ:image,file=https://example.com/a.png]",
+    "expect_string": "[CQ:image,file=https://example.com/a.png]"
+  },
+  {
+    "name": "cq_image_escaped_comma",
+    "input": "[CQ:image,file=a&#44;b.png]",
+    "expect_string": "[CQ:image,file=a&#44;b.png]"
+  },
+  {
+    "name": "cq_reply",
+    "input": "[CQ:reply,id=998877]",
+    "expect_string": "[CQ:reply,id=998877]"
+  },
+  {
+    "name": "cq_face",
+    "input": "[CQ:face,id=14]",
+    "expect_string": "[CQ:face,id=14]"
+  },
+  {
+    "name": "cq_markdown_base64",
+    "input": "[CQ:markdown,data=base64://eyJjb250ZW50IjoiIyDmoIfpopgiLCJtc2dfdHlwZSI6Mn0=]",
+    "expect_string": "[CQ:markdown,data=base64://eyJjb250ZW50IjoiIyDmoIfpopgiLCJtc2dfdHlwZSI6Mn0=]"
+  },
+  {
+    "name": "cq_keyboard",
+    "input": "[CQ:keyboard,data=abc]",
+    "expect_string": "[CQ:keyboard,data=abc]"
+  },
+  {
+    "name": "cq_record",
+    "input": "[CQ:record,file=https://example.com/a.amr]",
+    "expect_string": "[CQ:record,file=https://example.com/a.amr]"
+  },
+  {
+    "name": "cq_video",
+    "input": "[CQ:video,file=https://example.com/a.mp4]",
+    "expect_string": "[CQ:video,file=https://example.com/a.mp4]"
+  },
+  {
+    "name": "cq_music_normalizes_to_qqmusic",
+    "input": "[CQ:music,id=123]",
+    "expect_string": "[CQ:qqmusic,id=123]"
+  },
+  {
+    "name": "cq_at_escaped_amp",
+    "input": "[CQ:at,qq=1&amp;2]",
+    "expect_string": "[CQ:at,qq=1&amp;2]"
+  },
+  {
+    "name": "cq_text_param_unescaped",
+    "input": "[CQ:text,text=a&amp;b&#91;1&#93;]",
+    "expect_string": "a&b[1]"
+  },
+  {
+    "name": "malformed_cq_no_closing_bracket",
+    "input": "[CQ:at,qq=123",
+    "expect_string": "[CQ:at,qq=123"
+  },
+  {
+    "name": "malformed_cq_empty_type",
+    "input": "[CQ:]",
+    "expect_string": "[CQ:]"
+  },
+  {
+    "name": "unknown_cq_no_params",
+    "input": "[CQ:shake]",
+    "expect_string": "[CQ:shake]"
+  },
+  {
+    "name": "unknown_cq_with_param",
+    "input": "[CQ:foo,bar=1]",
+    "expect_string": "[CQ:foo,bar=1]"
+  },
+  {
+    "name": "cq_file_multi_params_sorted_keys",
+    "input": "[CQ:file,file=/tmp/a.txt,name=a.txt]",
+    "expect_string": "[CQ:file,file=/tmp/a.txt,name=a.txt]"
+  },
+  {
+    "name": "unknown_cq_multi_params_sorted_keys",
+    "input": "[CQ:foo,b=2,a=1]",
+    "expect_string": "[CQ:foo,a=1,b=2]"
+  },
+  {
+    "name": "consecutive_at",
+    "input": "[CQ:at,qq=111][CQ:at,qq=222]",
+    "expect_string": "[CQ:at,qq=111][CQ:at,qq=222]"
+  },
+  {
+    "name": "mixed_text_and_cq",
+    "input": "你好 [CQ:at,qq=123456] 看这个 [CQ:image,file=https://example.com/a.png] 结束",
+    "expect_string": "你好 [CQ:at,qq=123456] 看这个 [CQ:image,file=https://example.com/a.png] 结束"
+  },
+  {
+    "name": "mixed_tail_text",
+    "input": "[CQ:at,qq=1][CQ:at,qq=2] 尾巴",
+    "expect_string": "[CQ:at,qq=1][CQ:at,qq=2] 尾巴"
+  }
+]
