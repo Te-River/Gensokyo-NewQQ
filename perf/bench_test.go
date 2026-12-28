@@ -36,8 +36,8 @@ import (
 	configbootstrap "github.com/hoshinonyaruko/gensokyo/internal/infrastructure/config"
 	"github.com/hoshinonyaruko/gensokyo/server"
 	"github.com/hoshinonyaruko/gensokyo/template"
-	"github.com/hoshinonyaruko/gensokyo/webui"
 	"github.com/hoshinonyaruko/gensokyo/url"
+	"github.com/hoshinonyaruko/gensokyo/webui"
 	"github.com/hoshinonyaruko/gensokyo/wsclient"
 	"github.com/tencent-connect/botgo/openapi"
 )
