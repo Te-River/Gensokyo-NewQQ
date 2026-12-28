@@ -1,0 +1,54 @@
+{
+  "note": "仓库实际处理/识别的 QQ OpenAPI 错误码样本。recognized_by_handlers=true 表示在 handlers/qq_error_codes.go 的 qqErrorCodes 表内（handlers.FormatQQError 可输出描述+建议）；false 表示只在特定分支被识别。",
+  "codes": [
+    {
+      "code": 11253,
+      "meaning": "ErrorCheckAppPrivilegeNotPass 应用无接口访问权限",
+      "suggestion": "该接口仅白名单机器人可用，请联系平台运营申请权限",
+      "source": "handlers/qq_error_codes.go:95",
+      "recognized_by_handlers": true
+    },
+    {
+      "code": 11243,
+      "meaning": "AccessToken 鉴权被拒",
+      "suggestion": "请到 QQ 开放平台核对 appid 与 client_secret 是否正确/轮换",
+      "source": "main.go:1526-1527（启动提示文案，不在 qqErrorCodes 表内）",
+      "recognized_by_handlers": false
+    },
+    {
+      "code": 11245,
+      "meaning": "官方已禁用固定Token",
+      "suggestion": "当前程序使用 appid+client_secret 自动获取动态 AccessToken，无需手动填写 token 字段；若仍失败请确认已升级到使用 api.bot.qq.com 域名的新版本构建",
+      "source": "main.go:1524-1525（启动提示文案，不在 qqErrorCodes 表内）",
+      "recognized_by_handlers": false
+    },
+    {
+      "code": 22009,
+      "meaning": "主动消息发送超过频控限制（频控）",
+      "suggestion": "降低发送频率；群消息走 pushSSMOn22009 入栈等待下次被动回复补发",
+      "source": "handlers/retry_policy.go:27 (RateLimited: code == 22009); handlers/outbound_bridge.go:896-898; handlers/send_private_msg.go:493-495; 不在 qqErrorCodes 表内",
+      "recognized_by_handlers": false
+    },
+    {
+      "code": 40034105,
+      "meaning": "主动消息发送失败，无权限",
+      "suggestion": "请检查机器人权限设置",
+      "source": "handlers/qq_error_codes.go:66; handlers/group_proactive_diagnose.go:38-40",
+      "recognized_by_handlers": true
+    },
+    {
+      "code": 40054005,
+      "meaning": "消息被去重",
+      "suggestion": "请确保每次请求使用不同的msgseq值",
+      "source": "handlers/qq_error_codes.go:77",
+      "recognized_by_handlers": true
+    },
+    {
+      "code": 40061001,
+      "meaning": "请求参数无效",
+      "suggestion": "请检查请求参数格式",
+      "source": "handlers/qq_error_codes.go:119",
+      "recognized_by_handlers": true
+    }
+  ]
+}

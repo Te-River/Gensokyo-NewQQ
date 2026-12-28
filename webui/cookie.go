@@ -85,6 +85,79 @@ func ValidateCookie(cookie string) (bool, error) {
 	return isValid, err
 }
 
+// RevokeCookie 删除指定登录 cookie（注销会话）；键不存在时视为已撤销。
+func RevokeCookie(value string) error {
+	if db == nil {
+		return fmt.Errorf("cookie database is not initialized")
+	}
+	return db.Update(func(tx *bbolt.Tx) error {
+		bucket := tx.Bucket([]byte(CookieBucket))
+		if bucket == nil {
+			return fmt.Errorf("cookie bucket is not initialized")
+		}
+		if err := bucket.Delete([]byte(value)); err != nil {
+			return fmt.Errorf("revoke cookie: %w", err)
+		}
+		return nil
+	})
+}
+
+// RevokeAllCookies 清空 cookies bucket，返回被撤销的 cookie 数。
+func RevokeAllCookies() (int, error) {
+	if db == nil {
+		return 0, fmt.Errorf("cookie database is not initialized")
+	}
+	revoked := 0
+	err := db.Update(func(tx *bbolt.Tx) error {
+		bucket := tx.Bucket([]byte(CookieBucket))
+		if bucket == nil {
+			return fmt.Errorf("cookie bucket is not initialized")
+		}
+		var keys [][]byte
+		c := bucket.Cursor()
+		for k, _ := c.First(); k != nil; k, _ = c.Next() {
+			keys = append(keys, append([]byte(nil), k...))
+		}
+		for _, k := range keys {
+			if err := bucket.Delete(k); err != nil {
+				return fmt.Errorf("revoke all cookies: %w", err)
+			}
+		}
+		revoked = len(keys)
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return revoked, nil
+}
+
+// ListActiveCookies 统计 bucket 中尚未过期的登录 cookie 数。
+func ListActiveCookies() (int, error) {
+	if db == nil {
+		return 0, fmt.Errorf("cookie database is not initialized")
+	}
+	now := time.Now().Unix()
+	active := 0
+	err := db.View(func(tx *bbolt.Tx) error {
+		bucket := tx.Bucket([]byte(CookieBucket))
+		if bucket == nil {
+			return fmt.Errorf("cookie bucket is not initialized")
+		}
+		c := bucket.Cursor()
+		for k, v := c.First(); k != nil; k, v = c.Next() {
+			if len(v) == 8 && bytesToInt(v) >= now {
+				active++
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return active, nil
+}
+
 func intToBytes(n int64) []byte {
 	bytes := make([]byte, 8)
 	binary.BigEndian.PutUint64(bytes, uint64(n))

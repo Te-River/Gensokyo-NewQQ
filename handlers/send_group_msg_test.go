@@ -14,16 +14,20 @@ import (
 // 用于直接驱动重试分支，避免构造完整 SDK 客户端。
 type mockGroupOpenAPI struct {
 	openapi.OpenAPI // 嵌入接口兜底，未覆盖的方法不会被调用
-	calls          int
-	seq            []error // 按调用次序返回的错误，耗尽后视为成功
-	lastGroupID    string
-	lastMsg        dto.APIMessage
+	calls           int
+	seq             []error // 按调用次序返回的错误，耗尽后视为成功
+	lastGroupID     string
+	lastMsg         dto.APIMessage
+	msgSeqs         []uint32 // 每次调用观察到的 MsgSeq（验证重试复用同一 msg_seq）
 }
 
 func (m *mockGroupOpenAPI) PostGroupMessage(ctx context.Context, groupID string, msg dto.APIMessage) (*dto.GroupMessageResponse, error) {
 	m.calls++
 	m.lastGroupID = groupID
 	m.lastMsg = msg
+	if mc, ok := msg.(*dto.MessageToCreate); ok {
+		m.msgSeqs = append(m.msgSeqs, uint32(mc.MsgSeq))
+	}
 	if m.calls <= len(m.seq) && m.seq[m.calls-1] != nil {
 		return nil, m.seq[m.calls-1]
 	}
@@ -62,6 +66,15 @@ func TestPostGroupMessageWithRetry(t *testing.T) {
 		if mock.lastGroupID != "group-1" {
 			t.Errorf("groupID = %q, want %q", mock.lastGroupID, "group-1")
 		}
+		// 幂等保护：被动消息重试必须复用同一 msg_id + 同一 msg_seq（平台据此去重）
+		if len(mock.msgSeqs) != 3 {
+			t.Fatalf("msgseq 记录数 = %d, want 3", len(mock.msgSeqs))
+		}
+		for i, seq := range mock.msgSeqs {
+			if seq != mock.msgSeqs[0] {
+				t.Fatalf("第 %d 次重试 msgseq=%d 与首次 %d 不同（重复发送风险）", i+1, seq, mock.msgSeqs[0])
+			}
+		}
 	})
 
 	t.Run("非超时错误不重试", func(t *testing.T) {
@@ -80,10 +93,10 @@ func TestPostGroupMessageWithRetry(t *testing.T) {
 		}
 	})
 
-	t.Run("持续超时耗尽重试次数", func(t *testing.T) {
+	t.Run("被动消息持续超时耗尽重试次数", func(t *testing.T) {
 		mock := &mockGroupOpenAPI{seq: []error{context.DeadlineExceeded, context.DeadlineExceeded, context.DeadlineExceeded}}
 
-		_, err := postGroupMessageWithRetry(mock, "group-1", &dto.MessageToCreate{Content: "x"})
+		_, err := postGroupMessageWithRetry(mock, "group-1", &dto.MessageToCreate{Content: "x", MsgID: "mid-1"})
 
 		if !IsDeliveryTimeout(err) {
 			t.Errorf("期望最终仍为超时错误，got: %v", err)
@@ -92,31 +105,41 @@ func TestPostGroupMessageWithRetry(t *testing.T) {
 			t.Errorf("调用次数 = %d, want 3", mock.calls)
 		}
 	})
+
+	t.Run("主动消息超时不重试（非幂等保护）", func(t *testing.T) {
+		mock := &mockGroupOpenAPI{seq: []error{context.DeadlineExceeded, context.DeadlineExceeded, context.DeadlineExceeded}}
+
+		_, err := postGroupMessageWithRetry(mock, "group-1", &dto.MessageToCreate{Content: "x"})
+
+		if !IsDeliveryTimeout(err) {
+			t.Errorf("期望返回超时错误，got: %v", err)
+		}
+		if mock.calls != 1 {
+			t.Errorf("调用次数 = %d, want 1（主动消息无去重凭据，不得超时重试）", mock.calls)
+		}
+	})
 }
 
 func TestPostGroupRichMediaMessageWithRetry(t *testing.T) {
 	withZeroBackoff(t)
 
-	t.Run("超时后重试成功且清空EventID", func(t *testing.T) {
+	t.Run("超时不再重试且清空EventID（非幂等保护）", func(t *testing.T) {
 		mock := &mockGroupOpenAPI{seq: []error{context.DeadlineExceeded}}
 		rm := &dto.RichMediaMessage{EventID: "evt-1", FileType: 1, URL: "https://x.com/a.png"}
 
-		resp, err := postGroupRichMediaMessageWithRetry(mock, "group-1", rm)
+		_, err := postGroupRichMediaMessageWithRetry(mock, "group-1", rm)
 
-		if err != nil {
-			t.Fatalf("期望最终成功，got err: %v", err)
+		if !IsDeliveryTimeout(err) {
+			t.Fatalf("期望返回超时错误，got: %v", err)
 		}
-		if resp == nil || resp.Message.ID != "mock-msg-id" {
-			t.Fatalf("响应异常: %+v", resp)
-		}
-		if mock.calls != 2 {
-			t.Errorf("调用次数 = %d, want 2", mock.calls)
+		if mock.calls != 1 {
+			t.Errorf("调用次数 = %d, want 1（富媒体清空 EventID 后无去重凭据，不得超时重试）", mock.calls)
 		}
 		if rm.EventID != "" {
 			t.Errorf("EventID 未被清空: %q", rm.EventID)
 		}
 		if last, ok := mock.lastMsg.(*dto.RichMediaMessage); !ok || last.EventID != "" {
-			t.Errorf("重试请求仍携带 EventID: %+v", mock.lastMsg)
+			t.Errorf("请求仍携带 EventID: %+v", mock.lastMsg)
 		}
 	})
 

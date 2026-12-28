@@ -1,0 +1,126 @@
+[
+  {
+    "name": "success_outbound_minimal",
+    "input": "{\"action\":\"send_group_msg\",\"params\":{\"group_openid\":\"GOPENID0001\",\"message\":\"hi\"},\"echo\":\"e-1\"}",
+    "expect": {
+      "status": "ok",
+      "retcode": 0,
+      "data": { "message_id": "MSGID-1" },
+      "wire": "{\"data\":{\"message_id\":\"MSGID-1\"},\"retcode\":0,\"status\":\"ok\"}",
+      "reproduce": "handlers/outbound_bridge.go:285 buildOutboundResponse（map + callapi.MarshalNoEscape，键按字典序）",
+      "go_verified": true
+    }
+  },
+  {
+    "name": "unparseable_1400_echo_string",
+    "input": "{\"echo\":\"pi-1\",\"action\":\"put_interaction\",\"post_type\":{}}",
+    "expect": {
+      "status": "failed",
+      "retcode": 1400,
+      "data": null,
+      "echo_raw": "\"pi-1\"",
+      "message_prefix": "参数解析失败: ",
+      "wire": "{\"data\":null,\"message\":\"参数解析失败: <err>\",\"retcode\":1400,\"status\":\"failed\",\"echo\":\"pi-1\"}",
+      "reproduce": "callapi/callapi.go:416 ReplyUnparseableMessage(nil, raw, err)",
+      "go_verified": true
+    }
+  },
+  {
+    "name": "unparseable_1400_echo_bigint",
+    "input": "{\"echo\":1234567890123456789,\"action\":\"send_group_msg\",\"post_type\":0}",
+    "expect": {
+      "status": "failed",
+      "retcode": 1400,
+      "data": null,
+      "echo_raw": "1234567890123456789",
+      "message_prefix": "参数解析失败: ",
+      "wire": "{\"data\":null,\"message\":\"参数解析失败: <err>\",\"retcode\":1400,\"status\":\"failed\",\"echo\":1234567890123456789}",
+      "reproduce": "callapi/callapi.go:416 ReplyUnparseableMessage(nil, raw, err)",
+      "go_verified": true
+    }
+  },
+  {
+    "name": "unparseable_1400_no_echo",
+    "input": "{\"action\":\"put_interaction\",\"post_type\":{}}",
+    "expect": {
+      "status": "failed",
+      "retcode": 1400,
+      "data": null,
+      "echo_raw": "null",
+      "message_prefix": "参数解析失败: ",
+      "wire": "{\"data\":null,\"message\":\"参数解析失败: <err>\",\"retcode\":1400,\"status\":\"failed\",\"echo\":null}",
+      "reproduce": "callapi/callapi.go:416 ReplyUnparseableMessage(nil, raw, err)",
+      "go_verified": true
+    }
+  },
+  {
+    "name": "unparseable_1400_not_json",
+    "input": "not-json",
+    "expect": {
+      "status": "failed",
+      "retcode": 1400,
+      "data": null,
+      "echo_raw": "null",
+      "message_prefix": "参数解析失败: ",
+      "wire": "{\"data\":null,\"message\":\"参数解析失败: <err>\",\"retcode\":1400,\"status\":\"failed\",\"echo\":null}",
+      "reproduce": "callapi/callapi.go:416 ReplyUnparseableMessage(nil, raw, err)",
+      "go_verified": true
+    }
+  },
+  {
+    "name": "unknown_action_1404_echo_int",
+    "input": "{\"action\":\"no_such_action\",\"echo\":42}",
+    "expect": {
+      "status": "failed",
+      "retcode": 1404,
+      "data": null,
+      "echo_raw": "42",
+      "message": "未知 action: no_such_action",
+      "wire": "{\"data\":null,\"message\":\"未知 action: no_such_action\",\"retcode\":1404,\"status\":\"failed\",\"echo\":42}",
+      "reproduce": "callapi/callapi.go:289 CallAPIFromDict(client, nil, nil, ActionMessage{Action:\"no_such_action\", Echo:42})",
+      "go_verified": true
+    }
+  },
+  {
+    "name": "unknown_action_1404_echo_bigint",
+    "input": "{\"action\":\"no_such_action\",\"echo\":1234567890123456789}",
+    "expect": {
+      "status": "failed",
+      "retcode": 1404,
+      "data": null,
+      "echo_raw": "1234567890123456789",
+      "message": "未知 action: no_such_action",
+      "wire": "{\"data\":null,\"message\":\"未知 action: no_such_action\",\"retcode\":1404,\"status\":\"failed\",\"echo\":1234567890123456789}",
+      "reproduce": "callapi/callapi.go:289 CallAPIFromDict(client, nil, nil, ActionMessage 由 input 反序列化)",
+      "go_verified": true
+    }
+  },
+  {
+    "name": "handler_error_1500",
+    "input": "{\"action\":\"test_contract_handler_error\",\"echo\":\"e-err\"}",
+    "expect": {
+      "status": "failed",
+      "retcode": 1500,
+      "data": null,
+      "echo_raw": "\"e-err\"",
+      "message": "boom",
+      "wire": "{\"data\":null,\"message\":\"boom\",\"retcode\":1500,\"status\":\"failed\",\"echo\":\"e-err\"}",
+      "reproduce": "callapi/callapi.go:289 CallAPIFromDict + callapi.RegisterHandler(\"test_contract_handler_error\", 返回 error(\"boom\"))",
+      "go_verified": true
+    }
+  },
+  {
+    "name": "success_action_result_with_data",
+    "input": "{\"action\":\"get_group_member_info\",\"params\":{\"group_openid\":\"GOPENID0001\",\"user_openid\":\"UOPENID0001\"},\"echo\":\"e-2\"}",
+    "expect": {
+      "status": "ok",
+      "retcode": 0,
+      "data": { "user_id": "20001" },
+      "message": "",
+      "echo_raw": "\"e-2\"",
+      "wire": "{\"data\":{\"user_id\":\"20001\"},\"message\":\"\",\"retcode\":0,\"status\":\"ok\",\"echo\":\"e-2\"}",
+      "reproduce": "handlers/set_group_add_request.go:104 sendActionResultWithData（包内函数，struct 字段序 data,message,retcode,status,echo）",
+      "go_verified": false
+    }
+  }
+]

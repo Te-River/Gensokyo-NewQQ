@@ -42,6 +42,22 @@ func testCommand() OutboundCommand {
 	return OutboundCommand{
 		Target:  identity.ResolvedTarget{Kind: identity.TargetPrivate, User: &u},
 		Message: OutboundMessage{Parts: []message.MessagePart{message.TextPart{Text: "hi"}}},
+		// 这些用例验证重试机制本身：显式声明该出站指令可安全重试
+		Delivery: DeliveryPolicy{RetrySafe: true},
+	}
+}
+
+// TestSendNonRetrySafeDoesNotRetryOnTimeout 非幂等发送类指令（RetrySafe=false）超时不得自动重试。
+func TestSendNonRetrySafeDoesNotRetryOnTimeout(t *testing.T) {
+	sender := &mockSender{failTimes: 2}
+	s := NewService(sender, DefaultRetryPolicy(retryClassifier{}))
+	cmd := testCommand()
+	cmd.Delivery.RetrySafe = false
+	if _, err := s.Send(context.Background(), cmd); err == nil {
+		t.Fatal("Send should fail on first timeout when not retry-safe")
+	}
+	if got := atomic.LoadInt32(&sender.calls); got != 1 {
+		t.Fatalf("calls = %d, want 1 (non-idempotent send must not retry)", got)
 	}
 }
 

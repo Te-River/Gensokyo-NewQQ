@@ -85,8 +85,19 @@ func semanticDiffGate(orig, out []byte) error {
 		return newMigrationError(fmt.Errorf("语义 diff 门：键数量改变 %d -> %d",
 			len(origMap.Content)/2, len(outMap.Content)/2))
 	}
-	return compareMappingPairs(origMap, outMap, true)
+	return compareMappingPairs(origMap, outMap, true, diffScopeNone)
 }
+
+// diffScope 标记当前比对层允许的键改名范围：只有 settings 直接键与
+// visual_prefixs 序列项 mapping 的直接键可以命中 v2KeyRenames，其余层级一律禁止改名。
+type diffScope uint8
+
+const (
+	diffScopeNone diffScope = iota
+	diffScopeSettings
+	diffScopeVisualPrefix
+	diffScopeVisualPrefixItem
+)
 
 // documentMapping 取文档根的 mapping 节点；根不是 mapping 时返回 nil。
 func documentMapping(root *yaml.Node) *yaml.Node {
@@ -109,10 +120,21 @@ func mappingValue(m *yaml.Node, key string) (*yaml.Node, bool) {
 	return nil, false
 }
 
-// compareMappingPairs 按位置比对两个 mapping 的键值对：键名必须一致，
-// 或旧键命中 v2KeyRenames 且新键是其规范名；值递归比对。
+// compareMappingPairs 按位置比对两个 mapping 的键值对：两侧都必须是 MappingNode、
+// 键数量必须一致（含嵌套 mapping，如 visual_prefixs 的每个子项），键名必须一致或
+// 旧键在允许改名的层级命中 v2KeyRenames 且新键是其规范名；值递归比对。
 // isRoot 时根 version 键跳过值比对（版本门已把输出钉在当前版本）。
-func compareMappingPairs(a, b *yaml.Node, isRoot bool) error {
+func compareMappingPairs(a, b *yaml.Node, isRoot bool, scope diffScope) error {
+	if a.Kind != yaml.MappingNode || b.Kind != yaml.MappingNode {
+		return newMigrationError(fmt.Errorf("语义 diff 门：期望 mapping 节点，得到 %v -> %v", a.Kind, b.Kind))
+	}
+	if len(a.Content)%2 != 0 || len(b.Content)%2 != 0 {
+		return newMigrationError(fmt.Errorf("语义 diff 门：mapping 键值对不成对 %d -> %d", len(a.Content), len(b.Content)))
+	}
+	if len(a.Content) != len(b.Content) {
+		return newMigrationError(fmt.Errorf("语义 diff 门：mapping 键数量改变 %d -> %d",
+			len(a.Content)/2, len(b.Content)/2))
+	}
 	for i := 0; i+1 < len(a.Content); i += 2 {
 		ak, av := a.Content[i].Value, a.Content[i+1]
 		bk, bv := b.Content[i].Value, b.Content[i+1]
@@ -120,12 +142,21 @@ func compareMappingPairs(a, b *yaml.Node, isRoot bool) error {
 			continue
 		}
 		if ak != bk {
+			if scope != diffScopeSettings && scope != diffScopeVisualPrefixItem {
+				return newMigrationError(fmt.Errorf("语义 diff 门：层级外键 %q 被越权改名为 %q", ak, bk))
+			}
 			renamed, ok := v2KeyRenames[ak]
 			if !ok || renamed != bk {
 				return newMigrationError(fmt.Errorf("语义 diff 门：键 %q 被越权改名为 %q", ak, bk))
 			}
 		}
-		if err := compareNodes(av, bv); err != nil {
+		childScope := diffScopeNone
+		if isRoot && ak == "settings" {
+			childScope = diffScopeSettings
+		} else if scope == diffScopeSettings && ak == "visual_prefixs" {
+			childScope = diffScopeVisualPrefix
+		}
+		if err := compareNodes(av, bv, childScope); err != nil {
 			return newMigrationError(fmt.Errorf("语义 diff 门：键 %q 的值被改动: %v", ak, err))
 		}
 	}
@@ -133,19 +164,40 @@ func compareMappingPairs(a, b *yaml.Node, isRoot bool) error {
 }
 
 // compareNodes 递归比对两个节点：类型一致、序列等长、标量值逐字一致。
-func compareNodes(a, b *yaml.Node) error {
+func compareNodes(a, b *yaml.Node, scope diffScope) error {
 	if a.Kind != b.Kind {
 		return fmt.Errorf("节点类型 %v -> %v", a.Kind, b.Kind)
 	}
+	switch scope {
+	case diffScopeSettings:
+		if a.Kind != yaml.MappingNode || b.Kind != yaml.MappingNode {
+			return fmt.Errorf("settings 必须是 mapping，得到 %v -> %v", a.Kind, b.Kind)
+		}
+	case diffScopeVisualPrefix:
+		if a.Kind == yaml.ScalarNode && b.Kind == yaml.ScalarNode && a.Tag == "!!null" && b.Tag == "!!null" {
+			return nil
+		}
+		if a.Kind != yaml.SequenceNode || b.Kind != yaml.SequenceNode {
+			return fmt.Errorf("visual_prefixs 必须是 sequence，得到 %v -> %v", a.Kind, b.Kind)
+		}
+	case diffScopeVisualPrefixItem:
+		if a.Kind != yaml.MappingNode || b.Kind != yaml.MappingNode {
+			return fmt.Errorf("visual_prefixs 项必须是 mapping，得到 %v -> %v", a.Kind, b.Kind)
+		}
+	}
 	switch a.Kind {
 	case yaml.MappingNode:
-		return compareMappingPairs(a, b, false)
+		return compareMappingPairs(a, b, false, scope)
 	case yaml.SequenceNode:
 		if len(a.Content) != len(b.Content) {
 			return fmt.Errorf("序列长度 %d -> %d", len(a.Content), len(b.Content))
 		}
+		itemScope := diffScopeNone
+		if scope == diffScopeVisualPrefix {
+			itemScope = diffScopeVisualPrefixItem
+		}
 		for i := range a.Content {
-			if err := compareNodes(a.Content[i], b.Content[i]); err != nil {
+			if err := compareNodes(a.Content[i], b.Content[i], itemScope); err != nil {
 				return err
 			}
 		}

@@ -3,15 +3,18 @@ package webui
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/hoshinonyaruko/gensokyo/config"
@@ -27,11 +30,13 @@ import (
 // fakeProvider 是 SessionProvider 的测试替身：Kill 语义贴近真实——
 // 命中即移除（再次 Kill 同一 id 返回 false），并记录每次调用以断言「Close 恰一次」。
 type fakeProvider struct {
-	mu       sync.Mutex
-	sessions []SessionView
-	known    map[string]bool
-	kills    []string
-	panicOn  string // 非空时 Sessions/Kill 对该方法名 panic
+	mu           sync.Mutex
+	sessions     []SessionView
+	known        map[string]bool
+	kills        []string
+	reconnects   []string
+	reconnectErr error
+	panicOn      string // 非空时 Sessions/Kill/Reconnect 对该方法名 panic
 }
 
 func newFakeProvider() *fakeProvider {
@@ -49,9 +54,12 @@ func (f *fakeProvider) seed() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.sessions = []SessionView{
-		{ID: "rws-0123456789abcdef", Kind: "reverse_ws", Endpoint: "ws://127.0.0.1:8080/?token=***", BotID: 123456, Connected: true, Reconnecting: false},
-		{ID: "rws-fedcba9876543210", Kind: "reverse_ws", Endpoint: "wss://example.org/ws", BotID: 789, Connected: false, Reconnecting: true},
-		{ID: "fws-abcdef0123456789", Kind: "forward_ws", RemoteAddr: "1.2.3.4:5678", Connected: true},
+		{ID: "rws-0123456789abcdef", Kind: "reverse_ws", Endpoint: "ws://127.0.0.1:8080/?token=***", BotID: 123456, Connected: true, Reconnecting: false,
+			State: "connected", LastError: "",
+			Stats: SessionStats{Sent: 10, Received: 20, SendFailures: 1, Dropped: 2, ReconnectAttempts: 3,
+				LastMessageAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}},
+		{ID: "rws-fedcba9876543210", Kind: "reverse_ws", Endpoint: "wss://example.org/ws", BotID: 789, Connected: false, Reconnecting: true, State: "reconnecting"},
+		{ID: "fws-abcdef0123456789", Kind: "forward_ws", RemoteAddr: "1.2.3.4:5678", Connected: true, State: "connected"},
 	}
 }
 
@@ -87,6 +95,19 @@ func (f *fakeProvider) Kill(id string) bool {
 	return true
 }
 
+func (f *fakeProvider) Reconnect(id string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.panicOn == "Reconnect" {
+		panic("boom-reconnect")
+	}
+	f.reconnects = append(f.reconnects, id)
+	if !f.known[id] {
+		return false, nil
+	}
+	return true, f.reconnectErr
+}
+
 func (f *fakeProvider) killCalls(id string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -99,10 +120,23 @@ func (f *fakeProvider) killCalls(id string) int {
 	return n
 }
 
+func (f *fakeProvider) reconnectCalls(id string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, r := range f.reconnects {
+		if r == id {
+			n++
+		}
+	}
+	return n
+}
+
 type panickingProvider struct{}
 
-func (panickingProvider) Sessions() []SessionView { panic("boom") }
-func (panickingProvider) Kill(string) bool        { panic("boom") }
+func (panickingProvider) Sessions() []SessionView        { panic("boom") }
+func (panickingProvider) Kill(string) bool               { panic("boom") }
+func (panickingProvider) Reconnect(string) (bool, error) { panic("boom") }
 
 // testCtx 构造一个只写响应的 gin 上下文，用于直接测 handler（绕开鉴权中间件）。
 func testCtx() (*gin.Context, *httptest.ResponseRecorder) {
@@ -270,6 +304,38 @@ func TestHandleSessionsRequestShapes(t *testing.T) {
 					t.Errorf("reverse[1] connected/reconnecting = %v/%v", s1["connected"], s1["reconnecting"])
 				}
 
+				// 新字段：state / last_error / stats（reverse 与 forward 均有）
+				if s0["state"] != "connected" || s0["last_error"] != "" {
+					t.Errorf("reverse[0] state/last_error = %v/%v", s0["state"], s0["last_error"])
+				}
+				if s1["state"] != "reconnecting" || s1["last_error"] != "" {
+					t.Errorf("reverse[1] state/last_error = %v/%v", s1["state"], s1["last_error"])
+				}
+				st0, ok := s0["stats"].(map[string]interface{})
+				if !ok {
+					t.Fatalf("reverse[0] stats 应为对象, got %T", s0["stats"])
+				}
+				for key, want := range map[string]float64{
+					"sent": 10, "received": 20, "send_failures": 1, "dropped": 2, "reconnect_attempts": 3,
+				} {
+					if st0[key] != want {
+						t.Errorf("reverse[0] stats.%s = %v, 期望 %v", key, st0[key], want)
+					}
+				}
+				if st0["last_message_at"] != "2026-01-02T03:04:05Z" {
+					t.Errorf("reverse[0] stats.last_message_at = %v, 期望 RFC3339 2026-01-02T03:04:05Z", st0["last_message_at"])
+				}
+				st1, ok := s1["stats"].(map[string]interface{})
+				if !ok {
+					t.Fatalf("reverse[1] stats 应为对象, got %T", s1["stats"])
+				}
+				if st1["sent"] != float64(0) || st1["reconnect_attempts"] != float64(0) {
+					t.Errorf("reverse[1] stats 零值 = %v", st1)
+				}
+				if _, has := st1["last_message_at"]; has {
+					t.Errorf("零值 LastMessageAt 不应输出 last_message_at: %v", st1)
+				}
+
 				// forward：id/kind/remote_addr/connected，不得混入反向字段
 				if s2["kind"] != "forward_ws" || s2["id"] != "fws-abcdef0123456789" ||
 					s2["remote_addr"] != "1.2.3.4:5678" || s2["connected"] != true {
@@ -278,6 +344,11 @@ func TestHandleSessionsRequestShapes(t *testing.T) {
 				for _, bad := range []string{"endpoint", "bot_id", "reconnecting"} {
 					if _, ok := s2[bad]; ok {
 						t.Errorf("forward 会话不应含 %q", bad)
+					}
+				}
+				for _, key := range []string{"state", "last_error", "stats"} {
+					if _, ok := s2[key]; !ok {
+						t.Errorf("forward 会话缺少字段 %q", key)
 					}
 				}
 			},
@@ -423,6 +494,89 @@ func TestDeleteTwiceThenGone(t *testing.T) {
 	}
 }
 
+// TestHandleSessionReconnect — 表驱动：已知 id → 200 {"code":0,"message":"reconnecting"}；
+// provider 返回错误 → 400；未知 id → 404；nil provider / panic → 500。
+func TestHandleSessionReconnect(t *testing.T) {
+	tests := []struct {
+		name      string
+		provider  SessionProvider
+		id        string
+		wantCode  int
+		wantMsg   string
+		wantCalls int
+	}{
+		{
+			name:      "已知反向 id → 200 reconnecting 且 Reconnect 恰一次",
+			provider:  newFakeProvider(),
+			id:        "rws-fedcba9876543210",
+			wantCode:  http.StatusOK,
+			wantMsg:   "reconnecting",
+			wantCalls: 1,
+		},
+		{
+			name: "provider 返回错误 → 400",
+			provider: func() SessionProvider {
+				f := newFakeProvider()
+				f.reconnectErr = errors.New("dial failed")
+				return f
+			}(),
+			id:        "rws-fedcba9876543210",
+			wantCode:  http.StatusBadRequest,
+			wantMsg:   "session cannot be reconnected",
+			wantCalls: 1,
+		},
+		{
+			name:      "未知 id → 404 统一错误体",
+			provider:  newFakeProvider(),
+			id:        "rws-ffffffffffffffff",
+			wantCode:  http.StatusNotFound,
+			wantMsg:   "session not found",
+			wantCalls: 1,
+		},
+		{
+			name:     "nil provider → 500",
+			provider: nil,
+			id:       "rws-fedcba9876543210",
+			wantCode: http.StatusInternalServerError,
+			wantMsg:  "session provider not available",
+		},
+		{
+			name:     "Reconnect panic → 500 兜底",
+			provider: panickingProvider{},
+			id:       "anything",
+			wantCode: http.StatusInternalServerError,
+			wantMsg:  "internal server error",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			SetSessionProvider(tt.provider)
+			t.Cleanup(func() { SetSessionProvider(nil) })
+			c, w := testCtx()
+			HandleSessionReconnect(c, tt.id)
+			flush(c)
+
+			if w.Code != tt.wantCode {
+				t.Fatalf("状态码 = %d, 期望 %d (body=%s)", w.Code, tt.wantCode, w.Body.String())
+			}
+			m := decodeJSON(t, w.Body.Bytes())
+			if tt.wantCode == http.StatusOK {
+				if m["code"] != float64(0) || m["message"] != tt.wantMsg {
+					t.Errorf("200 体 = %v, 期望 {code:0,message:%s}", m, tt.wantMsg)
+				}
+			} else if m["code"] != float64(tt.wantCode) || m["message"] != tt.wantMsg {
+				t.Errorf("错误体 = %v, 期望 {code:%d,message:%s}", m, tt.wantCode, tt.wantMsg)
+			}
+			if f, ok := tt.provider.(*fakeProvider); ok && tt.wantCalls > 0 {
+				if n := f.reconnectCalls(tt.id); n != tt.wantCalls {
+					t.Errorf("Reconnect 调用 %d 次, 期望 %d 次", n, tt.wantCalls)
+				}
+			}
+		})
+	}
+}
+
 // TestFullApiChain — 全链路冒烟（§8）：临时目录起 cookie.db + 加载临时配置，
 // 经完整 gin 路由（与 main.go 同构）走 login→cookie→devices→sessions→DELETE→204→再删→404，
 // 外加 PATCH config 合法 200 / 非法 400 且文件未变。
@@ -494,6 +648,15 @@ func TestFullApiChain(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
+		// 非幂等请求附带 csrf_token cookie 对应的 X-CSRF-Token 头（CSRF 防护）
+		if method != http.MethodGet {
+			u, _ := url.Parse(srv.URL)
+			for _, ck := range jar.Cookies(u) {
+				if ck.Name == "csrf_token" {
+					req.Header.Set("X-CSRF-Token", ck.Value)
+				}
+			}
+		}
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -524,6 +687,22 @@ func TestFullApiChain(t *testing.T) {
 	}
 	if cookieVal == "" {
 		t.Fatal("登录响应未携带 login_cookie")
+	}
+	lm := decodeJSON(t, readAll(t, resp.Body))
+	if lm["isLoggedIn"] != true {
+		t.Errorf("登录响应 = %v, 期望 isLoggedIn:true", lm)
+	}
+	if _, leaked := lm["cookie"]; leaked {
+		t.Error("登录响应体不得回传 cookie 值")
+	}
+	hasCSRF := false
+	for _, ck := range resp.Cookies() {
+		if ck.Name == "csrf_token" && ck.Value != "" && !ck.HttpOnly {
+			hasCSRF = true
+		}
+	}
+	if !hasCSRF {
+		t.Fatal("登录响应未携带非 HttpOnly 的 csrf_token cookie")
 	}
 
 	// 3. 无 cookie 访问 devices → 401（既有 {"error"} 形状）
@@ -567,6 +746,23 @@ func TestFullApiChain(t *testing.T) {
 	sm := decodeJSON(t, readAll(t, resp.Body))
 	if sessions, ok := sm["sessions"].([]interface{}); !ok || len(sessions) != 3 {
 		t.Fatalf("sessions 应为 3 条, got %v", sm["sessions"])
+	}
+
+	// 5b. POST reconnect 已知 id → 200 reconnecting；未知 id → 404
+	resp = do(http.MethodPost, "/webui/api/987654/sessions/rws-fedcba9876543210/reconnect", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("reconnect 已知 = %d, 期望 200 (body=%s)", resp.StatusCode, readAll(t, resp.Body))
+	}
+	rm := decodeJSON(t, readAll(t, resp.Body))
+	if rm["code"] != float64(0) || rm["message"] != "reconnecting" {
+		t.Errorf("reconnect 200 体 = %v, 期望 {code:0,message:reconnecting}", rm)
+	}
+	if n := f.reconnectCalls("rws-fedcba9876543210"); n != 1 {
+		t.Errorf("Reconnect 调用 %d 次, 期望恰 1 次", n)
+	}
+	resp = do(http.MethodPost, "/webui/api/987654/sessions/rws-does-not-exist/reconnect", nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("reconnect 未知 = %d, 期望 404", resp.StatusCode)
 	}
 
 	// 6. DELETE 已知 id → 204 空体，Kill 恰一次

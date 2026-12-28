@@ -13,12 +13,28 @@ export function apiUrl(path) {
   return BASE + path;
 }
 
+// 读非 HttpOnly 的 csrf_token cookie，供非幂等请求回传到 X-CSRF-Token 头
+function readCookie(name) {
+  const prefix = name + '=';
+  for (const part of document.cookie.split(';')) {
+    const s = part.trim();
+    if (s.startsWith(prefix)) return decodeURIComponent(s.slice(prefix.length));
+  }
+  return '';
+}
+
 async function request(path, { method = 'GET', body } = {}) {
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (method !== 'GET' && method !== 'HEAD') {
+    const csrf = readCookie('csrf_token');
+    if (csrf) headers['X-CSRF-Token'] = csrf;
+  }
   let res;
   try {
     res = await fetch(apiUrl(path), {
       method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers: Object.keys(headers).length ? headers : undefined,
       body: body === undefined ? undefined : JSON.stringify(body),
       credentials: 'same-origin',
     });
@@ -45,11 +61,13 @@ async function request(path, { method = 'GET', body } = {}) {
 
 export const api = {
   login: (username, password) => request('api/login', { method: 'POST', body: { username, password } }),
+  logout: () => request('api/logout', { method: 'POST' }),
   checkLogin: () => request('api/check-login-status'),
   accounts: () => request('api/accounts'),
   devices: (uin) => request(`api/${encodeURIComponent(uin)}/devices`),
   sessions: (uin) => request(`api/${encodeURIComponent(uin)}/sessions`),
   deleteSession: (uin, id) => request(`api/${encodeURIComponent(uin)}/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  reconnectSession: (uin, id) => request(`api/${encodeURIComponent(uin)}/sessions/${encodeURIComponent(id)}/reconnect`, { method: 'POST' }),
   getConfig: (uin) => request(`api/${encodeURIComponent(uin)}/config`),
   saveConfig: (uin, content) => request(`api/${encodeURIComponent(uin)}/config`, { method: 'PATCH', body: { content } }),
   sysinfo: () => request('api/status'),

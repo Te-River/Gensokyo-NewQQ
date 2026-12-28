@@ -1,26 +1,26 @@
 package handlers
 
 import (
-  "context"
-  "encoding/base64"
-  "encoding/json"
-  "fmt"
-  "strconv"
-  "strings"
-  "sync"
-  "time"
-  "unicode/utf8"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
 
-  "github.com/hoshinonyaruko/gensokyo/callapi"
-  "github.com/hoshinonyaruko/gensokyo/config"
-  "github.com/hoshinonyaruko/gensokyo/echo"
-  "github.com/hoshinonyaruko/gensokyo/idmap"
-  "github.com/hoshinonyaruko/gensokyo/internal/domain/identity"
-  "github.com/hoshinonyaruko/gensokyo/mylog"
-  "github.com/tencent-connect/botgo/dto"
-  "github.com/tencent-connect/botgo/dto/keyboard"
-  "github.com/tencent-connect/botgo/openapi"
- )
+	"github.com/hoshinonyaruko/gensokyo/callapi"
+	"github.com/hoshinonyaruko/gensokyo/config"
+	"github.com/hoshinonyaruko/gensokyo/echo"
+	"github.com/hoshinonyaruko/gensokyo/idmap"
+	"github.com/hoshinonyaruko/gensokyo/internal/domain/identity"
+	"github.com/hoshinonyaruko/gensokyo/mylog"
+	"github.com/tencent-connect/botgo/dto"
+	"github.com/tencent-connect/botgo/dto/keyboard"
+	"github.com/tencent-connect/botgo/openapi"
+)
 
 func init() {
 	callapi.RegisterHandler("send_private_msg", HandleSendPrivateMsg)
@@ -411,14 +411,14 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 			imageUrl = imageURLs[0]
 			imageCount++
 		} else if imageURLs, ok := foundItems["url_image"]; ok && len(imageURLs) == 1 {
-		    imageType = "url_image"
-		    imageUrl = imageURLs[0]
-		    imageCount++
-		   } else if imageURLs, ok := foundItems["url_images"]; ok && len(imageURLs) == 1 {
-		    imageType = "url_images"
-		    imageUrl = imageURLs[0]
-		    imageCount++
-		   } else if base64Images, ok := foundItems["base64_image"]; ok && len(base64Images) == 1 {
+			imageType = "url_image"
+			imageUrl = imageURLs[0]
+			imageCount++
+		} else if imageURLs, ok := foundItems["url_images"]; ok && len(imageURLs) == 1 {
+			imageType = "url_images"
+			imageUrl = imageURLs[0]
+			imageCount++
+		} else if base64Images, ok := foundItems["base64_image"]; ok && len(base64Images) == 1 {
 			imageType = "base64_image"
 			imageUrl = base64Images[0]
 			imageCount++
@@ -543,102 +543,102 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 			groupMessage.Timestamp = time.Now().Unix() // 设置时间戳
 
 			// 处理 [CQ:markdown] → 将消息类型切换为 markdown
-			        var md *dto.Markdown
-			        var kb *keyboard.MessageKeyboard
-			        if mdItems, ok := foundItems["markdown"]; ok && len(mdItems) > 0 {
-			         md, kb = parseMarkdownFromMessage(mdItems[0])
-			         if md != nil && md.Content != "" {
-			          // C2C 不产出 @全体 tag：剥离 [CQ:at,qq=all]（官方仅群聊场景有效）
-			          md.Content = cqAtAllRe.ReplaceAllString(md.Content, "")
-			          md.Content = ResolveMarkdownAtMentions(md.Content)
-			          md.Content = ResolveMarkdownImages(md.Content, apiv2)
-			                     }
-			                     if kb != nil {
-			                      // 替换 keyboard 中 __USER_ID__ 占位符为实际用户 OpenID，
-			                      // 并把 C2C 不支持的 permission.type（0/1/3）统一转为 type=2（所有人）
-			                      userOpenID := idmap.ResolveOriginalID(UserID)
-			                      ResolvePlaceholderUserIDs(kb, userOpenID)
-			                      NormalizeC2CKeyboardPermission(kb)
-			                      ResolveKeyboardImages(kb, apiv2)
-			                     }
-			         if md != nil {
-			          groupMessage.Markdown = md
-			          groupMessage.Keyboard = kb
-			          groupMessage.MsgType = 2
-			          groupMessage.Content = ""
-			          delete(foundItems, "markdown")
-			          mylog.Printf("[CQ:markdown] 将私聊消息类型切换为 markdown")
-			         }
-			        }
-
-			        // 没有 markdown 时，纯文本消息转换 [CQ:at] 为 @用户名
-			        if md == nil {
-			         groupMessage.Content = resolvePlainTextAtMentions(groupMessage.Content)
-			        }
-
-			        // 没有内嵌 keyboard 时，处理独立 [CQ:keyboard] → 附加内嵌键盘（可与 markdown 共存）
-			        if groupMessage.Keyboard == nil {
-			         if kbItems, ok := foundItems["keyboard"]; ok && len(kbItems) > 0 {
-			          kb, err := parseKeyboardData([]byte(kbItems[0]))
-			          if err != nil || kb == nil {
-			           mylog.Printf("[CQ:keyboard] 解析键盘数据失败: %v", err)
-			          } else {
-			           // 替换 keyboard 中 __USER_ID__ 占位符为实际用户 OpenID，
-			           // 并把 C2C 不支持的 permission.type 统一转为 type=2（所有人）
-			           userOpenID := idmap.ResolveOriginalID(UserID)
-			           ResolvePlaceholderUserIDs(kb, userOpenID)
-			           NormalizeC2CKeyboardPermission(kb)
-			           // 处理 keyboard 按钮中的本地图片路径
-			           ResolveKeyboardImages(kb, apiv2)
-			           groupMessage.Keyboard = kb
-			           // 从 foundItems 中移除 keyboard，避免下方循环重复发送
-			           delete(foundItems, "keyboard")
-			           mylog.Printf("[CQ:keyboard] 私聊消息附加内嵌键盘")
-			          }
-			         }
-			        }
-
-		// 如果有 [CQ:card]，改为卡片消息 (msg_type=8，官方 2026-10-28 起单聊支持，payload 与群聊 tuwen 等价)
-		if cardItems, ok := foundItems["card"]; ok && len(cardItems) > 0 && groupMessage.MsgType != 2 {
-			var cardData map[string]string
-			if err := json.Unmarshal([]byte(cardItems[0]), &cardData); err == nil {
-				if cardData["pic"] == "" || cardData["url"] == "" {
-					mylog.Printf("[CQ:card] pic 或 url 为空，跳过卡片消息发送")
-					delete(foundItems, "card")
-				} else {
-					groupMessage.MsgType = 8
+			var md *dto.Markdown
+			var kb *keyboard.MessageKeyboard
+			if mdItems, ok := foundItems["markdown"]; ok && len(mdItems) > 0 {
+				md, kb = parseMarkdownFromMessage(mdItems[0])
+				if md != nil && md.Content != "" {
+					// C2C 不产出 @全体 tag：剥离 [CQ:at,qq=all]（官方仅群聊场景有效）
+					md.Content = cqAtAllRe.ReplaceAllString(md.Content, "")
+					md.Content = ResolveMarkdownAtMentions(md.Content)
+					md.Content = ResolveMarkdownImages(md.Content, apiv2)
+				}
+				if kb != nil {
+					// 替换 keyboard 中 __USER_ID__ 占位符为实际用户 OpenID，
+					// 并把 C2C 不支持的 permission.type（0/1/3）统一转为 type=2（所有人）
+					userOpenID := idmap.ResolveOriginalID(UserID)
+					ResolvePlaceholderUserIDs(kb, userOpenID)
+					NormalizeC2CKeyboardPermission(kb)
+					ResolveKeyboardImages(kb, apiv2)
+				}
+				if md != nil {
+					groupMessage.Markdown = md
+					groupMessage.Keyboard = kb
+					groupMessage.MsgType = 2
 					groupMessage.Content = ""
-					groupMessage.Card = &dto.GroupCard{
-						Type: "tuwen",
-						Content: &dto.GroupCardContent{
-							Title:       cardData["title"],
-							Description: cardData["desc"],
-							PicURL:      resolveCardPic(cardData["pic"]),
-							URL:         cardData["url"],
-						},
-					}
-					delete(foundItems, "card")
-					mylog.Printf("[CQ:card] 将私聊消息类型切换为卡片消息")
+					delete(foundItems, "markdown")
+					mylog.Printf("[CQ:markdown] 将私聊消息类型切换为 markdown")
 				}
 			}
-		}
 
-			        // 处理 [CQ:reply,id=数字] → message_reference + msg_id（私聊场景校验避免越权）
-			    if replyIDs, ok := foundItems["reply_msg_id"]; ok && len(replyIDs) > 0 && messageText != "" {
-			        applyPrivateReply(groupMessage, replyIDs, UserID)
-			    }
+			// 没有 markdown 时，纯文本消息转换 [CQ:at] 为 @用户名
+			if md == nil {
+				groupMessage.Content = resolvePlainTextAtMentions(groupMessage.Content)
+			}
 
-			    // 自动建议（官方 2026-12-18）：C2C 文本/Markdown 消息可携带 suggest_prompt；文本+[CQ:card] 转为 MsgType=8 后不得携带（官方契约，越契约载荷可能整条被拒）
-			    if groupMessage.MsgType != 8 {
+			// 没有内嵌 keyboard 时，处理独立 [CQ:keyboard] → 附加内嵌键盘（可与 markdown 共存）
+			if groupMessage.Keyboard == nil {
+				if kbItems, ok := foundItems["keyboard"]; ok && len(kbItems) > 0 {
+					kb, err := parseKeyboardData([]byte(kbItems[0]))
+					if err != nil || kb == nil {
+						mylog.Printf("[CQ:keyboard] 解析键盘数据失败: %v", err)
+					} else {
+						// 替换 keyboard 中 __USER_ID__ 占位符为实际用户 OpenID，
+						// 并把 C2C 不支持的 permission.type 统一转为 type=2（所有人）
+						userOpenID := idmap.ResolveOriginalID(UserID)
+						ResolvePlaceholderUserIDs(kb, userOpenID)
+						NormalizeC2CKeyboardPermission(kb)
+						// 处理 keyboard 按钮中的本地图片路径
+						ResolveKeyboardImages(kb, apiv2)
+						groupMessage.Keyboard = kb
+						// 从 foundItems 中移除 keyboard，避免下方循环重复发送
+						delete(foundItems, "keyboard")
+						mylog.Printf("[CQ:keyboard] 私聊消息附加内嵌键盘")
+					}
+				}
+			}
+
+			// 如果有 [CQ:card]，改为卡片消息 (msg_type=8，官方 2026-10-28 起单聊支持，payload 与群聊 tuwen 等价)
+			if cardItems, ok := foundItems["card"]; ok && len(cardItems) > 0 && groupMessage.MsgType != 2 {
+				var cardData map[string]string
+				if err := json.Unmarshal([]byte(cardItems[0]), &cardData); err == nil {
+					if cardData["pic"] == "" || cardData["url"] == "" {
+						mylog.Printf("[CQ:card] pic 或 url 为空，跳过卡片消息发送")
+						delete(foundItems, "card")
+					} else {
+						groupMessage.MsgType = 8
+						groupMessage.Content = ""
+						groupMessage.Card = &dto.GroupCard{
+							Type: "tuwen",
+							Content: &dto.GroupCardContent{
+								Title:       cardData["title"],
+								Description: cardData["desc"],
+								PicURL:      resolveCardPic(cardData["pic"]),
+								URL:         cardData["url"],
+							},
+						}
+						delete(foundItems, "card")
+						mylog.Printf("[CQ:card] 将私聊消息类型切换为卡片消息")
+					}
+				}
+			}
+
+			// 处理 [CQ:reply,id=数字] → message_reference + msg_id（私聊场景校验避免越权）
+			if replyIDs, ok := foundItems["reply_msg_id"]; ok && len(replyIDs) > 0 && messageText != "" {
+				applyPrivateReply(groupMessage, replyIDs, UserID)
+			}
+
+			// 自动建议（官方 2026-12-18）：C2C 文本/Markdown 消息可携带 suggest_prompt；文本+[CQ:card] 转为 MsgType=8 后不得携带（官方契约，越契约载荷可能整条被拒）
+			if groupMessage.MsgType != 8 {
 				groupMessage.SuggestPrompts = suggestPrompts
 			}
 
-			    resp, err := apiv2.PostC2CMessage(context.TODO(), UserID, groupMessage)
+			resp, err := apiv2.PostC2CMessage(context.TODO(), UserID, groupMessage)
 			if err != nil {
 				mylog.Printf("发送文本私聊信息失败: %v", err)
 				mylog.Printf("%s", FormatQQError(err))
 				// 22009: 主动消息超过频控限制，记录日志 (被动回复场景无需补偿)
-    if IsQQError(err, 22009) {
+				if IsQQError(err, 22009) {
 					mylog.Printf("私聊主动消息受限(code:22009)，消息被丢弃: %s", messageText)
 					if config.GetSaveError() {
 						mylog.ErrLogToFile("type", "PostC2CMessage-22009")
@@ -649,7 +649,7 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 					return sendActionResult(client, message, "私聊主动消息受限(code:22009): "+err.Error(), sendFailRetCode)
 				}
 				// 请求参数 event_id 无效，清空后重试一次
-    if IsQQError(err, 40034025) {
+				if IsQQError(err, 40034025) {
 					groupMessage.EventID = ""
 					resp, err = apiv2.PostC2CMessage(context.TODO(), UserID, groupMessage)
 					if err != nil {
@@ -658,7 +658,7 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 					}
 				}
 				// 超时重试
-    if IsDeliveryTimeout(err) {
+				if IsDeliveryTimeout(err) {
 					resp, err = postC2CMessageWithRetry(apiv2, UserID, groupMessage)
 					if err != nil {
 						return sendActionResult(client, message, "私聊发送失败(超时重试): "+err.Error(), sendFailRetCode)
@@ -725,41 +725,41 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 				// 进行类型断言
 				richMediaMessage, ok := groupReply.(*dto.RichMediaMessage)
 				if !ok {
-				 // key 是 for key, urls := range foundItems { 这里的 key
-				 if _, exists := sendPrivateMsgKeyMap[key]; exists {
+					// key 是 for key, urls := range foundItems { 这里的 key
+					if _, exists := sendPrivateMsgKeyMap[key]; exists {
 						// 进行类型断言
 						groupMessage, ok := groupReply.(*dto.MessageToCreate)
-						       if !ok {
-						        mylog.Println("Error: Expected MessageToCreate type.")
-						        return sendActionResult(client, message, "富媒体消息生成失败: 消息类型不匹配", sendFailRetCode)
-						       }
+						if !ok {
+							mylog.Println("Error: Expected MessageToCreate type.")
+							return sendActionResult(client, message, "富媒体消息生成失败: 消息类型不匹配", sendFailRetCode)
+						}
 
-						       // 将 reply 引用合并到 markdown 消息中（私聊场景校验避免越权）
-						       if replyIDs, ok := foundItems["reply_msg_id"]; ok && len(replyIDs) > 0 && key == "markdown" {
-						        applyPrivateReply(groupMessage, replyIDs, UserID)
-						       }
+						// 将 reply 引用合并到 markdown 消息中（私聊场景校验避免越权）
+						if replyIDs, ok := foundItems["reply_msg_id"]; ok && len(replyIDs) > 0 && key == "markdown" {
+							applyPrivateReply(groupMessage, replyIDs, UserID)
+						}
 
-						       // 将独立 [CQ:keyboard] 合并到 markdown 消息中（markdown JSON 未内嵌 keyboard 时）
-						       if groupMessage.Keyboard == nil {
-						        if kbItems, ok := foundItems["keyboard"]; ok && len(kbItems) > 0 {
-						         kb, err := parseKeyboardData([]byte(kbItems[0]))
-						         if err != nil || kb == nil {
-						          mylog.Printf("[CQ:keyboard] 解析键盘数据失败: %v", err)
-						         } else {
-						          // 替换 keyboard 中 __USER_ID__ 占位符为实际用户 OpenID，
-						          // 并把 C2C 不支持的 permission.type 统一转为 type=2（所有人）
-						          userOpenID := idmap.ResolveOriginalID(UserID)
-						          ResolvePlaceholderUserIDs(kb, userOpenID)
-						          NormalizeC2CKeyboardPermission(kb)
-						          ResolveKeyboardImages(kb, apiv2)
-						          groupMessage.Keyboard = kb
-						          delete(foundItems, "keyboard")
-						          mylog.Printf("[CQ:keyboard] 私聊 markdown 消息附加内嵌键盘")
-						         }
-						        }
-						       }
+						// 将独立 [CQ:keyboard] 合并到 markdown 消息中（markdown JSON 未内嵌 keyboard 时）
+						if groupMessage.Keyboard == nil {
+							if kbItems, ok := foundItems["keyboard"]; ok && len(kbItems) > 0 {
+								kb, err := parseKeyboardData([]byte(kbItems[0]))
+								if err != nil || kb == nil {
+									mylog.Printf("[CQ:keyboard] 解析键盘数据失败: %v", err)
+								} else {
+									// 替换 keyboard 中 __USER_ID__ 占位符为实际用户 OpenID，
+									// 并把 C2C 不支持的 permission.type 统一转为 type=2（所有人）
+									userOpenID := idmap.ResolveOriginalID(UserID)
+									ResolvePlaceholderUserIDs(kb, userOpenID)
+									NormalizeC2CKeyboardPermission(kb)
+									ResolveKeyboardImages(kb, apiv2)
+									groupMessage.Keyboard = kb
+									delete(foundItems, "keyboard")
+									mylog.Printf("[CQ:keyboard] 私聊 markdown 消息附加内嵌键盘")
+								}
+							}
+						}
 
-						       // 首次发送私聊 MessageToCreate
+						// 首次发送私聊 MessageToCreate
 						resp, err = apiv2.PostC2CMessage(context.TODO(), UserID, groupMessage)
 						if err != nil {
 							mylog.Printf("发送 MessageToCreate 私聊信息失败: %v", err)
@@ -772,15 +772,15 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 							}
 						}
 
-      if IsQQError(err, 22009) {
-						 mylog.Printf("私聊主动消息受限(code:22009)，消息被丢弃")
-						 if config.GetSaveError() {
-						  mylog.ErrLogToFile("type", "PostC2CMessage-22009")
-						  mylog.ErrInterfaceToFile("request", groupMessage)
-						  mylog.ErrLogToFile("error", err.Error())
-						 }
+						if IsQQError(err, 22009) {
+							mylog.Printf("私聊主动消息受限(code:22009)，消息被丢弃")
+							if config.GetSaveError() {
+								mylog.ErrLogToFile("type", "PostC2CMessage-22009")
+								mylog.ErrInterfaceToFile("request", groupMessage)
+								mylog.ErrLogToFile("error", err.Error())
+							}
 
-      } else if IsQQError(err, 40034025) {
+						} else if IsQQError(err, 40034025) {
 							// 请求参数 event_id 无效，清空后重试一次
 							groupMessage.EventID = ""
 							//重新为err赋值
@@ -795,7 +795,7 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 								}
 							}
 
-      } else if IsDeliveryTimeout(err) {
+						} else if IsDeliveryTimeout(err) {
 							// 仅对超时做有限次重试
 							resp, err = postC2CMessageWithRetry(apiv2, UserID, groupMessage)
 						}
@@ -820,7 +820,7 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 				}
 
 				// 22009: 主动消息超过频控限制
-    if IsQQError(err, 22009) {
+				if IsQQError(err, 22009) {
 					mylog.Printf("私聊富媒体主动消息受限(code:22009): %s", key)
 					if config.GetSaveError() {
 						mylog.ErrLogToFile("type", "PostC2CMessage-22009")
@@ -830,7 +830,7 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 				}
 
 				// 仅对超时做重试，使用原始富媒体消息，不再构造错误文本消息
-    if IsDeliveryTimeout(err) {
+				if IsDeliveryTimeout(err) {
 					message_return, err = postC2CRichMediaMessageWithRetry(apiv2, UserID, richMediaMessage)
 				}
 
@@ -856,7 +856,7 @@ func HandleSendPrivateMsg(client callapi.Client, api openapi.OpenAPI, apiv2 open
 
 					// 处理 [CQ:reply,id=数字] → message_reference + msg_id (富媒体消息，私聊场景校验避免越权)
 					if replyIDs, ok := foundItems["reply_msg_id"]; ok && len(replyIDs) > 0 {
-					 applyPrivateReply(groupMessage, replyIDs, UserID)
+						applyPrivateReply(groupMessage, replyIDs, UserID)
 					}
 
 					//重新为err赋值
@@ -1025,7 +1025,8 @@ func postC2CRichMediaMessageWithRetry(
 	richMediaMessage *dto.RichMediaMessage,
 ) (resp *dto.C2CMessageResponse, err error) {
 	richMediaMessage.EventID = ""
-	retryCount := 3 // 设置最大重试次数为 3
+	// 非幂等保护：EventID 清空后无平台去重凭据，超时重试可能重复发送，固定单次尝试
+	retryCount := 1
 	for i := 0; i < retryCount; i++ {
 		resp, err = apiv2.PostC2CMessage(context.TODO(), userID, richMediaMessage)
 
@@ -1062,13 +1063,14 @@ func postC2CRichMediaMessageWithRetry(
 
 func postC2CMessageWithRetry(apiv2 openapi.OpenAPI, userID string, msg *dto.MessageToCreate) (resp *dto.C2CMessageResponse, err error) {
 	retryCount := 3 // 设置最大重试次数为 3
+	// 幂等保护：msgseq 只取一次，重试复用同一 msg_id + 同一 msg_seq 由平台去重；
+	// 主动消息（MsgID 为空）没有去重凭据，超时后不重试。
+	if msg.MsgID != "" {
+		msg.MsgSeq = echo.NextMappingSeq(msg.MsgID)
+	}
 	for i := 0; i < retryCount; i++ {
-		// 递增 msgseq（沿用你群聊那套映射逻辑）
-		msgseq := echo.NextMappingSeq(msg.MsgID)
-		msg.MsgSeq = msgseq
-
 		resp, err = apiv2.PostC2CMessage(context.TODO(), userID, msg)
-		if err != nil && defaultRetryPolicy.ShouldRetry(err, i) {
+		if err != nil && msg.MsgID != "" && defaultRetryPolicy.ShouldRetry(err, i) {
 			mylog.Printf("私聊超时重试第 %d 次: %v", i+1, err)
 			if config.GetSaveError() {
 				mylog.ErrLogToFile("type", "PostC2CMessage-context-deadline-exceeded-retry-"+strconv.Itoa(i+1))

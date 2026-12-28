@@ -79,7 +79,9 @@ func (v1ToV2Migrator) Migrate(root *yaml.Node, from, to int) error {
 	if settings == nil || settings.Kind != yaml.MappingNode {
 		return fmt.Errorf("v1 config has no settings mapping")
 	}
-	renameV2Keys(settings)
+	if err := renameV2Keys(settings); err != nil {
+		return err
+	}
 	setVersionValue(version, to)
 	return nil
 }
@@ -109,19 +111,42 @@ var v2KeyRenames = map[string]string{
 	"whiteList":             "white_list",
 }
 
-// renameV2Keys 递归将子树中的旧键按 v2KeyRenames 改为规范名。
-func renameV2Keys(node *yaml.Node) {
-	switch node.Kind {
-	case yaml.MappingNode:
-		for i := 0; i+1 < len(node.Content); i += 2 {
-			if newName, ok := v2KeyRenames[node.Content[i].Value]; ok {
-				node.Content[i].Value = newName
-			}
-			renameV2Keys(node.Content[i+1])
+// renameV2Keys 只在允许改名的层级按 v2KeyRenames 改为规范名：
+// settings mapping 的直接键，以及 settings.visual_prefixs 序列项的 mapping 直接键。
+// 每个待改名节点必须是 MappingNode（不接受 Alias/Sequence/Scalar），异常形状 fail-closed 报错。
+func renameV2Keys(settings *yaml.Node) error {
+	if settings == nil || settings.Kind != yaml.MappingNode {
+		return fmt.Errorf("settings must be a mapping")
+	}
+	renameMappingKeys(settings)
+
+	vp, ok := mappingValue(settings, "visual_prefixs")
+	if !ok || vp == nil {
+		return nil
+	}
+	if vp.Kind == yaml.ScalarNode && vp.Tag == "!!null" {
+		return nil
+	}
+	if vp.Kind != yaml.SequenceNode {
+		return fmt.Errorf("visual_prefixs must be a sequence, got kind %v", vp.Kind)
+	}
+	for idx, item := range vp.Content {
+		if item.Kind != yaml.MappingNode {
+			return fmt.Errorf("visual_prefixs[%d] must be a mapping, got kind %v", idx, item.Kind)
 		}
-	case yaml.SequenceNode:
-		for _, child := range node.Content {
-			renameV2Keys(child)
+		if len(item.Content)%2 != 0 {
+			return fmt.Errorf("visual_prefixs[%d] has unpaired mapping keys", idx)
+		}
+		renameMappingKeys(item)
+	}
+	return nil
+}
+
+// renameMappingKeys 只改写单个 mapping 的直接键名，不向下递归。
+func renameMappingKeys(m *yaml.Node) {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if newName, ok := v2KeyRenames[m.Content[i].Value]; ok {
+			m.Content[i].Value = newName
 		}
 	}
 }
@@ -156,6 +181,11 @@ func Migrate(node *yaml.Node, to int) error {
 // MigrateTree 是各调用处共用的链式入口：Migrate 只迁移单步（from→to），
 // 此处沿版本链（0→1→2）逐步推进到 CurrentSchemaVersion；已达当前版本时空操作。
 func MigrateTree(node *yaml.Node) error {
+	// 迁移前先做结构安全检查（重复键/tag/alias/深度）；schema 与语义校验由各入口的
+	// Check/Validate 负责，这里不拦非法业务值，保证迁移与校验单测可分离验证。
+	if issues := checkStructure(node); len(issues) > 0 {
+		return checkIssuesError(issues)
+	}
 	for v := detectVersion(node); v < CurrentSchemaVersion; v++ {
 		if err := Migrate(node, v+1); err != nil {
 			return err
@@ -196,6 +226,9 @@ func MigrateFile(path string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return newIOError(err)
+	}
+	if report := Check(data); !report.OK() {
+		return report.Err()
 	}
 	root, err := ParseNode(data)
 	if err != nil {

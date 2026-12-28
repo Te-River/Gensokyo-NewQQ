@@ -31,6 +31,19 @@ func TestSerializeStringEscapes(t *testing.T) {
 	}
 }
 
+func TestSerializeStringDeterministicKeyOrder(t *testing.T) {
+	pm, err := message.ParseOneBotString("[CQ:test,b=2,a=1,c=3]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "[CQ:test,a=1,b=2,c=3]"
+	for i := 0; i < 20; i++ {
+		if got := SerializeString(pm); got != want {
+			t.Fatalf("第 %d 次序列化 = %q, want %q", i+1, got, want)
+		}
+	}
+}
+
 func TestSerializeArray(t *testing.T) {
 	pm, err := message.ParseOneBotString("hi[CQ:at,qq=9]")
 	if err != nil {

@@ -57,7 +57,9 @@ func (s *OutboundService) Send(ctx context.Context, cmd OutboundCommand) (SendRe
 		if err == nil {
 			return SendResult{MessageID: res.MessageID}, nil
 		}
-		if !s.retry.ShouldRetry(err, attempt) {
+		// 非幂等保护：只有显式标记 RetrySafe（幂等/携带平台去重凭据）的指令才允许自动重试；
+		// 普通消息发送超时后重试可能重复发送。
+		if !cmd.Delivery.RetrySafe || !s.retry.ShouldRetry(err, attempt) {
 			return SendResult{MessageID: lastID}, err
 		}
 		backoff := s.retry.Backoff(attempt)

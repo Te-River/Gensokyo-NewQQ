@@ -47,6 +47,10 @@ type Processors struct {
 	// wsServerMu 保护 WsServerClients：增删一律走 Add/RemoveWsServerClient（写侧加锁），
 	// 遍历一律走 WsServerClientsSnapshot() 取快照，不得直接读写该字段。
 	wsServerMu sync.RWMutex
+
+	// wsClientMu 保护 Wsclient：dial 完成时经 SetReverseClients 整体替换（写侧加锁），
+	// 遍历一律走 WsClientsSnapshot() 取快照，不得直接读写该字段。
+	wsClientMu sync.RWMutex
 }
 
 // AddWsServerClient 注册正向 WS 客户端（写侧加锁）。
@@ -75,6 +79,23 @@ func (p *Processors) WsServerClientsSnapshot() []callapi.WebSocketServerClienter
 	defer p.wsServerMu.RUnlock()
 	snapshot := make([]callapi.WebSocketServerClienter, len(p.WsServerClients))
 	copy(snapshot, p.WsServerClients)
+	return snapshot
+}
+
+// SetReverseClients 整体替换反向 WS 客户端列表（写侧加锁）；main 在 dial 完成后更新单例 processor，不重建实例。
+func (p *Processors) SetReverseClients(clients []*wsclient.WebSocketClient) {
+	p.wsClientMu.Lock()
+	p.Wsclient = clients
+	p.wsClientMu.Unlock()
+}
+
+// WsClientsSnapshot 返回反向 WS 客户端列表快照；遍历方迭代快照，
+// 避免与 SetReverseClients 的写侧产生读写竞争。
+func (p *Processors) WsClientsSnapshot() []*wsclient.WebSocketClient {
+	p.wsClientMu.RLock()
+	defer p.wsClientMu.RUnlock()
+	snapshot := make([]*wsclient.WebSocketClient, len(p.Wsclient))
+	copy(snapshot, p.Wsclient)
 	return snapshot
 }
 
@@ -345,7 +366,7 @@ func (p *Processors) SendMessageToAllClients(message map[string]interface{}) err
 func (p *Processors) BroadcastMessageToAllFAF(message map[string]interface{}, api openapi.MessageAPI, data interface{}) error {
 	applyOpUserIDType(message)
 	// 并发发送到我们作为客户端的Wsclient
-	for _, client := range p.Wsclient {
+	for _, client := range p.WsClientsSnapshot() {
 		go func(c callapi.WebSocketServerClienter) {
 			defer mylog.RecoverPanic("processor.broadcast")
 			_ = c.SendMessage(message) // 忽略错误
@@ -369,12 +390,13 @@ func (p *Processors) BroadcastMessageToAll(message map[string]interface{}, api o
 	applyOpUserIDType(message)
 	var wg sync.WaitGroup
 	// 取一次快照：迭代与末尾全失败判定共用同一份计数，避免中途增删导致口径漂移
+	wsClients := p.WsClientsSnapshot()
 	serverClients := p.WsServerClientsSnapshot()
-	errorCh := make(chan string, len(p.Wsclient)+len(serverClients))
+	errorCh := make(chan string, len(wsClients)+len(serverClients))
 	defer close(errorCh)
 
 	// 并发发送到我们作为客户端的Wsclient
-	for _, client := range p.Wsclient {
+	for _, client := range wsClients {
 		wg.Add(1)
 		go func(c callapi.WebSocketServerClienter) {
 			defer wg.Done()
@@ -410,7 +432,7 @@ func (p *Processors) BroadcastMessageToAll(message map[string]interface{}, api o
 	// 仅对连接正反ws的bot应用这个判断
 	if !p.Settings.HttpOnlyBot {
 		// 检查是否所有尝试都失败了
-		if failed == len(p.Wsclient)+len(serverClients) {
+		if failed == len(wsClients)+len(serverClients) {
 			// 处理全部失败的情况
 			fmt.Println("All ws event sending attempts failed.")
 			downtimemessgae := config.GetDowntimeMessage()

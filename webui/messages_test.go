@@ -202,3 +202,32 @@ func TestMessagesNumericTargetPassthrough(t *testing.T) {
 		t.Errorf("数字 target 反查失败应直通，得到 %q", mock.lastTarget)
 	}
 }
+
+// TestMessagesPlainTextCQAtNotParsed 覆盖 §4.6 纯文本契约：复用出站链后
+// [CQ:at,qq=all] 不得被渲染为 @全体 tag / 被剥离，正文其余部分原样保留。
+func TestMessagesPlainTextCQAtNotParsed(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Chdir(t.TempDir())
+	resetRateLimitersForTest()
+	t.Cleanup(resetRateLimitersForTest)
+
+	mock := &mockMessagesOpenAPI{msgID: "mock-msg-id"}
+	c, w := newMessageRequest(`{"target_type":"group","target":"groupOpenID456","content":"[CQ:at,qq=all] [CQ:at,qq=123] hi"}`)
+	HandleMessagesRequest(c, mock)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body=%s)", w.Code, w.Body.String())
+	}
+	msg, ok := mock.lastMsg.(*dto.MessageToCreate)
+	if !ok {
+		t.Fatalf("消息类型 = %T, want *dto.MessageToCreate", mock.lastMsg)
+	}
+	if strings.Contains(msg.Content, "<qqbot-at-everyone") || strings.Contains(msg.Content, "<@") || strings.Contains(msg.Content, "@") {
+		t.Errorf("出站链把 CQ:at 解析成了提及: %q", msg.Content)
+	}
+	for _, want := range []string{"CQ:at,qq=all", "CQ:at,qq=123", "hi"} {
+		if !strings.Contains(msg.Content, want) {
+			t.Errorf("正文缺少 %q: %q", want, msg.Content)
+		}
+	}
+}

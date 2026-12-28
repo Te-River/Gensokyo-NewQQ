@@ -271,6 +271,24 @@ Handler 签名：`func(client callapi.Client, api openapi.OpenAPI, apiv2 openapi
 - `GetMapping(id)` / `AddMapping(id, count)` — 递归调用计数
 - `GetLazyMessagesId(群OpenID)` — 被动转主动消息的 message_id 缓存
 
+## 🔌 WebSocket 统一生命周期（2026-12-28）
+
+- `wsclient/ws.go`：反向 WS 显式状态机（`connecting/connected/reconnecting/disconnected/failed/closed`）；写缓冲 5000（满则返回 `ErrSendQueueFull` 并计 `Dropped`）、待重发缓冲 1024（FIFO，重连后补发原始字节）、收包 worker 池 8、指数退避 1s→30s ±20% 抖动；断线自动重连次数取 `config.GetReconnecTimes()`（`reconnect_times`），`launch_reconnect_times` 仅用于首连；`Disconnect()` 暂停自动重连、`ReconnectNow()` 恢复。
+- `wsclient/manager.go`：`wsclient.Default` 统一登记正反向 WS 会话（`Kind` = `reverse_ws` / `forward_ws`），`List/Disconnect/Reconnect/CloseAll`；WebUI 会话页与关闭序列都走它。`Unregister(s)` 只删除同一实例。
+- `server/wsserver.go`：正向 WS 客户端实现 `wsclient.ManagedSession`；写路径独立 `writeMu`，`Close()` 不被阻塞写拖住；读 deadline 60s + 30s Ping；Origin 精确同源/精确 `server_dir` host，回环代理可经 `X-Forwarded-Host`。
+- 健康检查：`/healthz` 只反映进程存活（恒 200）；`/readyz` 反映依赖就绪（503 + `reasons`：`startup_not_complete` / `qq_init_failed` / `qq_login_failed` / `qq_api_not_ready` / `processor_not_ready` / `shutting_down`）。二者不挂 `uploadAuth`。
+
+## 🧰 运维 CLI 与配置安全（2026-12-28）
+
+- 启动参数：`-check-config`（只读校验 YAML：重复键/tag/alias/深度/未知键/schema+语义，退出码 0/1）、`-config-backup`、`-config-restore <name>`、`-config-diff <file>`。
+- `internal/infrastructure/config/yamlcheck.go` 的阻断性问题已接入 `SaveConfigContent` / `BuildSnapshot` / `LoadConfig` / `MigrateFile`；未知键（如旧配置里的 `arch_mode`）仅告警不阻断。
+- 配置路径单一真源：`config.SetConfigPath/ConfigPath`（`DeleteConfig`、`CreateAndWriteConfigTemp`、webui 保存路径均走它）。
+- 公网 `server_dir`（非回环/非私有 IP/域名）+ WebUI 启用（`frp_port=0` 且未禁用）时，`ValidateSemantic` 要求 `server_user_name` 非空且 `server_user_password` 长度 ≥ 8。
+- WebUI 安全：登录失败限流（5 次/5 分钟/IP）、`login_cookie` HttpOnly+SameSite=Lax+Secure、CSRF 双提交（`csrf_token` cookie + `X-CSRF-Token` 头，非 GET 除登录外必须携带）、`POST /webui/api/logout`、`POST /webui/api/sessions/revoke-all`、`GET /webui/api/{uin}/audit`、配置备份/恢复/预览端点（`.../config/backups|restore|preview`）；`webui/dist/js/api.js` 自动附带 CSRF 头；gin 不信任 `X-Forwarded-For`（`SetTrustedProxies(nil)`），反代需保留 Host 或从回环转发 `X-Forwarded-Host`。
+- Webhook：同步入队后才回 `{"op":12}` ACK（队列满/关闭回 503 让平台重试）；事件 ID 去重（10 分钟/10000 条）；8 worker 分区保序；失败不重试进死信（100 条）；统计经 `/metrics` 的 `gensokyo_webhook_*` 暴露。
+- 出站重试：`outbound.DeliveryPolicy.RetrySafe` 默认 false，非幂等发送不自动重试；被动回复重试复用同一 `msg_id`+`msg_seq`。
+- 契约样本：`protocol/testdata/*.json`（Go 侧 `protocol/contract_test.go`，Rust 侧待接入）；基准 `perf/bench_test.go`；Fuzz `internal/domain/message`、`internal/infrastructure/config`、`adapter/onebot`。
+
 ## 💻 代码风格
 
 ### 最小改动原则
