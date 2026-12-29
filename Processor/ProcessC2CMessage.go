@@ -155,6 +155,7 @@ func (p *Processors) ProcessC2CMessage(data *dto.WSC2CMessageData) error {
 				privateMsg.IsBindedUserId = IsBindedUserId
 				privateMsg.RealUserID = data.Author.ID
 				privateMsg.Avatar, _ = GenerateAvatarURLV2(data.Author.ID)
+				privateMsg.MsgIdx = echo.GetRefIdx(data.ID)
 			}
 			// 根据条件判断是否添加Echo字段
 			if config.GetTwoWayEcho() {
@@ -204,6 +205,7 @@ func (p *Processors) ProcessC2CMessage(data *dto.WSC2CMessageData) error {
 				privateMsgS.RealMessageType = "group_private"
 				privateMsgS.RealUserID = data.Author.ID
 				privateMsgS.Avatar, _ = GenerateAvatarURLV2(data.Author.ID)
+				privateMsgS.MsgIdx = echo.GetRefIdx(data.ID)
 			}
 			// 根据条件判断是否添加Echo字段
 			if config.GetTwoWayEcho() {

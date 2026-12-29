@@ -358,7 +358,7 @@ func TestTesterVerify_WholeBanNoWriteCall(t *testing.T) {
 	}
 }
 
-// TestTesterVerify_Inbound103ContentPreserved message_type=103 正文与引用正文均不丢
+// TestTesterVerify_Inbound103ContentPreserved message_type=103 外层正文留在 text，引用正文留在 reply 不重复拼接
 func TestTesterVerify_Inbound103ContentPreserved(t *testing.T) {
 	msg := &dto.WSGroupMessageData{
 		Content:     "外层正文",
@@ -373,12 +373,12 @@ func TestTesterVerify_Inbound103ContentPreserved(t *testing.T) {
 		}
 	}
 	joined := strings.Join(texts, "|")
-	if !strings.Contains(joined, "外层正文") || !strings.Contains(joined, "被引用正文") {
-		t.Errorf("103 正文丢失: texts=%q segs=%+v", joined, segs)
+	if !strings.Contains(joined, "外层正文") || strings.Contains(joined, "被引用正文") {
+		t.Errorf("103 顶层 text 段应只保留外层正文，不重复拼入引用正文: texts=%q segs=%+v", joined, segs)
 	}
 	reply := tvSeg(segs, "reply")
-	if reply == nil || tvSegData(t, reply)["msg_idx"] != "REFIDX_r" {
-		t.Errorf("reply 段: %+v", reply)
+	if reply == nil || tvSegData(t, reply)["msg_idx"] != "REFIDX_r" || tvSegData(t, reply)["content"] != "被引用正文" {
+		t.Errorf("reply 段应携带 msg_idx 与被引用正文: %+v", reply)
 	}
 }
 

@@ -71,6 +71,7 @@ type Settings struct {
 	WsServerPath   string `yaml:"ws_server_path"`
 	EnableWsServer bool   `yaml:"enable_ws_server"`
 	WsServerToken  string `yaml:"ws_server_token"`
+	DisableWS      bool   `yaml:"disable_ws"`
 	//ssl和链接转换类
 	IdentifyFile     bool     `yaml:"identify_file"`
 	IdentifyAppids   []int64  `yaml:"identify_appids"`

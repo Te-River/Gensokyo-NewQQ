@@ -41,6 +41,7 @@ import (
 	configbootstrap "github.com/hoshinonyaruko/gensokyo/internal/infrastructure/config"
 	"github.com/hoshinonyaruko/gensokyo/mylog"
 	"github.com/hoshinonyaruko/gensokyo/server"
+	"github.com/hoshinonyaruko/gensokyo/structs"
 	"github.com/hoshinonyaruko/gensokyo/sys"
 	"github.com/hoshinonyaruko/gensokyo/template"
 	"github.com/hoshinonyaruko/gensokyo/url"
@@ -330,33 +331,28 @@ func main() {
 			// 测试群时候用api2 并且要注释掉api.me
 			//似乎正式场景都可以用apiv2(群)的方式获取ws连接,包括频道的机器人
 			//疑问: 为什么无法用apiv2的方式调用频道的getme接口,会报错
-			wsInfo, err := apiV2.WS(ctx, nil, "")
-			if err != nil {
-				log.Fatalln(err)
+			var wsInfo *dto.WebsocketAP
+			if shouldStartQQGateway(&conf.Settings) {
+				wsInfo, err = apiV2.WS(ctx, nil, "")
+				if err != nil {
+					log.Fatalln(err)
+				}
+				fmt.Printf("分片建议\n")
+				fmt.Printf("建议的分片数量:%d\n", wsInfo.Shards)
+				fmt.Printf("每 24 小时可创建 Session 数:%d\n", wsInfo.SessionStartLimit.Total)
+				fmt.Printf("目前还可以创建的 Session 数:%d\n", wsInfo.SessionStartLimit.Remaining)
+				fmt.Printf("重置计数的剩余时间(ms):%d\n", wsInfo.SessionStartLimit.ResetAfter)
+				fmt.Printf("每 5s 可以创建的 Session 数:%d\n", wsInfo.SessionStartLimit.MaxConcurrency)
+			} else {
+				log.Println("disable_ws=true：跳过官方 QQ Gateway WebSocket，继续注册事件处理器与 Webhook")
 			}
-			fmt.Printf("分片建议\n")
-			fmt.Printf("建议的分片数量:%d\n", wsInfo.Shards)
-			fmt.Printf("每 24 小时可创建 Session 数:%d\n", wsInfo.SessionStartLimit.Total)
-			fmt.Printf("目前还可以创建的 Session 数:%d\n", wsInfo.SessionStartLimit.Remaining)
-			fmt.Printf("重置计数的剩余时间(ms):%d\n", wsInfo.SessionStartLimit.ResetAfter)
-			fmt.Printf("每 5s 可以创建的 Session 数:%d\n", wsInfo.SessionStartLimit.MaxConcurrency)
 
 			// 定义和初始化intent变量
 			var intent dto.Intent = 0
 			enabledHandlers := make(map[string]bool)
 
-			//动态订阅intent
-			for _, handlerName := range conf.Settings.TextIntent {
-				handler, ok := getHandlerByName(handlerName)
-				if !ok {
-					log.Printf("Unknown handler: %s\n", handlerName)
-					continue
-				}
-				enabledHandlers[handlerName] = true
-
-				//多次位与 并且订阅事件
-				intent |= websocket.RegisterHandlers(handler)
-			}
+			// 无论是否启用官方 Gateway WS，都必须注册事件处理器。
+			intent, enabledHandlers = registerTextIntentHandlers(conf.Settings.TextIntent)
 
 			// 发现未知事件模式：订阅所有未使用的 intent 位
 			if config.GetDiscoverUnknownEvents() {
@@ -390,33 +386,36 @@ func main() {
 			// 计数器就绪后才连接 QQ 后端
 			idmap.StartMigration()
 
-			// 启动session manager以管理websocket连接
-			// 指定需要启动的分片数为 2 的话可以手动修改 wsInfo
-			if conf.Settings.ShardCount == 1 {
-				go func() {
-					wsInfo.Shards = uint32(conf.Settings.ShardNum)
-					if wsInfo.Shards == 1 {
-						if err = botgo.NewSessionManager().Start(wsInfo, token, &intent); err != nil {
+			if shouldStartQQGateway(&conf.Settings) {
+				// 启动session manager以管理websocket连接
+				// 指定需要启动的分片数为 2 的话可以手动修改 wsInfo
+				if conf.Settings.ShardCount == 1 {
+					go func() {
+						wsInfo.Shards = uint32(conf.Settings.ShardNum)
+						if wsInfo.Shards == 1 {
+							if err = botgo.NewSessionManager().Start(wsInfo, token, &intent); err != nil {
+								log.Fatalln(err)
+							}
+						} else {
+							multi.NewShardManager(wsInfo, token, &intent).StartAllShards()
+						}
+					}()
+					log.Printf("不使用分片,所有信息都由当前gensokyo处理...\n")
+				} else {
+					go func() {
+						wsInfoSingle := &dto.WebsocketAPSingle{
+							URL:               wsInfo.URL,
+							ShardCount:        uint32(conf.Settings.ShardCount),
+							ShardID:           uint32(conf.Settings.ShardID),
+							SessionStartLimit: wsInfo.SessionStartLimit,
+						}
+						if err = botgo.NewSessionManager().StartSingle(wsInfoSingle, token, &intent); err != nil {
 							log.Fatalln(err)
 						}
-					} else {
-						multi.NewShardManager(wsInfo, token, &intent).StartAllShards()
-					}
-				}()
-				log.Printf("不使用分片,所有信息都由当前gensokyo处理...\n")
-			} else {
-				go func() {
-					wsInfoSingle := &dto.WebsocketAPSingle{
-						URL:               wsInfo.URL,
-						ShardCount:        uint32(conf.Settings.ShardCount),
-						ShardID:           uint32(conf.Settings.ShardID),
-						SessionStartLimit: wsInfo.SessionStartLimit,
-					}
-					if err = botgo.NewSessionManager().StartSingle(wsInfoSingle, token, &intent); err != nil {
-						log.Fatalln(err)
-					}
-				}()
-				log.Printf("使用%d个分片,当前是第%d个分片,比如：[0,4]，代表分为四个片，当前链接是第 0 个片,业务稍后应该继续多开gensokyo,可在不同的服务器和ip地址 shard 为[1,4],[2,4],[3,4]的链接，才能完整接收和处理事件。\n", conf.Settings.ShardCount, conf.Settings.ShardID)
+					}()
+					log.Printf("使用%d个分片,当前是第%d个分片,比如：[0,4]，代表分为四个片，当前链接是第 0 个片,业务稍后应该继续多开gensokyo,可在不同的服务器和ip地址 shard 为[1,4],[2,4],[3,4]的链接，才能完整接收和处理事件。\n", conf.Settings.ShardCount, conf.Settings.ShardID)
+				}
+
 			}
 
 			// 启动多个WebSocket客户端的逻辑（OnebotV11 反向 WS 适配器）
@@ -1329,4 +1328,23 @@ func botDetailsErrorHint(err error) string {
 		hint += " (trace_id:" + traceID + ")"
 	}
 	return hint
+}
+
+func shouldStartQQGateway(settings *structs.Settings) bool {
+	return settings != nil && !settings.DisableWS
+}
+
+func registerTextIntentHandlers(names []string) (dto.Intent, map[string]bool) {
+	var intent dto.Intent
+	enabled := make(map[string]bool, len(names))
+	for _, handlerName := range names {
+		handler, ok := getHandlerByName(handlerName)
+		if !ok {
+			log.Printf("Unknown handler: %s\n", handlerName)
+			continue
+		}
+		enabled[handlerName] = true
+		intent |= websocket.RegisterHandlers(handler)
+	}
+	return intent, enabled
 }

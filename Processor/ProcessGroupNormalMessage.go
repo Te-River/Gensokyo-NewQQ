@@ -230,6 +230,7 @@ func (p *Processors) ProcessGroupNormalMessage(data *dto.WSGroupMessageData) err
 		       groupMsg.RealGroupID = data.GroupID
 		       groupMsg.RealUserID = data.Author.ID
 		       groupMsg.Avatar, _ = GenerateAvatarURLV2(data.Author.ID)
+		       groupMsg.MsgIdx = echo.GetRefIdx(data.ID)
 		      }
 		      groupMsg.IsFullGroupMessage = true
 		groupMsg.UnionGroupOpenID = data.UnionGroupOpenID
@@ -301,6 +302,7 @@ func (p *Processors) ProcessGroupNormalMessage(data *dto.WSGroupMessageData) err
 		       groupMsgS.RealGroupID = data.GroupID
 		       groupMsgS.RealUserID = data.Author.ID
 		       groupMsgS.Avatar, _ = GenerateAvatarURLV2(data.Author.ID)
+		       groupMsgS.MsgIdx = echo.GetRefIdx(data.ID)
 		      }
 		      groupMsgS.IsFullGroupMessage = true
 		groupMsgS.UnionGroupOpenID = data.UnionGroupOpenID

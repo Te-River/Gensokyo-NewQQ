@@ -185,6 +185,8 @@ OneBot 后端 → handlers/ (出站 API 调用) → parseMessageContent → foun
 | HTTP API | `http_address` | 正向 HTTP API（独立端口） |
 | HTTP POST | `webhook_path` | 反向 HTTP 回调 |
 
+QQ 官方事件只通过 Webhook 投递时可配置 `disable_ws: true`，启动仍注册 `text_intent` 中的事件处理器。该开关只控制到 QQ 的 Gateway WebSocket，OneBot 连接方式继续由上表配置。
+
 Processor 有两种初始化方式：
 - `NewProcessor(api, apiV2, settings, wsClients)` — 有反向 WS 连接时使用，持有 `[]*wsclient.WebSocketClient`
 - `NewProcessorV2(api, apiV2, settings)` — 无反向 WS 时使用（仅正向 WS/HTTP），后续通过 `WsServerClients` 字段动态添加正向 WS 客户端
