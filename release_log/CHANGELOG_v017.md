@@ -279,7 +279,7 @@ WebUI 后端新增 devices/sessions 只读端点与会话断开能力，删除�
 ## ✅ 提交记录
 
 ```
-3e927fa  fix: 纯 [CQ:input_notify] 私聊单回执——新链不再补空正文回执
+8e3e98b  fix: 纯 [CQ:input_notify] 私聊单回执——新链不再补空正文回执
 807d12a  feat: QQ 官方 API v2 2026-11~12 更新对接（P0 事件迁移 + P1 dto 补齐 + P2 新功能）
 b1d2fb6  test: 40034105 诊断测试隔离并补 bot_state 反查失败用例
 8e67208  refactor: 40034105 诊断按 review 收口（身份判断/反查/去重）
