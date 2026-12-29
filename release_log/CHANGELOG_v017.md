@@ -201,6 +201,14 @@ WebUI 后端新增 devices/sessions 只读端点与会话断开能力，删除�
 
 ## 🐛 修复
 
+### 纯 `[CQ:input_notify]` 私聊重复回执修复（2026-12-29，GSK 功能复测发现）
+
+`send_private_msg` 仅含 `[CQ:input_notify]` 时，新链在通知回执后再走空正文出站并补发第二条 `message_id=0` 回执（同一 echo 重复），按 echo 关联响应的客户端（NoneBot OneBot v11）会抛 `InvalidStateError` 并断开反向 WS（实测 CQ-all_test 随后 4 项连环失败）。
+
+- **修改**：`handlers/outbound_bridge.go` `TryOutboundWithCQ` 在 `sendInputNotify` 处理完且无剩余内容（正文/媒体/markdown/keyboard/card 等）时直接收尾返回，与 legacy 纯 `input_notify` 单回执语义对齐；新增 `hasOutboundContentAfterInputNotify` 判定
+- **影响**：纯 `[CQ:input_notify]` 单聊消息恢复单回执；`[CQ:input_notify]` + 正文 行为不变
+- **测试**：`handlers/zzzzzzz_arch_adapter_test.go::TestAdapterPrivatePureInputNotifySingleReceipt`；`go build ./...`、`go vet ./handlers/`、`go test ./handlers/` 通过
+
 ### 稳定性缺陷修复清单（2026-12-28，对应上文各节）
 
 - `wsclient/ws.go`：`conn`/`sendFailures` 跨 goroutine 无锁访问（data race）；失败消息重封装为 `{"message": ...}` 改变协议结构；重连固定 sleep 5s 不可取消；重试耗尽后 `isReconnecting` 永不复位；心跳硬编码假数据（`packet_received:34933` 等）；无读写超时/Ping-Pong；入站消息每条无界建 goroutine；失败缓冲无上限；Close 不等待 goroutine
@@ -271,6 +279,7 @@ WebUI 后端新增 devices/sessions 只读端点与会话断开能力，删除�
 ## ✅ 提交记录
 
 ```
+3e927fa  fix: 纯 [CQ:input_notify] 私聊单回执——新链不再补空正文回执
 807d12a  feat: QQ 官方 API v2 2026-11~12 更新对接（P0 事件迁移 + P1 dto 补齐 + P2 新功能）
 b1d2fb6  test: 40034105 诊断测试隔离并补 bot_state 反查失败用例
 8e67208  refactor: 40034105 诊断按 review 收口（身份判断/反查/去重）

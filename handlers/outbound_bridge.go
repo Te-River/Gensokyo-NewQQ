@@ -194,7 +194,13 @@ func TryOutboundWithCQ(client callapi.Client, api, apiv2 openapi.OpenAPI, msg ca
 			return true, ret
 		}
 		if ret, handled := sendInputNotify(client, &msg, messageID, userOpenID, foundItems, apiv2); handled {
-			_ = ret
+			// 纯 [CQ:input_notify]：legacy 在通知回执后不再发正文；新链同样直接收尾。
+			// 若继续走下方 outboundSvc.Send，会对同一 echo 再补一条 message_id=0 的
+			// 空回执（重复 echo）——按 echo 关联响应的客户端（如 NoneBot）会因此
+			// 抛 InvalidStateError 并断开连接（2026-12-29 实机复测）。
+			if !hasOutboundContentAfterInputNotify(messageText, foundItems) {
+				return true, ret
+			}
 		}
 	}
 
@@ -231,6 +237,26 @@ func flushSSM(apiv2 openapi.OpenAPI, msg callapi.ActionMessage, groupOpenID stri
 		return
 	}
 	SendStackMessages(apiv2, lazyID, groupOpenID)
+}
+
+// hasOutboundContentAfterInputNotify 判断 [CQ:input_notify] 发完后是否还有可发送内容。
+// 无内容时新链直接收尾（与 legacy 纯 input_notify 单回执语义对齐）。
+func hasOutboundContentAfterInputNotify(messageText string, foundItems map[string][]string) bool {
+	if strings.TrimSpace(messageText) != "" {
+		return true
+	}
+	for _, k := range []string{
+		"local_image", "url_image", "url_images", "base64_image",
+		"local_record", "url_record", "url_records", "base64_record",
+		"local_video", "url_video", "url_videos", "base64_video",
+		"local_file", "url_file", "url_files", "base64_file",
+		"markdown", "keyboard", "qqmusic", "card",
+	} {
+		if len(foundItems[k]) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // sendOutboundReceipt 复用 legacy 发送核心产出回执：含 echo/group_id(或 user_id)/虚拟 message_id，
