@@ -201,6 +201,14 @@ WebUI 后端新增 devices/sessions 只读端点与会话断开能力，删除�
 
 ## 🐛 修复
 
+### `get_group_member_info` 上游失败恢复中性值兜底（Issue #86，2026-12-29）
+
+`get_group_member_info` 官方接口返回 `400 code:11253`（应用无接口访问权限）时回退 Release015 的中性值兜底 body，`retcode:0/status:"ok"`（不阻断下游框架的消息下发；自 `hotfix/Release016` cherry-pick `2ef0d37`）。
+
+- **修改**：`handlers/get_group_member_info.go` 官方接口失败时返回中性 `MemberInfo`（`sex=unknown`、`role=member`、`level=0`，不伪造昵称/名片），恢复 `buildFallbackMemberInfo`；反查失败仍回 `1400`
+- **影响**：有权限的机器人仍取真实成员信息（不变）；无权限（11253）不再返回 1500，不再导致 Mirai/Overflow 等下游框架丢消息事件
+- **测试**：`handlers/get_group_member_info_test.go` 上游失败用例改判中性值兜底 retcode 0/ok 且回执不含 11253；`go build ./...`、`go vet ./handlers/`、`go test ./...` 通过
+
 ### 纯 `[CQ:input_notify]` 私聊重复回执修复（2026-12-29，GSK 功能复测发现）
 
 `send_private_msg` 仅含 `[CQ:input_notify]` 时，新链在通知回执后再走空正文出站并补发第二条 `message_id=0` 回执（同一 echo 重复），按 echo 关联响应的客户端（NoneBot OneBot v11）会抛 `InvalidStateError` 并断开反向 WS（实测 CQ-all_test 随后 4 项连环失败）。
@@ -279,6 +287,7 @@ WebUI 后端新增 devices/sessions 只读端点与会话断开能力，删除�
 ## ✅ 提交记录
 
 ```
+087828a  fix: get_group_member_info 上游失败回退中性值兜底（Issue #86 临时修复）
 8e3e98b  fix: 纯 [CQ:input_notify] 私聊单回执——新链不再补空正文回执
 807d12a  feat: QQ 官方 API v2 2026-11~12 更新对接（P0 事件迁移 + P1 dto 补齐 + P2 新功能）
 b1d2fb6  test: 40034105 诊断测试隔离并补 bot_state 反查失败用例
