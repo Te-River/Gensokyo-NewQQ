@@ -32,8 +32,11 @@ func (s Snapshot) LoadedAt() time.Time { return s.loadedAt }
 // Version 配置 schema 版本。
 func (s Snapshot) Version() uint64 { return s.version }
 
-// BuildSnapshot 完整管线：迁移 → 解码 DTO → 校验 → 构建快照。
+// BuildSnapshot 完整管线：安全检查 → 迁移 → 解码 DTO → 校验 → 构建快照。
 func BuildSnapshot(data []byte) (*Snapshot, error) {
+	if report := Check(data); !report.OK() {
+		return nil, report.Err()
+	}
 	root, err := ParseNode(data)
 	if err != nil {
 		return nil, err

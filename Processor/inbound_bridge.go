@@ -3,6 +3,7 @@ package Processor
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/hoshinonyaruko/gensokyo/adapter/onebot"
 	"github.com/hoshinonyaruko/gensokyo/adapter/qq"
@@ -10,6 +11,7 @@ import (
 	"github.com/hoshinonyaruko/gensokyo/internal/application/inbound"
 	"github.com/hoshinonyaruko/gensokyo/internal/domain/event"
 	"github.com/hoshinonyaruko/gensokyo/mylog"
+	"github.com/hoshinonyaruko/gensokyo/webui"
 	"github.com/tencent-connect/botgo/dto"
 )
 
@@ -77,4 +79,19 @@ func (p *Processors) publishInbound(ev event.DomainEvent) {
 	if err := inboundPublisher.Publish(context.Background(), ev); err != nil {
 		mylog.Errorf("[arch] inbound publish failed: %v", err)
 	}
+}
+
+// recordInboundHistory 把入站文本消息旁路写入消息台会话历史（direction=in）。
+// 只读钩子：异步落库、失败仅记日志，不改动也不阻塞既有转发链路。
+// ts 在调用线程（接收时刻）取得后传入，避免 goroutine 调度倒序致同毫秒记录逆序。
+func recordInboundHistory(targetType, target, content string) {
+	if target == "" || content == "" {
+		return
+	}
+	ts := time.Now().UnixMilli()
+	go func() {
+		if err := webui.RecordInboundMessage(targetType, target, content, ts); err != nil {
+			mylog.Errorf("[webui] 记录入站会话历史失败 target_type=%s target=%s: %v", targetType, target, err)
+		}
+	}()
 }

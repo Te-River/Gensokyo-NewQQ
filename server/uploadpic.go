@@ -31,7 +31,29 @@ const (
 	MaximumImageSize        = 10 * 1024 * 1024
 	AllowedUploadsPerMinute = 100
 	RequestInterval         = time.Minute
+	// maxUploadFormBytes 是上传表单请求体字节上限：MaximumImageSize + 64KiB 表单/编码余量。
+	maxUploadFormBytes = MaximumImageSize + 64<<10
 )
+
+// enforceUploadLimit 对上传请求体施加字节上限并预解析表单；超限返回 true（已回 413）。
+func enforceUploadLimit(c *gin.Context) bool {
+	if c.Request.ContentLength > maxUploadFormBytes {
+		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "request body too large"})
+		return true
+	}
+	if c.Request.Body != nil {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxUploadFormBytes)
+	}
+	if err := c.Request.ParseMultipartForm(maxUploadFormBytes); err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "request body too large"})
+			return true
+		}
+		// 非超限的 multipart 错误不在此拦截，沿用各 handler 原有的 PostForm/解码错误处理
+	}
+	return false
+}
 
 // UploadAuthMiddleware 上传/删除接口的认证中间件，复用 HTTP API 的 access_token 配置
 func UploadAuthMiddleware() gin.HandlerFunc {
@@ -68,6 +90,9 @@ func UploadBase64ImageHandler(rateLimiter *RateLimiter) gin.HandlerFunc {
 			c.JSON(http.StatusTooManyRequests, gin.H{"error": "rate limit exceeded"})
 			return
 		}
+		if enforceUploadLimit(c) {
+			return
+		}
 
 		base64Image := c.PostForm("base64Image")
 		// Print the length of the received base64 data
@@ -77,6 +102,10 @@ func UploadBase64ImageHandler(rateLimiter *RateLimiter) gin.HandlerFunc {
 		if err != nil {
 			mylog.Println("Error while decoding base64:", err) // Print error while decoding
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid base64 data"})
+			return
+		}
+		if len(imageBytes) > MaximumImageSize {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "image too large"})
 			return
 		}
 
@@ -144,11 +173,14 @@ func UploadBase64ImageHandler(rateLimiter *RateLimiter) gin.HandlerFunc {
 	}
 }
 
-func UploadBase64ImageHandlerV2(rateLimiter *RateLimiter, apiv2 openapi.OpenAPI) gin.HandlerFunc {
+func UploadBase64ImageHandlerV2(rateLimiter *RateLimiter, apiv2Fn func() openapi.OpenAPI) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ipAddress := c.ClientIP()
 		if !rateLimiter.CheckAndUpdateRateLimit(ipAddress) {
 			c.JSON(http.StatusTooManyRequests, gin.H{"error": "rate limit exceeded"})
+			return
+		}
+		if enforceUploadLimit(c) {
 			return
 		}
 
@@ -161,7 +193,7 @@ func UploadBase64ImageHandlerV2(rateLimiter *RateLimiter, apiv2 openapi.OpenAPI)
 
 		// 根据参数调用不同的处理逻辑
 		if base64Image != "" {
-			imageURL, width, height, err = images.UploadBase64ImageToServer(base64Image, apiv2)
+			imageURL, width, height, err = images.UploadBase64ImageToServer(base64Image, apiv2Fn())
 		} else {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "either base64Image or url is required"})
 			return
@@ -181,13 +213,15 @@ func UploadBase64ImageHandlerV2(rateLimiter *RateLimiter, apiv2 openapi.OpenAPI)
 	}
 }
 
-
 // 闭包,网页后端,语音床逻辑,基于gin和www静态文件的简易语音床
 func UploadBase64RecordHandler(rateLimiter *RateLimiter) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ipAddress := c.ClientIP()
 		if !rateLimiter.CheckAndUpdateRateLimit(ipAddress) {
 			c.JSON(http.StatusTooManyRequests, gin.H{"error": "rate limit exceeded"})
+			return
+		}
+		if enforceUploadLimit(c) {
 			return
 		}
 
@@ -199,6 +233,10 @@ func UploadBase64RecordHandler(rateLimiter *RateLimiter) gin.HandlerFunc {
 		if err != nil {
 			mylog.Println("Error while decoding base64:", err) // Print error while decoding
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid base64 data"})
+			return
+		}
+		if len(RecordBytes) > MaximumImageSize {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "file too large"})
 			return
 		}
 

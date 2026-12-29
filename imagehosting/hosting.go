@@ -5,14 +5,14 @@
 //   4 = COS（腾讯云对象存储，自签）
 //   5 = Bilibili
 //   6 = QQ频道
-//   7 = ChatGLM
+//   7 = QQ官方图床（素材管理 qqbot-media://）
 //   8 = Ukaka
 //   9 = 星野
 //  10 = Nature
 //
 // 使用方式:
 //
-//	url, err := imagehosting.UploadProvider("chatglm", imageBytes, "image.png")
+//	url, err := imagehosting.UploadProvider("qq_official", imageBytes, "image.png")
 //
 package imagehosting
 
@@ -52,8 +52,9 @@ func UploadProvider(provider string, imageData []byte, filename string) (string,
 		upload = tryBilibili
 	case "qq_channel":
 		upload = tryQQChannel
-	case "chatglm":
-		upload = tryChatGLM
+	case "qq_official":
+		// 官方素材链在 mediaImageUploadFlow 内已带配额清理重试，不叠加通用 1s/2s 重试
+		return tryQQOfficial(imageData, filename)
 	case "ukaka":
 		upload = tryUkaka
 	case "xingye":

@@ -11,11 +11,10 @@ import (
 	"testing"
 
 	"github.com/hoshinonyaruko/gensokyo/config"
-	"github.com/hoshinonyaruko/gensokyo/imagehosting"
 )
 
-// 本文件钉住「图床短签名外链不得进入出站字段」这一不变量：
-// oss_type=7（ChatGLM）时 UploadBase64ImageToServer 必须回退到本地公网 URL 链。
+// 本文件钉住 oss_type=7（QQ官方图床）在 UploadBase64ImageToServer 的分发契约：
+// provider 名必须是 qq_official；素材链（provider）失败时回退本地公网 URL 链，不阻断发送。
 // 注入缝是包级全局态，本包用例一律串行执行（不使用 t.Parallel）。
 
 // seamTestPNG 构造可供 image.DecodeConfig 读出尺寸的最小合法 PNG。
@@ -30,11 +29,9 @@ func seamTestPNG(t *testing.T) []byte {
 
 // withImageUploadSeams 覆写 oss_type 读取、图床上传、本地公网 URL 上传三个注入缝，
 // 用例结束恢复；provider/local 传 nil 表示保留原实现。
-// 直链解析缝默认按「解析失败」处理：这些用例只关心解析失败后的回退链，
-// 需要断言解析成功的用例再用 withShortLivedResolver 覆写。
 func withImageUploadSeams(t *testing.T, ossType int, provider func(string, []byte, string) (string, error), local func(string) (string, error)) {
 	t.Helper()
-	oldOss, oldProvider, oldLocal, oldResolve := getOssType, uploadProvider, localUploadBehavior, resolveShortLivedURL
+	oldOss, oldProvider, oldLocal := getOssType, uploadProvider, localUploadBehavior
 	getOssType = func() int { return ossType }
 	if provider != nil {
 		uploadProvider = provider
@@ -42,59 +39,59 @@ func withImageUploadSeams(t *testing.T, ossType int, provider func(string, []byt
 	if local != nil {
 		localUploadBehavior = local
 	}
-	resolveShortLivedURL = func(string) (string, error) { return "", errors.New("直链解析不可用") }
 	t.Cleanup(func() {
-		getOssType, uploadProvider, localUploadBehavior, resolveShortLivedURL = oldOss, oldProvider, oldLocal, oldResolve
+		getOssType, uploadProvider, localUploadBehavior = oldOss, oldProvider, oldLocal
 	})
 }
 
-// TestUploadBase64ImageToServerChatGLMResolvesDirectLink 图床回短签名外链 →
-// 优先解析 302 为最终直链：直接返回直链（不回退本地链），尺寸仍取自字节。
-func TestUploadBase64ImageToServerChatGLMResolvesDirectLink(t *testing.T) {
-	const shortURL = "https://t1.chatglm.cn/file/x.png?expired_at=1&sign=a"
-	const directURL = "https://pfiles.chatglm.cn/chatglm4/image/x.png?x-oss-expires=877&sign=oss"
-	withImageUploadSeams(t, config.OssTypeChatGLM,
-		func(string, []byte, string) (string, error) { return shortURL, nil },
+// TestUploadBase64ImageToServerQQOfficialProviderName oss_type=7：
+// provider 名应为 qq_official，返回的素材引用原样交回，尺寸取自字节，不回退本地链。
+func TestUploadBase64ImageToServerQQOfficialProviderName(t *testing.T) {
+	const mediaRef = "qqbot-media://image/v1/token-1"
+	var gotProvider string
+	localCalled := false
+	withImageUploadSeams(t, config.OssTypeQQOfficial,
+		func(provider string, _ []byte, _ string) (string, error) {
+			gotProvider = provider
+			return mediaRef, nil
+		},
 		func(string) (string, error) {
-			t.Error("解析成功时不得回退本地公网 URL")
-			return "", nil
+			localCalled = true
+			return "https://local.example.com/x.png", nil
 		})
-	var gotRaw string
-	resolveShortLivedURL = func(raw string) (string, error) {
-		gotRaw = raw
-		return directURL, nil
-	}
 
 	got, width, height, err := UploadBase64ImageToServer(base64.StdEncoding.EncodeToString(seamTestPNG(t)), nil)
 	if err != nil {
-		t.Fatalf("解析成功不应报错: %v", err)
+		t.Fatalf("oss_type=7 不应报错: %v", err)
 	}
-	if gotRaw != shortURL {
-		t.Fatalf("应把图床返回的短链交给解析: got %q want %q", gotRaw, shortURL)
+	if gotProvider != "qq_official" {
+		t.Fatalf("provider 名应为 qq_official: got %q", gotProvider)
 	}
-	if got != directURL {
-		t.Fatalf("必须返回解析后的直链: got %q want %q", got, directURL)
+	if got != mediaRef {
+		t.Fatalf("应原样返回素材引用: got %q want %q", got, mediaRef)
+	}
+	if localCalled {
+		t.Fatal("provider 成功时不得回退本地公网 URL")
 	}
 	if width != 2 || height != 1 {
 		t.Fatalf("尺寸应取自字节: got %dx%d", width, height)
 	}
 }
 
-// TestUploadBase64ImageToServerChatGLMFallsBackToLocalURL 图床回短签名外链 →
-// 必须回退本地公网 URL（warn 分支），返回值和尺寸都来自回退结果，不得是 chatglm 域。
-func TestUploadBase64ImageToServerChatGLMFallsBackToLocalURL(t *testing.T) {
-	const shortURL = "https://t1.chatglm.cn/file/x.png?expired_at=1&sign=a"
+// TestUploadBase64ImageToServerQQOfficialFallsBackToLocalURL oss_type=7 素材链失败 →
+// 回退本地公网 URL 链（warn 分支），返回值和尺寸都来自回退结果。
+func TestUploadBase64ImageToServerQQOfficialFallsBackToLocalURL(t *testing.T) {
 	const localURL = "https://gensokyo.example.com/uploadpic/stable.png"
 	var providerCalls, localCalls int
-	withImageUploadSeams(t, config.OssTypeChatGLM,
+	withImageUploadSeams(t, config.OssTypeQQOfficial,
 		func(provider string, _ []byte, _ string) (string, error) {
 			providerCalls++
-			if provider != "chatglm" {
-				t.Errorf("provider 名应为 chatglm: %q", provider)
+			if provider != "qq_official" {
+				t.Errorf("provider 名应为 qq_official: %q", provider)
 			}
-			return shortURL, nil
+			return "", errors.New("素材链不可用")
 		},
-		func(base64Image string) (string, error) {
+		func(string) (string, error) {
 			localCalls++
 			return localURL, nil
 		})
@@ -106,9 +103,6 @@ func TestUploadBase64ImageToServerChatGLMFallsBackToLocalURL(t *testing.T) {
 	if got != localURL {
 		t.Fatalf("必须返回本地公网 URL: got %q want %q", got, localURL)
 	}
-	if imagehosting.IsShortLivedImageURL(got) {
-		t.Fatalf("返回值不得是短签名域: %q", got)
-	}
 	if providerCalls != 1 || localCalls != 1 {
 		t.Fatalf("应各调用一次图床与本地链: provider=%d local=%d", providerCalls, localCalls)
 	}
@@ -117,12 +111,10 @@ func TestUploadBase64ImageToServerChatGLMFallsBackToLocalURL(t *testing.T) {
 	}
 }
 
-// TestUploadBase64ImageToServerChatGLMFallbackFailure 回退失败 → 按现有错误语义返回错误，
-// 不得把短签名外链当成功结果交出去。
-func TestUploadBase64ImageToServerChatGLMFallbackFailure(t *testing.T) {
-	const shortURL = "https://t1.chatglm.cn/file/x.png?expired_at=1&sign=a"
-	withImageUploadSeams(t, config.OssTypeChatGLM,
-		func(string, []byte, string) (string, error) { return shortURL, nil },
+// TestUploadBase64ImageToServerQQOfficialFallbackFailure 回退失败 → 按现有错误语义返回错误。
+func TestUploadBase64ImageToServerQQOfficialFallbackFailure(t *testing.T) {
+	withImageUploadSeams(t, config.OssTypeQQOfficial,
+		func(string, []byte, string) (string, error) { return "", errors.New("素材链不可用") },
 		func(string) (string, error) { return "", errors.New("本地公网地址不可用") })
 
 	got, _, _, err := UploadBase64ImageToServer(base64.StdEncoding.EncodeToString(seamTestPNG(t)), nil)
@@ -134,7 +126,7 @@ func TestUploadBase64ImageToServerChatGLMFallbackFailure(t *testing.T) {
 	}
 }
 
-// TestUploadBase64ImageToServerProviderURLUnchanged 非短签名域 provider 行为零变化：
+// TestUploadBase64ImageToServerProviderURLUnchanged 其他 provider 行为零变化：
 // 原样返回图床外链，且不触达本地回退链。
 func TestUploadBase64ImageToServerProviderURLUnchanged(t *testing.T) {
 	cases := []struct {
@@ -163,13 +155,13 @@ func TestUploadBase64ImageToServerProviderURLUnchanged(t *testing.T) {
 
 			got, _, _, err := UploadBase64ImageToServer(base64.StdEncoding.EncodeToString(seamTestPNG(t)), nil)
 			if err != nil {
-				t.Fatalf("非短签名域不应报错: %v", err)
+				t.Fatalf("非 oss_type=7 不应报错: %v", err)
 			}
 			if got != c.providerU {
-				t.Fatalf("非短签名域外链必须原样返回: got %q want %q", got, c.providerU)
+				t.Fatalf("图床外链必须原样返回: got %q want %q", got, c.providerU)
 			}
 			if localCalled {
-				t.Fatal("非短签名域不得触达本地回退链")
+				t.Fatal("provider 成功时不得触达本地回退链")
 			}
 		})
 	}

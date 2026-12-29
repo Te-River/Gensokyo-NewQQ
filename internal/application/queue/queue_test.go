@@ -2,6 +2,8 @@ package queue
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -148,6 +150,182 @@ func TestMetricsReported(t *testing.T) {
 		t.Fatalf("Capacity = %d", m.Capacity)
 	}
 	if m.Processed != 1 {
+		t.Fatalf("Processed = %d, want 1", m.Processed)
+	}
+}
+
+func TestConcurrentCloseEnqueueNoPanic(t *testing.T) {
+	// 200 次交错 Close/Enqueue：Close 与发送持锁互斥，不得 panic
+	for round := 0; round < 200; round++ {
+		q := New(Config{Capacity: 4, Workers: 2, Backpressure: BackpressureReject}, processOK)
+		errCh := make(chan error, 2)
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			errCh <- q.Enqueue(context.Background(), Task{ID: "a", Session: "s"})
+		}()
+		go func() {
+			defer wg.Done()
+			q.Close()
+		}()
+		wg.Wait()
+		close(errCh)
+		for err := range errCh {
+			if err != nil && err != ErrQueueFull && err != ErrQueueClosed {
+				t.Fatalf("round %d unexpected enqueue err: %v", round, err)
+			}
+		}
+		q.Wait()
+		if err := q.Enqueue(context.Background(), Task{ID: "b", Session: "s"}); err != ErrQueueClosed {
+			t.Fatalf("round %d enqueue after close err = %v, want ErrQueueClosed", round, err)
+		}
+	}
+}
+
+func TestConcurrentBurstEnqueueWithClose(t *testing.T) {
+	for round := 0; round < 20; round++ {
+		q := New(Config{Capacity: 8, Workers: 4, Backpressure: BackpressureReject}, processOK)
+		var wg sync.WaitGroup
+		for w := 0; w < 4; w++ {
+			wg.Add(1)
+			go func(w int) {
+				defer wg.Done()
+				for i := 0; i < 30; i++ {
+					err := q.Enqueue(context.Background(), Task{ID: fmt.Sprintf("%d-%d", w, i), Session: fmt.Sprintf("s%d", w)})
+					if err != nil && err != ErrQueueFull && err != ErrQueueClosed {
+						t.Errorf("round %d unexpected enqueue err: %v", round, err)
+						return
+					}
+				}
+			}(w)
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			q.Close()
+		}()
+		wg.Wait()
+		q.Close()
+		q.Wait()
+		if err := q.Enqueue(context.Background(), Task{ID: "late", Session: "s"}); err != ErrQueueClosed {
+			t.Fatalf("round %d late enqueue err = %v, want ErrQueueClosed", round, err)
+		}
+	}
+}
+
+func TestCloseDrainsPendingTasks(t *testing.T) {
+	const total = 40
+	var processed atomic.Int64
+	start := make(chan struct{})
+	// Capacity = total*Workers，保证单分区可容纳全部同 session 任务
+	q := New(Config{Capacity: total * 4, Workers: 4, Backpressure: BackpressureReject},
+		func(context.Context, Task) (bool, time.Duration) {
+			<-start
+			processed.Add(1)
+			return false, 0
+		})
+	for i := 0; i < total; i++ {
+		if err := q.Enqueue(context.Background(), Task{ID: fmt.Sprintf("e%d", i), Session: "same-session"}); err != nil {
+			t.Fatalf("enqueue %d: %v", i, err)
+		}
+	}
+	done := make(chan struct{})
+	go func() {
+		q.Close()
+		q.Wait()
+		close(done)
+	}()
+	close(start)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close/Wait did not drain pending tasks")
+	}
+	if got := processed.Load(); got != total {
+		t.Fatalf("processed = %d, want %d", got, total)
+	}
+	if m := q.Metrics(); m.Processed != total || m.Depth != 0 {
+		t.Fatalf("metrics = %+v, want Processed=%d Depth=0", m, total)
+	}
+}
+
+func TestCloseUnblocksBlockedEnqueue(t *testing.T) {
+	started := make(chan struct{}, 2)
+	release := make(chan struct{})
+	q := New(Config{Capacity: 1, Workers: 1, Backpressure: BackpressureBlock},
+		func(context.Context, Task) (bool, time.Duration) {
+			started <- struct{}{}
+			<-release
+			return false, 0
+		})
+	if err := q.Enqueue(context.Background(), Task{ID: "a", Session: "s1"}); err != nil {
+		t.Fatalf("enqueue a: %v", err)
+	}
+	<-started // worker 已取走 a 并阻塞在处理中
+	if err := q.Enqueue(context.Background(), Task{ID: "b", Session: "s1"}); err != nil {
+		t.Fatalf("enqueue b: %v", err)
+	}
+	// 缓冲区已满，c 阻塞在发送上
+	third := make(chan error, 1)
+	go func() {
+		third <- q.Enqueue(context.Background(), Task{ID: "c", Session: "s1"})
+	}()
+	q.Close()
+	select {
+	case err := <-third:
+		if err != ErrQueueClosed {
+			t.Fatalf("blocked enqueue err = %v, want ErrQueueClosed", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("blocked enqueue did not unblock on Close")
+	}
+	close(release)
+	q.Wait()
+}
+
+func TestCloseCancelsProcessContext(t *testing.T) {
+	started := make(chan struct{}, 1)
+	result := make(chan error, 1)
+	q := New(Config{Capacity: 4, Workers: 1, Backpressure: BackpressureReject},
+		func(ctx context.Context, _ Task) (bool, time.Duration) {
+			started <- struct{}{}
+			<-ctx.Done()
+			result <- ctx.Err()
+			return false, 0
+		})
+	if err := q.Enqueue(context.Background(), Task{ID: "a", Session: "s"}); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	<-started
+	q.Close()
+	q.Wait()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("process ctx err = %v, want context.Canceled", err)
+		}
+	default:
+		t.Fatal("process did not observe ctx cancellation")
+	}
+}
+
+func TestRetryScheduledAfterCloseSafe(t *testing.T) {
+	release := make(chan struct{})
+	q := New(Config{Capacity: 2, Workers: 1, Backpressure: BackpressureReject},
+		func(context.Context, Task) (bool, time.Duration) {
+			<-release
+			return true, time.Millisecond
+		})
+	if err := q.Enqueue(context.Background(), Task{ID: "a", Session: "s"}); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	// Close 关闭 scheduler 后 worker 才返回 retry：After 应被忽略，不 panic
+	q.Close()
+	close(release)
+	q.Wait()
+	time.Sleep(20 * time.Millisecond)
+	if m := q.Metrics(); m.Processed != 1 {
 		t.Fatalf("Processed = %d, want 1", m.Processed)
 	}
 }

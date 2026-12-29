@@ -23,6 +23,29 @@ param(
     [switch]$NoWebUI
 )
 
+# 老版 Windows PowerShell (5.1) 会把 go/upx 的 stderr 输出当成错误，容易误判或卡死。
+# 检测到 pwsh 7+ 时改用新壳重跑本脚本，原样转发已绑定参数，
+# 并以子进程退出码直接 exit，避免旧壳继续往下跑
+if ($PSVersionTable.PSVersion.Major -lt 7) {
+    $pwsh = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($pwsh) {
+        $pwshArgs = @('-NoProfile', '-File', $PSCommandPath)
+        foreach ($key in $PSBoundParameters.Keys) {
+            $value = $PSBoundParameters[$key]
+            if ($value -is [switch]) {
+                if ($value.ToBool()) { $pwshArgs += "-$key" }
+            } else {
+                $pwshArgs += "-$key"
+                $pwshArgs += [string]$value
+            }
+        }
+        & $pwsh.Source @pwshArgs
+        exit $LASTEXITCODE
+    }
+    Write-Host '建议安装 PowerShell 7：winget install Microsoft.PowerShell' -ForegroundColor Yellow
+    Write-Host '当前以 Windows PowerShell 5.1 继续，部分 stderr 输出可能被误判为错误。' -ForegroundColor Yellow
+}
+
 $ErrorActionPreference = 'Stop'
 
 $env:GOPROXY = 'https://mirrors.aliyun.com/goproxy,https://goproxy.cn,https://mirrors.tuna.tsinghua.edu.cn/goproxy,direct'

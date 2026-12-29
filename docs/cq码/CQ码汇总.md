@@ -97,12 +97,12 @@ Gensokyo 为适配 QQ Bot API 特有能力而扩展的 CQ 码类型。
 
 | 配置项 | 模板默认值 | 行为 |
 |--------|------------|------|
-| `transfer_url` | `true`（`template/config_template.go:189`） | 开启后，正文中每个 URL 被改写为机器人自身的短链跳转地址 `https://{server_dir}/url/{短码}`（302 跳转） |
-| `url_to_qrimage` | `false`（`template/config_template.go:187`） | **opt-in**：需 `transfer_url` 同时为 `true`。命中后把该 URL 生成二维码图片单独作为图片发出，并从正文中删除原 URL |
-| `visible_ip` | `false`（`template/config_template.go:186`） | 当 `server_dir` 是 IP 地址且 `visible_ip: false` 时，URL 被替换为空字符串（即从正文中删除） |
+| `transfer_url` | `true`（`template/config_template.go:194`） | 开启后，正文中每个 URL 被改写为机器人自身的短链跳转地址 `https://{server_dir}/url/{短码}`（302 跳转） |
+| `url_to_qrimage` | `false`（`template/config_template.go:192`） | **opt-in**：需 `transfer_url` 同时为 `true`。命中后把该 URL 生成二维码图片单独作为图片发出，并从正文中删除原 URL |
+| `visible_ip` | `false`（`template/config_template.go:191`） | 当 `server_dir` 是 IP 地址且 `visible_ip: false` 时，URL 被替换为空字符串（即从正文中删除） |
 
 > ⚠️ **升级须知（沿用配置模板的实例必读）**
-> `transfer_url` 在配置模板中的默认值是 `true`（`template/config_template.go:189`），不特意配置就直接升级，出站文本里的 URL 会被改写：
+> `transfer_url` 在配置模板中的默认值是 `true`（`template/config_template.go:194`），不特意配置就直接升级，出站文本里的 URL 会被改写：
 >
 > - `server_dir` 为域名 → 链接替换为 `https://{server_dir}/url/{短码}`；
 > - `server_dir` 为 IP 且 `visible_ip: false` → 链接被**删除**，用户看不到原始 URL；

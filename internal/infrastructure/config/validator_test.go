@@ -136,3 +136,59 @@ func TestValidateValidConfig(t *testing.T) {
 		t.Fatalf("valid config rejected: %v", err)
 	}
 }
+
+// ---------- 公网管理界面凭证强制（P1-4） ----------
+
+func publicWebUIDTO(serverDir string) ConfigDTO {
+	dto := ConfigDTO{Version: CurrentSchemaVersion}
+	dto.Settings.AppID = 12345
+	dto.Settings.Server_dir = serverDir
+	dto.Settings.FrpPort = "0"
+	return dto
+}
+
+func TestValidateSemanticRequiresCredentialsForPublicWebUI(t *testing.T) {
+	dto := publicWebUIDTO("bot.example.com")
+	err := ValidateSemantic(dto)
+	assertValidationError(t, err, "config.webui.credentials")
+}
+
+func TestValidateSemanticRejectsWeakPublicWebUIPassword(t *testing.T) {
+	dto := publicWebUIDTO("203.0.113.10")
+	dto.Settings.Username = "admin"
+	dto.Settings.Password = "short"
+	err := ValidateSemantic(dto)
+	assertValidationError(t, err, "config.webui.credentials")
+}
+
+func TestValidateSemanticAcceptsStrongPublicWebUICredentials(t *testing.T) {
+	dto := publicWebUIDTO("bot.example.com")
+	dto.Settings.Username = "admin"
+	dto.Settings.Password = "a-strong-password"
+	if err := ValidateSemantic(dto); err != nil {
+		t.Fatalf("强凭证公网配置被拒: %v", err)
+	}
+}
+
+func TestValidateSemanticPublicCredentialRuleSkipsNonPublicOrDisabled(t *testing.T) {
+	cases := []struct {
+		name string
+		mod  func(*ConfigDTO)
+	}{
+		{"private_ip", func(d *ConfigDTO) { d.Settings.Server_dir = "192.168.1.10" }},
+		{"loopback", func(d *ConfigDTO) { d.Settings.Server_dir = "127.0.0.1:15630" }},
+		{"localhost", func(d *ConfigDTO) { d.Settings.Server_dir = "http://localhost:15630" }},
+		{"placeholder", func(d *ConfigDTO) { d.Settings.Server_dir = "<YOUR_SERVER_DIR>" }},
+		{"webui_disabled", func(d *ConfigDTO) { d.Settings.Server_dir = "bot.example.com"; d.Settings.DisableWebui = true }},
+		{"frp_enabled", func(d *ConfigDTO) { d.Settings.Server_dir = "bot.example.com"; d.Settings.FrpPort = "7000" }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dto := publicWebUIDTO("bot.example.com")
+			tc.mod(&dto)
+			if err := ValidateSemantic(dto); err != nil {
+				t.Fatalf("非公网/未启用 WebUI 场景不应要求凭证: %v", err)
+			}
+		})
+	}
+}

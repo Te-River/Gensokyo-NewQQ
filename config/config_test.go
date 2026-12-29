@@ -92,8 +92,8 @@ func TestGetCQParseModeInvalidWarnsOnce(t *testing.T) {
 // TestLoadConfigIgnoresArchMode 钉死：arch_mode 配置项已删除（字段/访问器/模式分支全部移除）；
 // 旧 config.yml 含 arch_mode 行时按非严格 yaml 正常解析——静默忽略、不报错。
 func TestLoadConfigIgnoresArchMode(t *testing.T) {
-	yml := strings.Replace(template.ConfigTemplate, "  cq_parse_mode : legacy", "  arch_mode : legacy\n  cq_parse_mode : legacy", 1)
-	if !strings.Contains(yml, "arch_mode : legacy") {
+	yml := strings.Replace(template.ConfigTemplate, "  cq_parse_mode: legacy", "  arch_mode: legacy\n  cq_parse_mode: legacy", 1)
+	if !strings.Contains(yml, "arch_mode: legacy") {
 		t.Fatal("测试配置注入 arch_mode 行失败")
 	}
 	path := filepath.Join(t.TempDir(), "config.yml")
@@ -102,5 +102,77 @@ func TestLoadConfigIgnoresArchMode(t *testing.T) {
 	}
 	if _, err := LoadConfig(path, false); err != nil {
 		t.Fatalf("含 arch_mode 行的旧配置应正常解析: %v", err)
+	}
+}
+
+// TestComposeWebUIURLLocalHost 钉本地控制台地址修复（账本 #84 追加）：
+// 主机固定 127.0.0.1、不读 server_dir（占位 <YOUR_SERVER_DIR> 不得出现）；
+// 端口与 443→https 逻辑保留；公网地址 ComposeWebUIURLv2 不受影响。
+func TestComposeWebUIURLLocalHost(t *testing.T) {
+	oldInstance := instance
+	defer func() {
+		mu.Lock()
+		instance = oldInstance
+		mu.Unlock()
+	}()
+
+	mu.Lock()
+	instance = &Config{Settings: structs.Settings{
+		Server_dir:  "<YOUR_SERVER_DIR>",
+		Port:       "15630",
+		BackupPort: "5200",
+	}}
+	mu.Unlock()
+
+	if got := ComposeWebUIURL(false); got != "http://127.0.0.1:15630/webui" {
+		t.Fatalf("ComposeWebUIURL(false) = %q, want http://127.0.0.1:15630/webui", got)
+	}
+	if got := ComposeWebUIURL(true); got != "http://127.0.0.1:5200/webui" {
+		t.Fatalf("ComposeWebUIURL(true) = %q, want http://127.0.0.1:5200/webui", got)
+	}
+	if strings.Contains(ComposeWebUIURL(false), "<YOUR_SERVER_DIR>") {
+		t.Fatal("本地地址含 server_dir 占位符")
+	}
+
+	// 443 → https
+	mu.Lock()
+	instance.Settings.Port = "443"
+	mu.Unlock()
+	if got := ComposeWebUIURL(false); got != "https://127.0.0.1:443/webui" {
+		t.Fatalf("ComposeWebUIURL(443) = %q, want https://127.0.0.1:443/webui", got)
+	}
+}
+
+// TestGetOssTypeNameQQOfficial oss_type=7 改判 QQ 官方图床：常量值 7、名称 qq_official，
+// 且整个枚举不再产出 chatglm。
+func TestGetOssTypeNameQQOfficial(t *testing.T) {
+	if OssTypeQQOfficial != 7 {
+		t.Fatalf("OssTypeQQOfficial = %d, want 7", OssTypeQQOfficial)
+	}
+	cases := map[int]string{
+		OssTypeLocal:      "local",
+		OssTypeTencent:    "tencent_cos",
+		OssTypeBaidu:      "baidu_bos",
+		OssTypeAliyun:     "aliyun_oss",
+		OssTypeCOS:        "cos",
+		OssTypeBilibili:   "bilibili",
+		OssTypeQQChannel:  "qq_channel",
+		OssTypeQQOfficial: "qq_official",
+		OssTypeUkaka:      "ukaka",
+		OssTypeXingye:     "xingye",
+		OssTypeNature:     "nature",
+	}
+	for typ, want := range cases {
+		if got := GetOssTypeName(typ); got != want {
+			t.Errorf("GetOssTypeName(%d) = %q, want %q", typ, got, want)
+		}
+	}
+	if got := GetOssTypeName(99); got != "unknown" {
+		t.Errorf("GetOssTypeName(99) = %q, want unknown", got)
+	}
+	for typ := 0; typ <= 10; typ++ {
+		if GetOssTypeName(typ) == "chatglm" {
+			t.Errorf("GetOssTypeName(%d) 仍返回 chatglm", typ)
+		}
 	}
 }

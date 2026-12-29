@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
-	"time"
 
 	"golang.org/x/net/html"
 )
@@ -129,18 +128,20 @@ func setConsoleTitleLinux(title string) {
 
 // InitBase 解析参数并检测
 //
-//	如果在 windows 下双击打开了程序，程序将在此函数释出脚本后终止；
-//	如果传入 -h 参数，程序将打印帮助后终止；
-//	如果传入 -d 参数，程序将在启动 daemon 后终止。
+//	如果在 windows 下双击打开了程序，将工作目录切换到可执行文件所在目录后继续正常启动；
 func InitBase() {
 	if runtime.GOOS == "windows" {
 		if RunningByDoubleClick() {
-			err := NoMoreDoubleClick()
+			// 双击启动时工作目录不定，切到 exe 所在目录，避免配置/库/日志乱写
+			ex, err := os.Executable()
 			if err != nil {
-				log.Printf("遇到错误: %v", err)
-				time.Sleep(time.Second * 5)
+				log.Printf("获取可执行文件路径失败: %v", err)
+				os.Exit(1)
 			}
-			os.Exit(0)
+			if err := os.Chdir(filepath.Dir(ex)); err != nil {
+				log.Printf("切换工作目录失败: %v", err)
+				os.Exit(1)
+			}
 		}
 	} else {
 		fmt.Printf("InitBase function is not implemented for %s\n", runtime.GOOS)

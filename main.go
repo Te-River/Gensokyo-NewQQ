@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -36,6 +38,7 @@ import (
 	"github.com/hoshinonyaruko/gensokyo/handlers"
 	"github.com/hoshinonyaruko/gensokyo/httpapi"
 	"github.com/hoshinonyaruko/gensokyo/idmap"
+	"github.com/hoshinonyaruko/gensokyo/imagehosting"
 	"github.com/hoshinonyaruko/gensokyo/internal/application/media"
 	"github.com/hoshinonyaruko/gensokyo/internal/application/outbound"
 	configbootstrap "github.com/hoshinonyaruko/gensokyo/internal/infrastructure/config"
@@ -93,6 +96,10 @@ func main() {
 	compaction := flag.Bool("compaction", false, "compaction for apply db changes.")
 	m := flag.Bool("m", false, "Maintenance mode")
 	localLogger := flag.String("local-logger", "", "set to enable to write local log files")
+	checkConfig := flag.Bool("check-config", false, "只校验配置并退出")
+	configBackup := flag.Bool("config-backup", false, "备份当前配置文件并退出")
+	configRestore := flag.String("config-restore", "", "从指定备份名恢复配置文件并退出")
+	configDiff := flag.String("config-diff", "", "输出当前配置与指定文件的差异预览并退出")
 
 	// 解析命令行参数到定义的标志。
 	if err := flag.CommandLine.Parse(args); err != nil {
@@ -116,7 +123,23 @@ func main() {
 	// 共用此路径，并注入 webui，保证「网页保存的 = 主进程读的」——旧实现保存到 exe 目录而
 	// 主进程按 CWD 相对路径读取，两者目录不同时保存的配置会丢失。
 	configPath := "config.yml"
+	config.SetConfigPath(configPath)
 	webui.SetConfigPath(configPath)
+
+	// -check-config：只读校验配置并退出（不迁移、不写盘、不创建模板）
+	if *checkConfig {
+		os.Exit(runConfigCheck(configPath, os.Stdout))
+	}
+	// 配置备份 / 恢复 / 差异预览（CLI 入口，生产消费 configbootstrap 的备份与差分实现）
+	if *configBackup {
+		os.Exit(runConfigBackup(configPath, os.Stdout))
+	}
+	if *configRestore != "" {
+		os.Exit(runConfigRestore(configPath, *configRestore, os.Stdout))
+	}
+	if *configDiff != "" {
+		os.Exit(runConfigDiff(configPath, *configDiff, os.Stdout))
+	}
 
 	if _, err := os.Stat(configPath); os.IsNotExist(err) {
 		var ip string
@@ -160,8 +183,18 @@ func main() {
 		log.Fatalf("error: %v", err)
 	}
 
-	// 配置热重载
-	go setupConfigWatcher(configPath)
+	// 配置热重载；shutdown 时经 stopConfigWatcher 停止 watcher 协程
+	stopConfigWatcher := setupConfigWatcher(configPath)
+
+	// 统一优雅关闭入口：SIGINT/SIGTERM、WebUI 管理操作、内部致命错误都向 shutdownCh 投递 reason。
+	// 通道容量 1 + 非阻塞投递：只有首个 reason 生效，重复触发（如 WebUI 连点）不阻塞调用方。
+	shutdownCh, requestShutdown := newShutdownTrigger()
+	webui.SetShutdownFunc(requestShutdown)
+
+	// 信号提前注册：后续启动步骤（QQ 登录、反向 WS 拨号）阻塞期间 Ctrl+C/SIGTERM
+	// 仍能走统一优雅关闭，而不是被运行时默认处理直接终止进程。
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 
 	sys.SetTitle(conf.Settings.Title)
 	webuiURL := config.ComposeWebUIURL(conf.Settings.Lotus)     // 调用函数获取URL
@@ -171,7 +204,8 @@ func main() {
 	var apiV2 openapi.OpenAPI
 	var wsClients []*wsclient.WebSocketClient
 	var nologin bool
-	var meFetchErr error // 保存获取机器人详情失败的原始错误,供登录失败红字提示复用
+	var meFetchErr error     // 保存获取机器人详情失败的原始错误,供登录失败红字提示复用
+	var botstatsDBReady bool // botstats.CloseDB 不判空：仅在 InitializeDB 成功后调用，避免首跑/登录失败时关闭 panic
 
 	//logger
 	logLevel := mylog.GetLogLevelFromConfig(config.GetLogLevel())
@@ -192,315 +226,15 @@ func main() {
 	// 创建webui数据库
 	webui.InitializeDB()
 	defer webui.CloseDB()
+	// 创建消息台会话历史数据库
+	webui.InitializeMessageHistoryDB()
+	defer webui.CloseMessageHistoryDB()
 
-	if conf.Settings.AppID == 12345 {
-		// 输出天蓝色文本
-		cyan := color.New(color.FgCyan)
-		cyan.Printf("欢迎来到Gensokyo-NewQQ, 控制台地址: %s\n", webuiURL)
-		log.Println("请完成机器人配置后重启框架。")
-
-	} else {
-		//获取bot的token
-		token := token.BotToken(conf.Settings.AppID, conf.Settings.ClientSecret, conf.Settings.Token, token.TypeQQBot)
-
-		ctx := context.Background()
-		if err := token.InitToken(ctx); err != nil {
-			log.Fatalln(err)
-		}
-
-		//读取intent
-		if len(conf.Settings.TextIntent) == 0 {
-			// 如果 TextIntent 数组为空，抛出错误
-			panic(errors.New("TextIntent is empty, at least one intent should be specified"))
-		}
-
-		//创建api
-		if !conf.Settings.SandBoxMode {
-			// 创建 v1 版本的 OpenAPI 实例
-			if err := botgo.SelectOpenAPIVersion(openapi.APIv1); err != nil {
-				log.Fatalln(err)
-			}
-			api = botgo.NewOpenAPI(token).WithTimeout(120 * time.Second)
-			log.Println("创建 apiv1 成功")
-
-			// 创建 v2 版本的 OpenAPI 实例
-			if err := botgo.SelectOpenAPIVersion(openapi.APIv2); err != nil {
-				log.Fatalln(err)
-			}
-			apiV2 = botgo.NewOpenAPI(token).WithTimeout(120 * time.Second)
-			log.Println("创建 apiv2 成功")
-			// 输出当前 API 域名,便于用户确认新旧构建(旧版固定Token构建使用旧域名)
-			log.Printf("API 域名: %s", openapiv2.PublicAPIEndpoint)
-		} else {
-			// D1 后官方已统一域名,sandbox_mode 不再指向独立沙箱域名,提示用户请求仍发往正式域名
-			log.Println("Warning: sandbox_mode=true,官方已统一域名,沙箱请求现指向 api.bot.qq.com(与正式环境相同)")
-			// 创建 v1 版本的 OpenAPI 实例
-			if err := botgo.SelectOpenAPIVersion(openapi.APIv1); err != nil {
-				log.Fatalln(err)
-			}
-			api = botgo.NewSandboxOpenAPI(token).WithTimeout(120 * time.Second)
-			log.Println("创建 沙箱 apiv1 成功")
-
-			// 创建 v2 版本的 OpenAPI 实例
-			if err := botgo.SelectOpenAPIVersion(openapi.APIv2); err != nil {
-				log.Fatalln(err)
-			}
-			apiV2 = botgo.NewSandboxOpenAPI(token).WithTimeout(120 * time.Second)
-			log.Println("创建 沙箱 apiv2 成功")
-		}
-
-		// state 衔接处：注入 echo 仓储实现（与 config bootstrap 无关，始终可用）。
-		handlers.SetStateRepositories(staterepo.NewEchoSequenceRepository(), staterepo.NewEchoContextRepository())
-
-		// 分层架构装配：加载 config 快照并注入出站/媒体服务（消息链路一律走新链）。
-		// 失败时立即退出：不再存在 legacy 回退语义。
-		mgr, berr := configbootstrap.Bootstrap(configPath)
-		if berr != nil {
-			log.Fatalf("分层架构 config bootstrap 失败: %v", berr)
-		}
-		snap := mgr.Snapshot()
-		handlers.SetOutboundService(outbound.NewServiceWithConfig(
-			qq.NewQQSender(api, apiV2),
-			outbound.DefaultRetryPolicy(qq.NewClassifier()),
-			configbootstrap.OutboundConfigFrom(snap),
-		))
-		handlers.SetMediaService(media.NewService(nil), configbootstrap.MediaPolicyFrom(snap))
-
-		configURL := config.GetDevelop_Acdir()
-		fix11300 := config.GetFix11300()
-		var me *dto.User
-		if configURL == "" && !fix11300 { // 执行API请求 显示机器人信息
-			me, err = api.Me(ctx) // Adjusted to pass only the context
-			if err != nil {
-				meFetchErr = err
-				log.Printf("Error fetching bot details: %v\n", err)
-				// 按官方错误码输出针对性排障指引(11245=固定Token已禁用,11243=Token错误)
-				log.Println(botDetailsErrorHint(err))
-				//return
-				nologin = true
-			}
-			log.Printf("Bot details: %+v\n", me)
-		} else {
-			log.Printf("自定义ac地址模式...请从日志手动获取bot的真实id并设置,不然at会不正常")
-		}
-
-		if !nologin {
-			//创建idmap服务器 数据库
-			idmap.InitializeDB()
-			//创建botstats数据库
-			botstats.InitializeDB()
-
-			//关闭时候释放数据库
-			defer idmap.CloseDB()
-			defer botstats.CloseDB()
-
-			if *delids {
-				mylog.Printf("开始删除ids\n")
-				idmap.DeleteBucket("ids")
-				mylog.Printf("ids删除完成\n")
-				return
-			}
-			if *delcache {
-				mylog.Printf("开始删除cache\n")
-				idmap.DeleteBucket("cache")
-				mylog.Printf("cache删除完成\n")
-				return
-			}
-			if *cleanids {
-				mylog.Printf("开始清理ids中的msg_id\n")
-				idmap.CleanBucket("ids")
-				mylog.Printf("ids清理完成\n")
-				return
-			}
-			if *compaction {
-				mylog.Printf("开始整理idmap.db\n")
-				idmap.CompactionIdmap()
-				mylog.Printf("idmap.db整理完成\n")
-				return
-			}
-
-			if configURL == "" && !fix11300 { //初始化handlers
-				handlers.BotID = me.ID
-			} else { //初始化handlers
-				handlers.BotID = config.GetDevBotid()
-			}
-
-			handlers.AppID = fmt.Sprintf("%d", conf.Settings.AppID)
-
-			// 获取 websocket 信息 这里用哪一个api获取就是用哪一个api去连接ws
-			// 测试群时候用api2 并且要注释掉api.me
-			//似乎正式场景都可以用apiv2(群)的方式获取ws连接,包括频道的机器人
-			//疑问: 为什么无法用apiv2的方式调用频道的getme接口,会报错
-			var wsInfo *dto.WebsocketAP
-			if shouldStartQQGateway(&conf.Settings) {
-				wsInfo, err = apiV2.WS(ctx, nil, "")
-				if err != nil {
-					log.Fatalln(err)
-				}
-				fmt.Printf("分片建议\n")
-				fmt.Printf("建议的分片数量:%d\n", wsInfo.Shards)
-				fmt.Printf("每 24 小时可创建 Session 数:%d\n", wsInfo.SessionStartLimit.Total)
-				fmt.Printf("目前还可以创建的 Session 数:%d\n", wsInfo.SessionStartLimit.Remaining)
-				fmt.Printf("重置计数的剩余时间(ms):%d\n", wsInfo.SessionStartLimit.ResetAfter)
-				fmt.Printf("每 5s 可以创建的 Session 数:%d\n", wsInfo.SessionStartLimit.MaxConcurrency)
-			} else {
-				log.Println("disable_ws=true：跳过官方 QQ Gateway WebSocket，继续注册事件处理器与 Webhook")
-			}
-
-			// 定义和初始化intent变量
-			var intent dto.Intent = 0
-			enabledHandlers := make(map[string]bool)
-
-			// 无论是否启用官方 Gateway WS，都必须注册事件处理器。
-			intent, enabledHandlers = registerTextIntentHandlers(conf.Settings.TextIntent)
-
-			// 发现未知事件模式：订阅所有未使用的 intent 位
-			if config.GetDiscoverUnknownEvents() {
-				unknownBits := []int{6, 7, 8, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 31}
-				for _, bit := range unknownBits {
-					intent |= dto.Intent(1 << bit)
-				}
-				log.Printf("发现未知事件模式已启用，额外订阅的 intent 位: %v", unknownBits)
-			}
-
-			// 自动订阅：开启 global_group_msg_rre_to_message 时自动注册两个群推送开关事件；
-			// 旧事件官方已宣布下线（停推切换日未公布），后继 GROUP_BOT_RECV_SCOPE_CHANGE 一并自动订阅，
-			// 旧两事件保留为兼容回退，收到时会打观测日志
-			if config.GetGlobalGroupMsgRejectReciveEventToMessage() {
-				for _, name := range []string{"GroupMsgRejectHandler", "GroupMsgReceiveHandler", "GroupBotRecvScopeChangeHandler"} {
-					if handler, ok := getHandlerByName(name); ok {
-						enabledHandlers[name] = true
-						intent |= websocket.RegisterHandlers(handler)
-						log.Printf("自动订阅 intent: %s（global_group_msg_rre_to_message 开启）", name)
-					}
-				}
-			}
-			intent = applyDisallowedIntentPolicy(intent, enabledHandlers)
-			log.Printf("注册 intents: %v\n", intent)
-
-			// 确保p包含conf
-			p = Processor.NewProcessorV2(api, apiV2, &conf.Settings)
-			Processor.SetInbound(p)
-
-			// 同步旧库计数器到新库（阻塞），保证后续 storeIdentity 不会分配冲突的虚拟 ID
-			// 计数器就绪后才连接 QQ 后端
-			idmap.StartMigration()
-
-			if shouldStartQQGateway(&conf.Settings) {
-				// 启动session manager以管理websocket连接
-				// 指定需要启动的分片数为 2 的话可以手动修改 wsInfo
-				if conf.Settings.ShardCount == 1 {
-					go func() {
-						wsInfo.Shards = uint32(conf.Settings.ShardNum)
-						if wsInfo.Shards == 1 {
-							if err = botgo.NewSessionManager().Start(wsInfo, token, &intent); err != nil {
-								log.Fatalln(err)
-							}
-						} else {
-							multi.NewShardManager(wsInfo, token, &intent).StartAllShards()
-						}
-					}()
-					log.Printf("不使用分片,所有信息都由当前gensokyo处理...\n")
-				} else {
-					go func() {
-						wsInfoSingle := &dto.WebsocketAPSingle{
-							URL:               wsInfo.URL,
-							ShardCount:        uint32(conf.Settings.ShardCount),
-							ShardID:           uint32(conf.Settings.ShardID),
-							SessionStartLimit: wsInfo.SessionStartLimit,
-						}
-						if err = botgo.NewSessionManager().StartSingle(wsInfoSingle, token, &intent); err != nil {
-							log.Fatalln(err)
-						}
-					}()
-					log.Printf("使用%d个分片,当前是第%d个分片,比如：[0,4]，代表分为四个片，当前链接是第 0 个片,业务稍后应该继续多开gensokyo,可在不同的服务器和ip地址 shard 为[1,4],[2,4],[3,4]的链接，才能完整接收和处理事件。\n", conf.Settings.ShardCount, conf.Settings.ShardID)
-				}
-
-			}
-
-			// 启动多个WebSocket客户端的逻辑（OnebotV11 反向 WS 适配器）
-			if !allEmpty(conf.Settings.WsAddress) {
-				wsClientChan := make(chan *wsclient.WebSocketClient, len(conf.Settings.WsAddress))
-				errorChan := make(chan error, len(conf.Settings.WsAddress))
-				// 定义计数器跟踪尝试建立的连接数
-				attemptedConnections := 0
-				for _, wsAddr := range conf.Settings.WsAddress {
-					if wsAddr == "" {
-						continue // Skip empty addresses
-					}
-					attemptedConnections++ // 增加尝试连接的计数
-					go func(address string) {
-						retry := config.GetLaunchReconectTimes()
-						var BotID uint64
-						if config.GetUseUin() {
-							BotID = uint64(config.GetUinint64())
-						} else {
-							BotID = conf.Settings.AppID
-						}
-						wsClient, err := wsclient.NewWebSocketClient(address, BotID, api, apiV2, retry)
-						if err != nil {
-							log.Printf("Error creating WebSocketClient for address(连接到反向ws失败) %s: %v\n", address, err)
-							errorChan <- err
-							return
-						}
-						wsClientChan <- wsClient
-					}(wsAddr)
-				}
-				// 获取连接成功后的wsClient
-				for i := 0; i < attemptedConnections; i++ {
-					select {
-					case wsClient := <-wsClientChan:
-						wsClients = append(wsClients, wsClient)
-					case err := <-errorChan:
-						log.Printf("Error encountered while initializing WebSocketClient: %v\n", err)
-					}
-				}
-
-				// 预热 action Registry（可选；未预热时惰性构建，行为一致）。
-				for _, wc := range wsClients {
-					callapi.PrewarmRegistry(wc, api, apiV2)
-				}
-
-				// 确保所有尝试建立的连接都有对应的wsClient
-				if len(wsClients) == 0 {
-					log.Println("Error: Not all wsClients are initialized!(反向ws未设置或全部连接失败)")
-					// 处理连接失败的情况 只启动正向
-					p = Processor.NewProcessorV2(api, apiV2, &conf.Settings)
-					Processor.SetInbound(p)
-				} else {
-					log.Println("All wsClients are successfully initialized.")
-					// 所有客户端都成功初始化
-					p = Processor.NewProcessor(api, apiV2, &conf.Settings, wsClients)
-					Processor.SetInbound(p)
-				}
-			} else {
-				// p一定需要初始化
-				p = Processor.NewProcessorV2(api, apiV2, &conf.Settings)
-				Processor.SetInbound(p)
-				// 如果只启动了http api
-				if !conf.Settings.EnableWsServer {
-					if conf.Settings.HttpAddress != "" {
-						// 对全局生效
-						conf.Settings.HttpOnlyBot = true
-						log.Println("提示,目前只启动了httpapi,正反向ws均未配置.")
-					} else {
-						log.Println("提示,目前你配置了个寂寞,httpapi没设置,正反ws都没配置.")
-					}
-				} else {
-					if conf.Settings.HttpAddress != "" {
-						log.Println("提示,目前启动了正向ws和httpapi,未连接反向ws")
-					} else {
-						log.Println("提示,目前启动了正向ws,未连接反向ws,httpapi未开启")
-					}
-				}
-			}
-		} else {
-			// 设置颜色为红色
-			red := color.New(color.FgRed)
-			// 输出红色文本:按错误类型给出对应指引,不再笼统让用户"设置正确的token"
-			red.Println(botDetailsErrorHint(meFetchErr))
-		}
-	}
+	// 首屏 GUI 保障：webui/HTTP 服务、采样器、auto_open 与横幅先于 token/QQ 连接与
+	// 反向 WS dial 启动——首跑（无连接器/坏 token）用户先看到控制台地址而非重试/报错日志。
+	// 注入 WebUI 会话 provider：读取统一会话管理器 wsclient.Default——反向 WS 在 dial 完成后注册，
+	// 正向 WS 随连接动态注册/注销；获取机器人详情失败时无会话注册，列表自然为空。
+	webui.SetSessionProvider(&webuiSessionProvider{})
 
 	//图片上传 调用次数限制
 	rateLimiter := server.NewRateLimiter()
@@ -511,53 +245,48 @@ func main() {
 	} else {
 		serverPort = conf.Settings.BackupPort
 	}
-	var r *gin.Engine
-	var hr *gin.Engine
-	if config.GetDeveloperLog() { // 是否启动调试状态
-		r = gin.Default()
-		hr = gin.Default()
-	} else {
-		r = gin.New()
-		r.Use(gin.Recovery()) // 添加恢复中间件，但不添加日志中间件
-		hr = gin.New()
-		hr.Use(gin.Recovery())
-	}
-	// 使用 gRPC（Lotus 模式）或 HTTP 处理 IDMap
-	if !initLotusGrpc(conf.Settings.Lotus, conf.Settings.LotusGrpc, conf.Settings.LotusGrpcPort) {
+	r := newGinEngine(config.GetDeveloperLog())
+	hr := newGinEngine(config.GetDeveloperLog())
+	// 未启用 gRPC（Lotus 模式）时注册 HTTP IDMap 查询路由；启用时由 initLotusGrpc 接管（调用已移至机器人协程启动之后）
+	if !conf.Settings.LotusGrpc {
 		r.GET("/getid", server.IDMapAuthMiddleware(), server.GetIDHandler)
 	}
 
+	// Webhook 处理器（有界队列容量 5000）；worker 随构造启动，路由侧就绪守卫（webhookRouteHandler）
+	// 在 processor 发布之前回 503 让平台重试，避免启动窗口事件被提前 ACK 后丢弃。
 	webhookHandler := server.NewWebhookHandler(5000)
-
-	// 启动消息处理协程
-	go webhookHandler.ListenAndProcessMessages()
+	// 暴露给 /metrics 输出队列/丢弃/死信统计
+	metricsWebhookHandler = webhookHandler
 
 	uploadAuth := server.UploadAuthMiddleware()
 
 	r.GET("/updateport", uploadAuth, server.HandleIpupdate)
 	r.POST("/delpic", uploadAuth, server.DeleteImageHandler(rateLimiter))
-	r.GET("/healthz", uploadAuth, HealthzHandler)
-	r.GET("/readyz", uploadAuth, HealthzHandler)
+	// 探针端点不挂 uploadAuth：/healthz 只反映进程存活，/readyz 反映依赖是否就绪
+	r.GET("/healthz", HealthzHandler)
+	r.GET("/readyz", ReadyzHandler)
 	r.GET("/metrics", uploadAuth, MetricsHandler)
 	r.POST("/uploadpic", uploadAuth, server.UploadBase64ImageHandler(rateLimiter))
-	r.POST("/uploadpicv2", uploadAuth, server.UploadBase64ImageHandlerV2(rateLimiter, apiV2))
+	r.POST("/uploadpicv2", uploadAuth, server.UploadBase64ImageHandlerV2(rateLimiter, appRuntime.ApiV2))
 	r.POST("/uploadrecord", uploadAuth, server.UploadBase64RecordHandler(rateLimiter))
 	// 使用 CreateHandleValidation，传入 WebhookHandler 实例
 	server.InitPrivateKey(conf.Settings.ClientSecret)
 	//r.POST("/"+conf.Settings.WebhookPath, server.CreateHandleValidationSafe(webhookHandler))
 
-	r.POST("/"+conf.Settings.WebhookPath, UnionFanout(server.CreateHandleValidationSafe(webhookHandler)))
+	// webhook 处理链：UnionFanout 转发 → 验签/入队；外层就绪守卫在 processor 未就绪时回 503 让平台重试
+	webhookChain := UnionFanout(server.CreateHandleValidationSafe(webhookHandler))
+	r.POST("/"+conf.Settings.WebhookPath, webhookRouteHandler(webhookChain))
 
 	r.Static("/channel_temp", "./channel_temp")
 	if config.GetFrpPort() == "0" && !config.GetDisableWebui() {
 		//webui和它的api
 		webuiGroup := r.Group("/webui")
 		{
-			webuiGroup.GET("/*filepath", webui.CombinedMiddleware(api, apiV2))
-			webuiGroup.POST("/*filepath", webui.CombinedMiddleware(api, apiV2))
-			webuiGroup.PUT("/*filepath", webui.CombinedMiddleware(api, apiV2))
-			webuiGroup.DELETE("/*filepath", webui.CombinedMiddleware(api, apiV2))
-			webuiGroup.PATCH("/*filepath", webui.CombinedMiddleware(api, apiV2))
+			webuiGroup.GET("/*filepath", webui.CombinedMiddleware(appRuntime.ApiV2))
+			webuiGroup.POST("/*filepath", webui.CombinedMiddleware(appRuntime.ApiV2))
+			webuiGroup.PUT("/*filepath", webui.CombinedMiddleware(appRuntime.ApiV2))
+			webuiGroup.DELETE("/*filepath", webui.CombinedMiddleware(appRuntime.ApiV2))
+			webuiGroup.PATCH("/*filepath", webui.CombinedMiddleware(appRuntime.ApiV2))
 		}
 	} else {
 		mylog.Println("Either FRP port is set to '0' or WebUI is disabled.")
@@ -567,17 +296,20 @@ func main() {
 	if http_api_address != "" {
 		mylog.Println("正向http api启动成功,监听" + http_api_address + "若有需要,请对外放通端口...")
 		hr.GET("/metrics", MetricsHandler)
-		hr.NoRoute(httpapi.CombinedMiddleware(api, apiV2))
+		hr.NoRoute(httpapi.CombinedMiddleware(appRuntime.Api, appRuntime.ApiV2))
 	}
 	//正向ws
 	if conf.Settings.AppID != 12345 {
 		if conf.Settings.EnableWsServer {
 			wspath := config.GetWsServerPath()
+			// 动态 wrapper：按请求读 runtimeState 中的 processor 与 apiv1/apiv2 快照；
+			// processor 未就绪时回 503，避免 WsHandlerWithDependencies 对 nil processor panic。
+			wsRoute := forwardWSRouteHandler()
 			if wspath == "nil" {
-				r.GET("", server.WsHandlerWithDependencies(api, apiV2, p))
+				r.GET("", wsRoute)
 				mylog.Println("正向ws启动成功,监听0.0.0.0:" + serverPort + "请注意设置ws_server_token(可空),并对外放通端口...")
 			} else {
-				r.GET("/"+wspath, server.WsHandlerWithDependencies(api, apiV2, p))
+				r.GET("/"+wspath, wsRoute)
 				mylog.Println("正向ws启动成功,监听0.0.0.0:" + serverPort + "/" + wspath + "请注意设置ws_server_token(可空),并对外放通端口...")
 			}
 		}
@@ -620,58 +352,437 @@ func main() {
 	// 创建一个http.Server实例（主服务器）
 	httpServer := server.NewHTTPServer("0.0.0.0:"+serverPort, r)
 	mylog.Printf("gin运行在%v端口", serverPort)
-	// 在一个新的goroutine中启动主服务器
+	// 收集全部 HTTP server 指针，关闭时统一 Shutdown
+	httpServers := []*http.Server{httpServer}
+
+	useSSL := serverPort == "443" || conf.Settings.ForceSSL
+	var httpServerHttpPortAfterSSL *http.Server
+	if useSSL {
+		// SSL 回落端口：主服务器使用 443 或 ForceSSL 时同时提供 HTTP 服务
+		httpServerHttpPortAfterSSL = server.NewHTTPServer("0.0.0.0:"+conf.Settings.HttpPortAfterSSL, r)
+		httpServers = append(httpServers, httpServerHttpPortAfterSSL)
+	}
+
+	// 同步绑定监听端口：失败立即退出（fail-fast，恢复旧语义），不再继续 QQ 登录/打开数据库；
+	// 绑定成功后在后台 Serve，运行期意外退出才走 requestShutdown 优雅关闭。
+	mainLn, err := listenTCP("0.0.0.0:" + serverPort)
+	if err != nil {
+		log.Fatalf("listen: %s\n", err)
+	}
 	go func() {
-		if serverPort == "443" || conf.Settings.ForceSSL {
+		if useSSL {
 			// 使用HTTPS
 			crtPath := config.GetCrtPath()
 			keyPath := config.GetKeyPath()
 			if crtPath == "" || keyPath == "" {
-				log.Fatalf("crt or key path is missing for HTTPS")
+				log.Printf("crt or key path is missing for HTTPS")
+				_ = mainLn.Close()
+				requestShutdown("http_listen_error: crt or key path is missing for HTTPS")
 				return
 			}
-			if err := httpServer.ListenAndServeTLS(crtPath, keyPath); err != nil && err != http.ErrServerClosed {
-				log.Fatalf("listen (HTTPS): %s\n", err)
+			if err := httpServer.ServeTLS(mainLn, crtPath, keyPath); err != nil && err != http.ErrServerClosed {
+				log.Printf("listen (HTTPS): %s\n", err)
+				requestShutdown("http_listen_error: " + err.Error())
 			}
 		} else {
 			// 使用HTTP
-			if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-				log.Fatalf("listen: %s\n", err)
+			if err := httpServer.Serve(mainLn); err != nil && err != http.ErrServerClosed {
+				log.Printf("listen: %s\n", err)
+				requestShutdown("http_listen_error: " + err.Error())
 			}
 		}
 	}()
 
 	// 如果主服务器使用443端口或conf.Settings.ForceSSL为true，同时在一个新的goroutine中启动conf.Settings.HttpPortAfterSSL端口的HTTP服务器
-	if serverPort == "443" || conf.Settings.ForceSSL {
+	if useSSL {
+		sslLn, err := listenTCP("0.0.0.0:" + conf.Settings.HttpPortAfterSSL)
+		if err != nil {
+			log.Fatalf("listen (HTTP %s): %s\n", conf.Settings.HttpPortAfterSSL, err)
+		}
 		go func() {
-			// 创建另一个http.Server实例（用于conf.Settings.HttpPortAfterSSL端口）
-			httpServerHttpPortAfterSSL := server.NewHTTPServer("0.0.0.0:"+conf.Settings.HttpPortAfterSSL, r)
-
-			// 启动conf.Settings.HttpPortAfterSSL端口的HTTP服务器
-			if err := httpServerHttpPortAfterSSL.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-				log.Fatalf("listen (HTTP %s): %s\n", conf.Settings.HttpPortAfterSSL, err)
+			if err := httpServerHttpPortAfterSSL.Serve(sslLn); err != nil && err != http.ErrServerClosed {
+				log.Printf("listen (HTTP %s): %s\n", conf.Settings.HttpPortAfterSSL, err)
+				requestShutdown("http_listen_error: " + err.Error())
 			}
 		}()
 	}
 	// 创建 httpapi 的http server
+	var httpServerHttpApi *http.Server
 	if http_api_address != "" {
+		httpServerHttpApi = server.NewHTTPServer(http_api_address, hr)
+		httpServers = append(httpServers, httpServerHttpApi)
+		apiLn, err := listenTCP(http_api_address)
+		if err != nil {
+			log.Fatalf("http api listen: %s\n", err)
+		}
 		go func() {
-			// 创建一个http.Server实例（Http Api服务器）
-			httpServerHttpApi := server.NewHTTPServer(http_api_address, hr)
-			// 使用HTTP
-			if err := httpServerHttpApi.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			if err := httpServerHttpApi.Serve(apiLn); err != nil && err != http.ErrServerClosed {
 				mylog.Printf("http apilisten: %s\n", err)
 			}
 		}()
 	}
 
-	// // 启动一个用于 pprof 的 HTTP 服务器
-	// go func() {
-	// 	log.Println("pprof server running on :6060")
-	// 	if err := http.ListenAndServe("localhost:6060", nil); err != nil {
-	// 		log.Fatalf("pprof server failed: %s", err)
-	// 	}
-	// }()
+	// 监控后台采样器：启动立即首采 + 每 5 秒一采，环形缓冲 60 条（§4.5）；精简构建为空实现。
+	webui.StartMonitorSampler()
+
+	// auto_open_webui：与 webui 路由注册同门控——webui 被禁用时不开；仅在启动时判定一次，
+	// 修改配置后需重启。goroutine 内先就绪轮询再执行平台命令，失败仅记警告，不阻塞后续反向 WS dial。
+	if config.GetAutoOpenWebui() {
+		if config.GetFrpPort() == "0" && !config.GetDisableWebui() {
+			mylog.Printf("webui: auto_open_webui 已开启，将自动打开浏览器: %s", webuiURL)
+			go maybeOpenWebUI(webuiURL)
+		} else {
+			var reasons []string
+			if config.GetFrpPort() != "0" {
+				reasons = append(reasons, fmt.Sprintf("frp_port=%s（仅 frp_port=0 时启用 webui）", config.GetFrpPort()))
+			}
+			if config.GetDisableWebui() {
+				reasons = append(reasons, "disable_webui=true")
+			}
+			mylog.Printf("webui: auto_open_webui 已开启但不会自动打开浏览器: %s", strings.Join(reasons, "; "))
+		}
+	}
+
+	// 使用color库输出天蓝色的文本；先于 token/QQ 连接与反向 WS dial 打印且仅一次——
+	// 首跑（无连接器/坏 token）用户先看到控制台地址而非重试/报错日志。
+	cyan := color.New(color.FgCyan)
+	cyan.Printf("Gensokyo-NewQQ - Te-River\n")
+	cyan.Printf("欢迎来到Gensokyo-NewQQ, 控制台地址: %s\n", webuiURL)
+	cyan.Printf("%s\n", template.Logo)
+	cyan.Printf("欢迎来到Gensokyo-NewQQ, 公网控制台地址(需开放端口): %s\n", webuiURLv2)
+
+	if conf.Settings.AppID == 12345 {
+		// 首跑：横幅已在服务启动处打印（控制台地址可见），此处仅提示完成配置后重启。
+		log.Println("请完成机器人配置后重启框架。")
+	} else {
+		//获取bot的token
+		token := token.BotToken(conf.Settings.AppID, conf.Settings.ClientSecret, conf.Settings.Token, token.TypeQQBot)
+
+		ctx := context.Background()
+		// 获取 AccessToken 失败不再退出进程：WebUI/HTTP 继续可用，/readyz 报告 qq_init_failed
+		initOK := true
+		if err := token.InitToken(ctx); err != nil {
+			log.Printf("获取 QQ AccessToken 失败（继续提供 WebUI/HTTP 服务，/readyz 报告未就绪）: %v", err)
+			appRuntime.SetQQInitError("token_init: " + err.Error())
+			initOK = false
+		}
+		if initOK {
+
+			//读取intent
+			if len(conf.Settings.TextIntent) == 0 {
+				// 如果 TextIntent 数组为空，抛出错误
+				panic(errors.New("TextIntent is empty, at least one intent should be specified"))
+			}
+
+			//创建api
+			if !conf.Settings.SandBoxMode {
+				// 创建 v1 版本的 OpenAPI 实例
+				if err := botgo.SelectOpenAPIVersion(openapi.APIv1); err != nil {
+					log.Fatalln(err)
+				}
+				api = botgo.NewOpenAPI(token).WithTimeout(120 * time.Second)
+				log.Println("创建 apiv1 成功")
+
+				// 创建 v2 版本的 OpenAPI 实例
+				if err := botgo.SelectOpenAPIVersion(openapi.APIv2); err != nil {
+					log.Fatalln(err)
+				}
+				apiV2 = botgo.NewOpenAPI(token).WithTimeout(120 * time.Second)
+				log.Println("创建 apiv2 成功")
+				// 输出当前 API 域名,便于用户确认新旧构建(旧版固定Token构建使用旧域名)
+				log.Printf("API 域名: %s", openapiv2.PublicAPIEndpoint)
+			} else {
+				// D1 后官方已统一域名,sandbox_mode 不再指向独立沙箱域名,提示用户请求仍发往正式域名
+				log.Println("Warning: sandbox_mode=true,官方已统一域名,沙箱请求现指向 api.bot.qq.com(与正式环境相同)")
+				// 创建 v1 版本的 OpenAPI 实例
+				if err := botgo.SelectOpenAPIVersion(openapi.APIv1); err != nil {
+					log.Fatalln(err)
+				}
+				api = botgo.NewSandboxOpenAPI(token).WithTimeout(120 * time.Second)
+				log.Println("创建 沙箱 apiv1 成功")
+
+				// 创建 v2 版本的 OpenAPI 实例
+				if err := botgo.SelectOpenAPIVersion(openapi.APIv2); err != nil {
+					log.Fatalln(err)
+				}
+				apiV2 = botgo.NewSandboxOpenAPI(token).WithTimeout(120 * time.Second)
+				log.Println("创建 沙箱 apiv2 成功")
+			}
+
+			// 发布 apiv1/apiv2 到 runtimeState：webui/httpapi/正向 WS/上传的引擎注册先于
+			// 创建发生（首屏 GUI 保障），各端点按请求读快照；未发布期间按各自既有语义处理。
+			appRuntime.SetApi(api, apiV2)
+
+			// QQ官方图床（oss_type=7）provider 接线：复用 handlers 的素材管理链（qqbot-media://），
+			// 按请求读 appRuntime.ApiV2() 快照，避免 imagehosting 反向依赖 handlers。
+			imagehosting.SetQQOfficialUploader(func(data []byte, filename string) (string, error) {
+				return handlers.UploadQQOfficialImage(appRuntime.ApiV2(), data, filename)
+			})
+
+			// state 衔接处：注入 echo 仓储实现（与 config bootstrap 无关，始终可用）。
+			handlers.SetStateRepositories(staterepo.NewEchoSequenceRepository(), staterepo.NewEchoContextRepository())
+
+			// 分层架构装配：加载 config 快照并注入出站/媒体服务（消息链路一律走新链）。
+			// 失败时立即退出：不再存在 legacy 回退语义。
+			mgr, berr := configbootstrap.Bootstrap(configPath)
+			if berr != nil {
+				log.Fatalf("分层架构 config bootstrap 失败: %v", berr)
+			}
+			snap := mgr.Snapshot()
+			handlers.SetOutboundService(outbound.NewServiceWithConfig(
+				qq.NewQQSender(api, apiV2),
+				outbound.DefaultRetryPolicy(qq.NewClassifier()),
+				configbootstrap.OutboundConfigFrom(snap),
+			))
+			handlers.SetMediaService(media.NewService(nil), configbootstrap.MediaPolicyFrom(snap))
+
+			configURL := config.GetDevelop_Acdir()
+			fix11300 := config.GetFix11300()
+			var me *dto.User
+			if configURL == "" && !fix11300 { // 执行API请求 显示机器人信息
+				me, err = api.Me(ctx) // Adjusted to pass only the context
+				if err != nil {
+					meFetchErr = err
+					appRuntime.SetQQInitError("login: " + err.Error())
+					log.Printf("Error fetching bot details: %v\n", err)
+					// 按官方错误码输出针对性排障指引(11245=固定Token已禁用,11243=Token错误)
+					log.Println(botDetailsErrorHint(err))
+					//return
+					nologin = true
+				}
+				log.Printf("Bot details: %+v\n", me)
+			} else {
+				log.Printf("自定义ac地址模式...请从日志手动获取bot的真实id并设置,不然at会不正常")
+			}
+
+			if !nologin {
+				// 进程内 processor 单例：仅在此处创建一次；dialReverseWs 只更新反向 WS 客户端列表，不重建实例。
+				// 发布（appRuntime.Set）延后到 idmap/botstats/BotID/intent handler 全部就绪之后，
+				// 发布前 webhook/正向 WS 路由守卫回 503，避免启动窗口事件被提前 ACK 后丢弃。
+				p = Processor.NewProcessorV2(api, apiV2, &conf.Settings)
+				Processor.SetInbound(p)
+
+				//创建idmap服务器 数据库
+				idmap.InitializeDB()
+				//创建botstats数据库
+				botstats.InitializeDB()
+				botstatsDBReady = true
+
+				//关闭时候释放数据库
+				defer idmap.CloseDB()
+				defer botstats.CloseDB()
+
+				if *delids {
+					mylog.Printf("开始删除ids\n")
+					idmap.DeleteBucket("ids")
+					mylog.Printf("ids删除完成\n")
+					return
+				}
+				if *delcache {
+					mylog.Printf("开始删除cache\n")
+					idmap.DeleteBucket("cache")
+					mylog.Printf("cache删除完成\n")
+					return
+				}
+				if *cleanids {
+					mylog.Printf("开始清理ids中的msg_id\n")
+					idmap.CleanBucket("ids")
+					mylog.Printf("ids清理完成\n")
+					return
+				}
+				if *compaction {
+					mylog.Printf("开始整理idmap.db\n")
+					idmap.CompactionIdmap()
+					mylog.Printf("idmap.db整理完成\n")
+					return
+				}
+
+				if configURL == "" && !fix11300 { //初始化handlers
+					handlers.BotID = me.ID
+				} else { //初始化handlers
+					handlers.BotID = config.GetDevBotid()
+				}
+
+				handlers.AppID = fmt.Sprintf("%d", conf.Settings.AppID)
+
+				startGateway := shouldStartQQGateway(&conf.Settings)
+				var wsInfo *dto.WebsocketAP
+				if startGateway {
+					info, err := apiV2.WS(ctx, nil, "")
+					if err != nil {
+						log.Printf("获取 QQ WebSocket 连接信息失败（继续提供 WebUI/HTTP 服务，/readyz 报告未就绪）: %v", err)
+						appRuntime.SetQQInitError("ws_info: " + err.Error())
+					}
+					wsInfo = info
+				} else {
+					log.Println("disable_ws=true：跳过官方 QQ Gateway WebSocket，继续注册事件处理器与 Webhook")
+				}
+
+				if !startGateway || wsInfo != nil {
+					if wsInfo != nil {
+						fmt.Printf("分片建议\n")
+						fmt.Printf("建议的分片数量:%d\n", wsInfo.Shards)
+						fmt.Printf("每 24 小时可创建 Session 数:%d\n", wsInfo.SessionStartLimit.Total)
+						fmt.Printf("目前还可以创建的 Session 数:%d\n", wsInfo.SessionStartLimit.Remaining)
+						fmt.Printf("重置计数的剩余时间(ms):%d\n", wsInfo.SessionStartLimit.ResetAfter)
+						fmt.Printf("每 5s 可以创建的 Session 数:%d\n", wsInfo.SessionStartLimit.MaxConcurrency)
+					}
+
+					// Webhook 模式也需要按 text_intent 注册事件处理器。
+					intent, enabledHandlers := registerTextIntentHandlers(conf.Settings.TextIntent)
+
+					// 发现未知事件模式：订阅所有未使用的 intent 位
+					if config.GetDiscoverUnknownEvents() {
+						unknownBits := []int{6, 7, 8, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 31}
+						for _, bit := range unknownBits {
+							intent |= dto.Intent(1 << bit)
+						}
+						log.Printf("发现未知事件模式已启用，额外订阅的 intent 位: %v", unknownBits)
+					}
+
+					// 自动订阅：开启 global_group_msg_rre_to_message 时自动注册两个群推送开关事件；
+					// 旧事件官方已宣布下线（停推切换日未公布），后继 GROUP_BOT_RECV_SCOPE_CHANGE 一并自动订阅，
+					// 旧两事件保留为兼容回退，收到时会打观测日志
+					if config.GetGlobalGroupMsgRejectReciveEventToMessage() {
+						for _, name := range []string{"GroupMsgRejectHandler", "GroupMsgReceiveHandler", "GroupBotRecvScopeChangeHandler"} {
+							if handler, ok := getHandlerByName(name); ok {
+								enabledHandlers[name] = true
+								intent |= websocket.RegisterHandlers(handler)
+								log.Printf("自动订阅 intent: %s（global_group_msg_rre_to_message 开启）", name)
+							}
+						}
+					}
+					intent = applyDisallowedIntentPolicy(intent, enabledHandlers)
+					log.Printf("注册 intents: %v\n", intent)
+
+					// 同步旧库计数器到新库（阻塞），避免接收事件时分配冲突的虚拟 ID。
+					idmap.StartMigration()
+
+					// handler 和 ID 映射就绪后发布 processor，避免启动期间的 Webhook 事件被提前 ACK。
+					appRuntime.Set(nil, p)
+					go webhookHandler.ListenAndProcessMessages()
+
+					if wsInfo != nil {
+						// 启动session manager以管理websocket连接
+						// 指定需要启动的分片数为 2 的话可以手动修改 wsInfo
+						if conf.Settings.ShardCount == 1 {
+							go func() {
+								wsInfo.Shards = uint32(conf.Settings.ShardNum)
+								if wsInfo.Shards == 1 {
+									if err := botgo.NewSessionManager().Start(wsInfo, token, &intent); err != nil {
+										log.Fatalln(err)
+									}
+								} else {
+									multi.NewShardManager(wsInfo, token, &intent).StartAllShards()
+								}
+							}()
+							log.Printf("不使用分片,所有信息都由当前gensokyo处理...\n")
+						} else {
+							go func() {
+								wsInfoSingle := &dto.WebsocketAPSingle{
+									URL:               wsInfo.URL,
+									ShardCount:        uint32(conf.Settings.ShardCount),
+									ShardID:           uint32(conf.Settings.ShardID),
+									SessionStartLimit: wsInfo.SessionStartLimit,
+								}
+								if err := botgo.NewSessionManager().StartSingle(wsInfoSingle, token, &intent); err != nil {
+									log.Fatalln(err)
+								}
+							}()
+							log.Printf("使用%d个分片,当前是第%d个分片,比如：[0,4]，代表分为四个片，当前链接是第 0 个片,业务稍后应该继续多开gensokyo,可在不同的服务器和ip地址 shard 为[1,4],[2,4],[3,4]的链接，才能完整接收和处理事件。\n", conf.Settings.ShardCount, conf.Settings.ShardID)
+						}
+					}
+				}
+
+			} else {
+				// 设置颜色为红色
+				red := color.New(color.FgRed)
+				// 输出红色文本:按错误类型给出对应指引,不再笼统让用户"设置正确的token"
+				red.Println(botDetailsErrorHint(meFetchErr))
+			}
+		} // end if initOK
+	}
+
+	// 使用 gRPC（Lotus 模式）或 HTTP 处理 IDMap：置于机器人协程（session manager）启动之后；
+	// gRPC Serve 在后台 goroutine 运行，关闭时经返回的 stop 函数停止
+	stopLotusGrpc := initLotusGrpc(conf.Settings.Lotus, conf.Settings.LotusGrpc, conf.Settings.LotusGrpcPort)
+
+	// dialReverseWs 启动反向 WS dial 块（原启动序列抽出，架构契约 §5）：webui/HTTP 服务
+	// 就绪后再执行，dial 重试不再阻塞 webui；守卫与原位置同语义——仅 AppID 已配置且
+	// 机器人详情获取成功时执行。完成时把最终 wsClients/processor 写入 appRuntime，会话页渐现。
+	dialReverseWs := func() {
+		if !allEmpty(conf.Settings.WsAddress) {
+			wsClientChan := make(chan *wsclient.WebSocketClient, len(conf.Settings.WsAddress))
+			errorChan := make(chan error, len(conf.Settings.WsAddress))
+			// 定义计数器跟踪尝试建立的连接数
+			attemptedConnections := 0
+			for _, wsAddr := range conf.Settings.WsAddress {
+				if wsAddr == "" {
+					continue // Skip empty addresses
+				}
+				attemptedConnections++ // 增加尝试连接的计数
+				go func(address string) {
+					retry := config.GetLaunchReconectTimes()
+					var BotID uint64
+					if config.GetUseUin() {
+						BotID = uint64(config.GetUinint64())
+					} else {
+						BotID = conf.Settings.AppID
+					}
+					wsClient, err := wsclient.NewWebSocketClient(address, BotID, api, apiV2, retry)
+					if err != nil {
+						log.Printf("Error creating WebSocketClient for address(连接到反向ws失败) %s: %v\n", address, err)
+						errorChan <- err
+						return
+					}
+					wsClientChan <- wsClient
+				}(wsAddr)
+			}
+			// 获取连接成功后的wsClient
+			for i := 0; i < attemptedConnections; i++ {
+				select {
+				case wsClient := <-wsClientChan:
+					wsClients = append(wsClients, wsClient)
+				case err := <-errorChan:
+					log.Printf("Error encountered while initializing WebSocketClient: %v\n", err)
+				}
+			}
+
+			// 预热 action Registry（可选；未预热时惰性构建，行为一致）。
+			for _, wc := range wsClients {
+				callapi.PrewarmRegistry(wc, api, apiV2)
+			}
+
+			// 不重建 processor：反向 WS 客户端列表在 dial 完成后写入单例
+			if len(wsClients) == 0 {
+				log.Println("Error: Not all wsClients are initialized!(反向ws未设置或全部连接失败)")
+			} else {
+				log.Println("All wsClients are successfully initialized.")
+			}
+		} else {
+			// 未配置反向 WS：仅提示拓扑并设置 HttpOnlyBot；processor 已在 !nologin 分支创建一次，不在此重建
+			// 如果只启动了http api
+			if !conf.Settings.EnableWsServer {
+				if conf.Settings.HttpAddress != "" {
+					// 对全局生效
+					conf.Settings.HttpOnlyBot = true
+					log.Println("提示,目前只启动了httpapi,正反向ws均未配置.")
+				} else {
+					log.Println("提示,目前你配置了个寂寞,httpapi没设置,正反ws都没配置.")
+				}
+			} else {
+				if conf.Settings.HttpAddress != "" {
+					log.Println("提示,目前启动了正向ws和httpapi,未连接反向ws")
+				} else {
+					log.Println("提示,目前启动了正向ws,未连接反向ws,httpapi未开启")
+				}
+			}
+		}
+		if p != nil {
+			p.SetReverseClients(wsClients)
+		}
+		appRuntime.Set(wsClients, p)
+	}
 
 	//杂七杂八的地方
 	if conf.Settings.MemoryMsgid {
@@ -679,51 +790,335 @@ func main() {
 	}
 	idmap.StartUsernameCacheCleanup()
 
-	// 使用color库输出天蓝色的文本
-	cyan := color.New(color.FgCyan)
-	cyan.Printf("Gensokyo-NewQQ - Te-River\n")
-	cyan.Printf("欢迎来到Gensokyo-NewQQ, 控制台地址: %s\n", webuiURL)
-	cyan.Printf("%s\n", template.Logo)
-	cyan.Printf("欢迎来到Gensokyo-NewQQ, 公网控制台地址(需开放端口): %s\n", webuiURLv2)
+	// 启动序列完成：HTTP 服务已起、processor/API 已发布、信号处理已注册，/readyz 转为就绪。
+	// 反向 WS dial 异步执行（go dialReverseWs）：拨号重试不再阻塞关闭信号处理，也不再让
+	// /readyz 长时间停在未就绪；完成后会话页经 appRuntime 快照渐现。
+	appRuntime.MarkReady()
+	if conf.Settings.AppID != 12345 && meFetchErr == nil && appRuntime.QQInitError() == "" && appRuntime.Processor() != nil {
+		go dialReverseWs()
+	}
 
-	// 使用通道来等待信号
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	// 阻塞主线程，直到收到终止信号或内部/WebUI 关闭请求
+	var reason string
+	select {
+	case sig := <-sigCh:
+		reason = "signal:" + sig.String()
+	case reason = <-shutdownCh:
+	}
 
-	// 阻塞主线程，直到接收到信号
-	<-sigCh
+	// 关闭序列期间再次收到终止信号则强制退出，避免卡在排空/关闭步骤
+	go func() {
+		sig := <-sigCh
+		log.Printf("收到第二次终止信号(%s)，强制退出", sig)
+		os.Exit(1)
+	}()
 
-	// 关闭 WebSocket 连接
-	// wsClients 是一个 *wsclient.WebSocketClient 的切片
-	for _, client := range wsClients {
-		err := client.Close()
-		if err != nil {
-			log.Printf("Error closing WebSocket connection: %v\n", err)
+	// 优雅关闭序列：幂等（sync.Once）、总超时 45s（覆盖 webhook 排空 5s + 会话关闭 + HTTP 10s 等串行预算）；任何一步失败仅记日志，不中断后续步骤
+	var shutdownOnce sync.Once
+	shutdown := func(r string) {
+		shutdownOnce.Do(func() {
+			start := time.Now()
+			mylog.Printf("开始优雅关闭: %s", r)
+			watchdog := time.AfterFunc(45*time.Second, func() {
+				log.Println("优雅关闭超过 45s，强制退出")
+				os.Exit(1)
+			})
+			defer watchdog.Stop()
+
+			step := func(name string, fn func()) {
+				defer func() {
+					if rec := recover(); rec != nil {
+						mylog.Printf("关闭步骤 %s panic: %v", name, rec)
+					}
+				}()
+				mylog.Printf("关闭步骤: %s", name)
+				fn()
+			}
+
+			// 1. /readyz 立即转为 503 shutting_down
+			appRuntime.MarkShuttingDown()
+
+			// 2. 停止配置热重载
+			step("config_watcher", func() { stopConfigWatcher() })
+
+			// 3. 停止内存清理协程；idmap 用户名缓存清理协程没有 Stop 接口（idmap 包只提供 StartUsernameCacheCleanup），随进程退出结束
+			step("echo_cleanup", func() {
+				if conf.Settings.MemoryMsgid {
+					echo.StopCleanupRoutine()
+				}
+			})
+
+			// 4. webhook 队列排空（幂等，最长 5s）
+			step("webhook_drain", func() { webhookHandler.Close() })
+
+			// 5. 关闭全部 WS 会话（统一管理器含正反向，幂等），再对 processor 的正向客户端兜底
+			step("ws_close_all", func() { wsclient.Default.CloseAll() })
+			step("ws_server_clients", func() {
+				if proc := appRuntime.Processor(); proc != nil {
+					for _, wsClient := range proc.WsServerClientsSnapshot() {
+						if err := wsClient.Close(); err != nil {
+							log.Printf("Error closing WebSocket server client: %v\n", err)
+						}
+					}
+				}
+			})
+
+			// 6. 逐个关闭 HTTP server（共享 10s context）
+			step("http_shutdown", func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				for _, srv := range httpServers {
+					if err := srv.Shutdown(ctx); err != nil {
+						log.Printf("Error shutting down HTTP server %s: %v", srv.Addr, err)
+					}
+				}
+			})
+
+			// 7. 停止 gRPC server
+			step("grpc_stop", func() {
+				if stopLotusGrpc != nil {
+					stopLotusGrpc()
+				}
+			})
+
+			// 8. 关闭数据库（defer 中的关闭作为兜底，bbolt Close 幂等）
+			step("db_close", func() {
+				url.CloseDB()
+				idmap.CloseDB()
+				if botstatsDBReady {
+					botstats.CloseDB()
+				}
+				webui.CloseMessageHistoryDB()
+				webui.CloseDB()
+			})
+
+			mylog.Printf("优雅关闭完成，耗时 %v", time.Since(start))
+		})
+	}
+	shutdown(reason)
+}
+
+// runtimeState 守护 apiv1/apiv2、反向 WS 客户端与 processor 的跨 goroutine 读写（架构契约 §5）：
+// Set 写锁、读快照读锁。启动期先入早期 processor，dial 完成时以最终状态覆盖；
+// apiv1/apiv2 于创建成功后经 SetApi 发布——webui/httpapi/上传/正向 WS 的引擎注册
+// 先于创建（首屏 GUI 保障），按请求经 Api()/ApiV2() 懒读快照。
+type runtimeState struct {
+	mu           sync.RWMutex
+	api          openapi.OpenAPI
+	apiV2        openapi.OpenAPI
+	wsClients    []*wsclient.WebSocketClient
+	processor    *Processor.Processors
+	ready        atomic.Bool // 启动序列已完成（/readyz 判据）
+	shuttingDown atomic.Bool // 已进入关闭流程（/readyz 恒 503）
+	qqInitErr    string      // QQ 侧初始化失败原因（token/WS 信息/登录），空表示无失败
+}
+
+// SetQQInitError 记录 QQ 侧初始化失败（token 获取/WS 信息/登录失败）；空串表示清除。
+func (s *runtimeState) SetQQInitError(msg string) {
+	s.mu.Lock()
+	s.qqInitErr = msg
+	s.mu.Unlock()
+}
+
+// QQInitError 返回 QQ 侧初始化失败原因（空串表示无失败）。
+func (s *runtimeState) QQInitError() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.qqInitErr
+}
+
+// MarkReady 标记启动序列完成（/readyz 转为就绪）。
+func (s *runtimeState) MarkReady() { s.ready.Store(true) }
+
+// MarkShuttingDown 标记进入关闭流程（/readyz 永远 503 shutting_down）。
+func (s *runtimeState) MarkShuttingDown() { s.shuttingDown.Store(true) }
+
+// Ready 报告启动序列是否已完成。
+func (s *runtimeState) Ready() bool { return s.ready.Load() }
+
+// ShuttingDown 报告是否已进入关闭流程。
+func (s *runtimeState) ShuttingDown() bool { return s.shuttingDown.Load() }
+
+// SetApi 发布 apiv1/apiv2（创建成功后立即写入，供各端点按请求懒读）。
+func (s *runtimeState) SetApi(api, apiV2 openapi.OpenAPI) {
+	s.mu.Lock()
+	s.api = api
+	s.apiV2 = apiV2
+	s.mu.Unlock()
+}
+
+// Api 返回 apiv1 快照（未发布时为 nil）。
+func (s *runtimeState) Api() openapi.OpenAPI {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.api
+}
+
+// ApiV2 返回 apiv2 快照（未发布时为 nil；webui messages 端点据此回 503 "api not available"）。
+func (s *runtimeState) ApiV2() openapi.OpenAPI {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.apiV2
+}
+
+// Set 覆盖反向 WS 客户端列表与 processor。
+func (s *runtimeState) Set(clients []*wsclient.WebSocketClient, proc *Processor.Processors) {
+	s.mu.Lock()
+	s.wsClients = clients
+	s.processor = proc
+	s.mu.Unlock()
+}
+
+// Processor 返回当前 processor（未注入时为 nil）。
+func (s *runtimeState) Processor() *Processor.Processors {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.processor
+}
+
+// ReadyzHandler 就绪检查端点：正在关闭立即 503 shutting_down；否则按组件判定，
+// 未就绪回 503 并列出 reasons，就绪回 200。与 /healthz（仅反映进程存活）语义区分。
+func ReadyzHandler(c *gin.Context) {
+	appRuntime.ReadyzHandler(c)
+}
+
+// ReadyzHandler 以该 runtimeState 为准输出 /readyz 响应。
+func (s *runtimeState) ReadyzHandler(c *gin.Context) {
+	if s.ShuttingDown() {
+		c.JSON(http.StatusServiceUnavailable, gin.H{
+			"ready":  false,
+			"reason": "shutting_down",
+		})
+		return
+	}
+
+	// 会话计数反映连接现状，不参与 ready 判定
+	var reverseWS, forwardWS int
+	for _, info := range wsclient.Default.List() {
+		switch info.Kind {
+		case "reverse_ws":
+			reverseWS++
+		case "forward_ws":
+			forwardWS++
 		}
 	}
 
-	// 停止内存清理线程
-	if conf.Settings.MemoryMsgid {
-		echo.StopCleanupRoutine()
-	}
+	qqConfigured := config.GetAppID() != 12345
+	qqAPIReady := s.ApiV2() != nil
+	processorReady := s.Processor() != nil
+	qqInitErr := s.QQInitError()
+	webuiEnabled := !config.GetDisableWebui() && config.GetFrpPort() == "0"
 
-	// 关闭BoltDB数据库
-	url.CloseDB()
-	idmap.CloseDB()
-
-	// 在关闭WebSocket客户端之前
-	for _, wsClient := range p.WsServerClients {
-		if err := wsClient.Close(); err != nil {
-			log.Printf("Error closing WebSocket server client: %v\n", err)
+	ready := s.Ready() && (!qqConfigured || (qqInitErr == "" && qqAPIReady && processorReady))
+	if !ready {
+		reasons := make([]string, 0, 4)
+		if !s.Ready() {
+			reasons = append(reasons, "startup_not_complete")
 		}
+		if qqConfigured && qqInitErr != "" {
+			// 登录失败单独给出原因码（me 获取失败记为 login: 前缀），其余 QQ 初始化失败归 qq_init_failed
+			if strings.HasPrefix(qqInitErr, "login:") {
+				reasons = append(reasons, "qq_login_failed")
+			} else {
+				reasons = append(reasons, "qq_init_failed")
+			}
+		}
+		if qqConfigured && !qqAPIReady {
+			reasons = append(reasons, "qq_api_not_ready")
+		}
+		if qqConfigured && !processorReady {
+			reasons = append(reasons, "processor_not_ready")
+		}
+		c.JSON(http.StatusServiceUnavailable, gin.H{
+			"ready":               false,
+			"reasons":             reasons,
+			"config_loaded":       true,
+			"webui_enabled":       webuiEnabled,
+			"http_ready":          true,
+			"qq_configured":       qqConfigured,
+			"qq_api_ready":        qqAPIReady,
+			"processor_ready":     processorReady,
+			"reverse_ws_sessions": reverseWS,
+			"forward_ws_sessions": forwardWS,
+		})
+		return
 	}
+	c.JSON(http.StatusOK, gin.H{
+		"ready":               true,
+		"config_loaded":       true,
+		"webui_enabled":       webuiEnabled,
+		"http_ready":          true,
+		"qq_configured":       qqConfigured,
+		"qq_api_ready":        qqAPIReady,
+		"processor_ready":     processorReady,
+		"reverse_ws_sessions": reverseWS,
+		"forward_ws_sessions": forwardWS,
+	})
+}
 
-	// 使用一个5秒的超时优雅地关闭Gin服务器
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := httpServer.Shutdown(ctx); err != nil {
-		log.Fatal("Server forced to shutdown:", err)
+// appRuntime 是 runtimeState 的全局实例：main 启动序列 / 会话 provider / 正向 WS 动态
+// wrapper / 关闭路径共用。
+var appRuntime = &runtimeState{}
+
+// webuiSessionProvider 把统一会话管理器 wsclient.Default 的快照映射为 WebUI 会话视图：
+// 反向 WS（New 成功后自动注册）与正向 WS（连接时注册、退出注销）都在其中。
+type webuiSessionProvider struct{}
+
+func (sp *webuiSessionProvider) Sessions() []webui.SessionView {
+	infos := wsclient.Default.List()
+	views := make([]webui.SessionView, 0, len(infos))
+	for _, info := range infos {
+		view := webui.SessionView{
+			ID:           info.ID,
+			Kind:         info.Kind,
+			BotID:        info.BotID,
+			Connected:    info.Connected,
+			Reconnecting: info.Reconnecting,
+			State:        string(info.State),
+			LastError:    info.LastError,
+			Stats: webui.SessionStats{
+				Sent:              info.Stats.Sent,
+				Received:          info.Stats.Received,
+				SendFailures:      info.Stats.SendFailures,
+				Dropped:           info.Stats.Dropped,
+				ReconnectAttempts: info.Stats.ReconnectAttempts,
+				LastMessageAt:     info.Stats.LastMessageAt,
+			},
+		}
+		// 正向 WS 只展示对端地址（RemoteAddr）；反向 WS 展示脱敏端点（Endpoint）
+		if info.Kind == "forward_ws" {
+			view.RemoteAddr = info.Endpoint
+		} else {
+			view.Endpoint = info.Endpoint
+		}
+		views = append(views, view)
 	}
+	return views
+}
+
+func (sp *webuiSessionProvider) Kill(id string) bool {
+	err := wsclient.Default.Disconnect(id)
+	if err == nil {
+		return true
+	}
+	if errors.Is(err, wsclient.ErrSessionNotFound) {
+		return false
+	}
+	// 会话存在但断开失败：仍按「已找到」返回 true（WebUI 端点无单独失败通道），错误记日志
+	mylog.Printf("webui: 断开会话 %s 失败: %v", id, err)
+	return true
+}
+
+func (sp *webuiSessionProvider) Reconnect(id string) (bool, error) {
+	err := wsclient.Default.Reconnect(id)
+	if err == nil {
+		return true, nil
+	}
+	if errors.Is(err, wsclient.ErrSessionNotFound) {
+		return false, nil
+	}
+	// 含 ErrNotReconnectable（如正向 WS）：会话存在但不能重连
+	return true, err
 }
 
 // goEvent 在独立 goroutine 中执行事件处理：单个事件 panic 只落盘，不影响进程与其他事件。
@@ -1066,13 +1461,14 @@ func allEmpty(addresses []string) bool {
 // （原文件仍有 tidy 备份 config<日期>.yml 可恢复，但清理出的当前配置缺键）。
 // 两步路径固定为 CWD 相对 config.yml（config.CreateAndWriteConfigTemp 的契约）。
 func tidyConfig() error {
-	if err := configbootstrap.MigrateFile("config.yml"); err != nil {
+	if err := configbootstrap.MigrateFile(config.ConfigPath()); err != nil {
 		return err
 	}
 	return config.CreateAndWriteConfigTemp()
 }
 
-func setupConfigWatcher(configFilePath string) {
+// setupConfigWatcher 启动配置热重载 watcher，返回停止函数（关闭 watcher 并让监听协程退出）。
+func setupConfigWatcher(configFilePath string) func() {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
 		log.Fatalf("Error setting up watcher: %v", err)
@@ -1090,11 +1486,16 @@ func setupConfigWatcher(configFilePath string) {
 		log.Fatalf("Error adding watcher: %v", err)
 	}
 
+	done := make(chan struct{})
+
 	// Start the goroutine to handle file system events.
 	go func() {
 		defer mylog.RecoverPanic("config.watcher")
+		defer watcher.Close()
 		for {
 			select {
+			case <-done:
+				return
 			case event, ok := <-watcher.Events:
 				if !ok {
 					return // Exit if channel is closed.
@@ -1125,6 +1526,11 @@ func setupConfigWatcher(configFilePath string) {
 			}
 		}
 	}()
+
+	var stopOnce sync.Once
+	return func() {
+		stopOnce.Do(func() { close(done) })
+	}
 }
 
 // reloadConfigFile 按与启动同源的路径重载配置：先迁移（幂等，防止运行中把 v1 备份
@@ -1279,10 +1685,84 @@ func MetricsHandler(c *gin.Context) {
 			"gensokyo_memory_allocated_bytes %d\n",
 		uptime, msgRecv, msgSent, errCount, slowEvents, memAlloc,
 	)
+
+	// 真实运行统计：WS 会话聚合（wsclient.Default）+ Webhook 队列/丢弃/死信（WebhookHandler.Stats）
+	var wsSent, wsRecv, wsFail, wsDrop, wsReconnect uint64
+	var wsSessions int
+	for _, info := range wsclient.Default.List() {
+		wsSessions++
+		wsSent += info.Stats.Sent
+		wsRecv += info.Stats.Received
+		wsFail += info.Stats.SendFailures
+		wsDrop += info.Stats.Dropped
+		wsReconnect += info.Stats.ReconnectAttempts
+	}
+	wh := server.WebhookStats{}
+	if metricsWebhookHandler != nil {
+		wh = metricsWebhookHandler.Stats()
+	}
+	output += fmt.Sprintf(
+		"# HELP gensokyo_ws_sessions Current managed WebSocket sessions.\n"+
+			"# TYPE gensokyo_ws_sessions gauge\n"+
+			"gensokyo_ws_sessions %d\n"+
+			"# HELP gensokyo_ws_messages_sent_total Total WebSocket frames sent.\n"+
+			"# TYPE gensokyo_ws_messages_sent_total counter\n"+
+			"gensokyo_ws_messages_sent_total %d\n"+
+			"# HELP gensokyo_ws_messages_received_total Total WebSocket frames received.\n"+
+			"# TYPE gensokyo_ws_messages_received_total counter\n"+
+			"gensokyo_ws_messages_received_total %d\n"+
+			"gensokyo_ws_send_failures_total %d\n"+
+			"gensokyo_ws_dropped_total %d\n"+
+			"gensokyo_ws_reconnect_attempts_total %d\n"+
+			"# HELP gensokyo_webhook_events_received_total Webhook events received (signed).\n"+
+			"# TYPE gensokyo_webhook_events_received_total counter\n"+
+			"gensokyo_webhook_events_received_total %d\n"+
+			"# TYPE gensokyo_webhook_events_enqueued_total counter\n"+
+			"gensokyo_webhook_events_enqueued_total %d\n"+
+			"# TYPE gensokyo_webhook_events_duplicates_total counter\n"+
+			"gensokyo_webhook_events_duplicates_total %d\n"+
+			"# HELP gensokyo_webhook_events_rejected_total Webhook events rejected (queue full/closed, 503).\n"+
+			"# TYPE gensokyo_webhook_events_rejected_total counter\n"+
+			"gensokyo_webhook_events_rejected_total %d\n"+
+			"# TYPE gensokyo_webhook_events_processed_total counter\n"+
+			"gensokyo_webhook_events_processed_total %d\n"+
+			"# TYPE gensokyo_webhook_events_failed_total counter\n"+
+			"gensokyo_webhook_events_failed_total %d\n"+
+			"# HELP gensokyo_webhook_queue_depth Current webhook queue depth.\n"+
+			"# TYPE gensokyo_webhook_queue_depth gauge\n"+
+			"gensokyo_webhook_queue_depth %d\n"+
+			"# TYPE gensokyo_webhook_dlq_size gauge\n"+
+			"gensokyo_webhook_dlq_size %d\n",
+		wsSessions, wsSent, wsRecv, wsFail, wsDrop, wsReconnect,
+		wh.Received, wh.Enqueued, wh.Duplicates, wh.Rejected, wh.Processed, wh.Failed, wh.QueueDepth, wh.DLQSize,
+	)
 	c.String(http.StatusOK, output)
 }
 
-// HealthzHandler 健康检查端点，用于 K8s 探活和负载均衡
+// metricsWebhookHandler 由 main 在创建 WebhookHandler 时注入，供 /metrics 输出队列/丢弃/死信统计。
+var metricsWebhookHandler *server.WebhookHandler
+
+// newGinEngine 创建 HTTP 引擎（debug 时 gin.Default，否则 gin.New + Recovery），并禁用代理头信任：
+// gin 默认信任任意 X-Forwarded-For（trustedProxies 0.0.0.0/0），会让登录/消息限流与审计 IP
+// 可被伪造头绕过；反代部署需在代理层保留真实 Host / 从回环转发 X-Forwarded-Host。
+func newGinEngine(debug bool) *gin.Engine {
+	var e *gin.Engine
+	if debug {
+		e = gin.Default()
+	} else {
+		e = gin.New()
+		e.Use(gin.Recovery())
+	}
+	_ = e.SetTrustedProxies(nil)
+	return e
+}
+
+// listenTCP 同步绑定 TCP 监听地址（启动期 fail-fast 用）。
+func listenTCP(addr string) (net.Listener, error) {
+	return net.Listen("tcp", addr)
+}
+
+// HealthzHandler 存活探针（liveness）：进程存活即 200，不反映依赖是否就绪（就绪看 /readyz）。
 func HealthzHandler(c *gin.Context) {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
@@ -1292,6 +1772,115 @@ func HealthzHandler(c *gin.Context) {
 		"goroutines": runtime.NumGoroutine(),
 		"memory_mb":  float64(m.Alloc) / 1024 / 1024,
 	})
+}
+
+// newShutdownTrigger 返回统一关闭触发器的通道与投递函数：通道容量 1 + 非阻塞投递，
+// 只有首个 reason 生效，后续调用（重复信号/WebUI 连点）直接丢弃且永不阻塞调用方。
+func newShutdownTrigger() (chan string, func(string)) {
+	ch := make(chan string, 1)
+	trigger := func(reason string) {
+		select {
+		case ch <- reason:
+		default:
+		}
+	}
+	return ch, trigger
+}
+
+// webhookRouteHandler 包装 webhook 处理链：processor 未就绪时回 503 让 QQ 平台重试，
+// 否则按原 UnionFanout → 验签/入队链处理。
+func webhookRouteHandler(chain gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if appRuntime.Processor() == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "not ready"})
+			return
+		}
+		chain(c)
+	}
+}
+
+// forwardWSRouteHandler 正向 WS 动态 wrapper：按请求读 runtimeState 中的 processor 与
+// apiv1/apiv2 快照；processor 未就绪时回 503，避免 WsHandlerWithDependencies 对 nil processor panic。
+func forwardWSRouteHandler() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		proc := appRuntime.Processor()
+		if proc == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "processor not ready"})
+			return
+		}
+		server.WsHandlerWithDependencies(appRuntime.Api(), appRuntime.ApiV2(), proc)(c)
+	}
+}
+
+// runConfigCheck 执行 -check-config：只读校验配置文件（不迁移、不写盘），问题逐行输出到 out，
+// 返回进程退出码（0 通过 / 1 存在阻断性问题）。
+func runConfigCheck(path string, out io.Writer) int {
+	report := configbootstrap.CheckFile(path)
+	for _, issue := range report.Problems {
+		if issue.Path != "" {
+			fmt.Fprintf(out, "ERROR %s: %s\n", issue.Path, issue.Message)
+		} else {
+			fmt.Fprintf(out, "ERROR: %s\n", issue.Message)
+		}
+	}
+	for _, w := range report.Warnings {
+		if w.Path != "" {
+			fmt.Fprintf(out, "WARN %s: %s\n", w.Path, w.Message)
+		} else {
+			fmt.Fprintf(out, "WARN: %s\n", w.Message)
+		}
+	}
+	for _, key := range report.Unknown {
+		fmt.Fprintf(out, "WARN unknown key: %s\n", key)
+	}
+	if !report.OK() {
+		fmt.Fprintf(out, "config check: FAILED (%d problems)\n", len(report.Problems))
+		return 1
+	}
+	fmt.Fprintln(out, "config check: OK")
+	return 0
+}
+
+// runConfigBackup 执行 -config-backup：为当前配置生成备份并输出备份名。
+func runConfigBackup(path string, out io.Writer) int {
+	info, err := configbootstrap.BackupFile(path)
+	if err != nil {
+		fmt.Fprintf(out, "config backup failed: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(out, "config backup: %s (%d bytes)\n", info.Name, info.Size)
+	return 0
+}
+
+// runConfigRestore 执行 -config-restore：从指定备份名恢复配置（恢复前先校验并备份当前文件）。
+func runConfigRestore(path, name string, out io.Writer) int {
+	if err := configbootstrap.RestoreBackup(path, name); err != nil {
+		fmt.Fprintf(out, "config restore failed: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(out, "config restored from: %s\n", name)
+	return 0
+}
+
+// runConfigDiff 执行 -config-diff：输出当前配置与指定文件的差异预览（只读，不写盘）。
+func runConfigDiff(path, other string, out io.Writer) int {
+	current, err := os.ReadFile(path)
+	if err != nil {
+		fmt.Fprintf(out, "config diff failed: read current: %v\n", err)
+		return 1
+	}
+	proposed, err := os.ReadFile(other)
+	if err != nil {
+		fmt.Fprintf(out, "config diff failed: read proposed: %v\n", err)
+		return 1
+	}
+	diff, err := configbootstrap.DiffConfig(current, proposed)
+	if err != nil {
+		fmt.Fprintf(out, "config diff failed: %v\n", err)
+		return 1
+	}
+	fmt.Fprint(out, diff)
+	return 0
 }
 
 // extractTraceID 从错误文本中提取 traceID:xxx 子串,未找到时返回空串(简单切割,不引入正则)

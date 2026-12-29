@@ -1,8 +1,8 @@
 package handlers
 
 // 素材管理链（media-images）回归：本地图片字节 → prepare → 预签名 PUT → complete →
-// qqbot-media:// 引用；oss_type=7 直接走素材链且图床 provider 零调用；素材链失败或
-// 40035007 配额超限回退既有外链；短签名外链自取路径同样产出素材引用。
+// qqbot-media:// 引用；oss_type=7（QQ官方图床）优先走素材链且图床 provider 零调用；
+// 素材链失败或 40035007 配额超限直接回退本地公网 URL（不再二次素材链）。
 // 全部离线（httptest 模拟预签名 PUT），不触真实网络。
 // 约定：handlers 套件用例禁用 t.Parallel()（注入缝与 config、echo 都是包级全局态）。
 
@@ -174,30 +174,66 @@ func newMediaStoreWithPutServer(presignedURL string) *mediaStoreMock {
 	}
 }
 
-// withShortLivedOSSProvider 覆写「当前 oss_type 是否为短签名图床」注入缝。
-func withShortLivedOSSProvider(t *testing.T, shortLived bool) {
-	t.Helper()
-	old := ossTypeShortLivedImage
-	ossTypeShortLivedImage = func() bool { return shortLived }
-	t.Cleanup(func() { ossTypeShortLivedImage = old })
+// mediaTestPNG 带 PNG 魔数的假图字节（http.DetectContentType 识别为 image/png）。
+func mediaTestPNG() []byte {
+	return []byte("\x89PNG\r\n\x1a\nmedia-asset-test-body")
 }
 
-// TestResolveLocalImageMediaShortLivedProviderSkipsCDN 本地图片 + 短签名图床（ChatGLM）：
+// uploadSeam 记录上传注入缝的调用（base64 入参；oss_type=7 失败降级走本地公网 URL 直传链）。
+type uploadSeam struct {
+	gotBase64 []string
+	wantURL   string
+	wantErr   error
+}
+
+func (s *uploadSeam) upload(_ string, apiv2 openapi.OpenAPI) (string, int, int, error) {
+	return s.wantURL, 0, 0, s.wantErr
+}
+
+// withUploadSeam 覆写上传注入缝（既有外链上传 + oss_type=7 降级用的本地公网 URL 直传链），
+// 两缝共用同一记录，用例结束后恢复。
+func withUploadSeam(t *testing.T, seam *uploadSeam) {
+	t.Helper()
+	old, oldLocal := markdownImageUpload, markdownImageLocalUpload
+	markdownImageUpload = func(base64Image string, apiv2 openapi.OpenAPI) (string, int, int, error) {
+		seam.gotBase64 = append(seam.gotBase64, base64Image)
+		return seam.upload(base64Image, apiv2)
+	}
+	markdownImageLocalUpload = func(base64Image string) (string, error) {
+		seam.gotBase64 = append(seam.gotBase64, base64Image)
+		url, _, _, err := seam.upload(base64Image, nil)
+		return url, err
+	}
+	t.Cleanup(func() {
+		markdownImageUpload = old
+		markdownImageLocalUpload = oldLocal
+	})
+}
+
+// withQQOfficialOSSProvider 覆写「当前 oss_type 是否为 QQ官方图床」注入缝。
+func withQQOfficialOSSProvider(t *testing.T, qqOfficial bool) {
+	t.Helper()
+	old := ossTypeQQOfficialImage
+	ossTypeQQOfficialImage = func() bool { return qqOfficial }
+	t.Cleanup(func() { ossTypeQQOfficialImage = old })
+}
+
+// TestResolveLocalImageMediaQQOfficialUsesMediaStore 本地图片 + oss_type=7（QQ官方图床）：
 // 直接走素材链产出 qqbot-media:// 引用，且完全不调用图床 provider；
 // prepare 入参的文件名/大小/content_type/md5/sha1 与 complete 的 upload_id/md5(ETag 去引号) 逐项校验。
-func TestResolveLocalImageMediaShortLivedProviderSkipsCDN(t *testing.T) {
-	content := slPNG()
+func TestResolveLocalImageMediaQQOfficialUsesMediaStore(t *testing.T) {
+	content := mediaTestPNG()
 	mock, _ := newMediaStoreOK(t, content)
-	withShortLivedOSSProvider(t, true)
-	seam := &slUploadSeam{wantURL: "https://cdn.example.com/should-not-be-used.png"}
-	withShortLivedUploadSeam(t, seam)
+	withQQOfficialOSSProvider(t, true)
+	seam := &uploadSeam{wantURL: "https://cdn.example.com/should-not-be-used.png"}
+	withUploadSeam(t, seam)
 
 	ref, ok := resolveLocalImageMedia(mock, content)
 	if !ok || ref != "qqbot-media://image/v1/token-1" {
 		t.Fatalf("本地图片应产出素材引用: ref=%q ok=%v", ref, ok)
 	}
 	if len(seam.gotBase64) != 0 {
-		t.Fatalf("短签名图床不得再调用图床 provider，实际 %d 次", len(seam.gotBase64))
+		t.Fatalf("QQ官方图床不得再调用既有外链上传，实际 %d 次", len(seam.gotBase64))
 	}
 
 	req := mock.prepareReq
@@ -222,14 +258,14 @@ func TestResolveLocalImageMediaShortLivedProviderSkipsCDN(t *testing.T) {
 	}
 }
 
-// TestResolveLocalImageMediaFallsBackToCDN 素材链失败 → 退回既有外链上传，发送不被阻断。
+// TestResolveLocalImageMediaFallsBackToCDN 素材链失败 → 直接退回本地公网 URL（不经图床 provider、不二次素材链），发送不被阻断。
 func TestResolveLocalImageMediaFallsBackToCDN(t *testing.T) {
-	withShortLivedOSSProvider(t, true)
-	seam := &slUploadSeam{wantURL: "https://cdn.example.com/fallback.png"}
-	withShortLivedUploadSeam(t, seam)
+	withQQOfficialOSSProvider(t, true)
+	seam := &uploadSeam{wantURL: "https://cdn.example.com/fallback.png"}
+	withUploadSeam(t, seam)
 	mock := &mediaStoreMock{prepareErr: errors.New("code:40035006 服务端内部错误")}
 
-	ref, ok := resolveLocalImageMedia(mock, slPNG())
+	ref, ok := resolveLocalImageMedia(mock, mediaTestPNG())
 	if !ok || ref != "https://cdn.example.com/fallback.png" {
 		t.Fatalf("素材链失败应退回外链: ref=%q ok=%v", ref, ok)
 	}
@@ -239,14 +275,14 @@ func TestResolveLocalImageMediaFallsBackToCDN(t *testing.T) {
 }
 
 // TestResolveLocalImageMediaQuotaExceededFallsBackToCDN oss_type=7 + 40035007（100 张上限）：
-// 素材链不重试，直接走既有外链兜底，发送不被阻断。
+// 素材链不重试，直接走本地公网 URL 兜底，发送不被阻断。
 func TestResolveLocalImageMediaQuotaExceededFallsBackToCDN(t *testing.T) {
-	withShortLivedOSSProvider(t, true)
-	seam := &slUploadSeam{wantURL: "https://cdn.example.com/quota-fallback.png"}
-	withShortLivedUploadSeam(t, seam)
+	withQQOfficialOSSProvider(t, true)
+	seam := &uploadSeam{wantURL: "https://cdn.example.com/quota-fallback.png"}
+	withUploadSeam(t, seam)
 	mock := &mediaStoreMock{prepareErr: errs.New(40035007, "image count limit exceeded")}
 
-	ref, ok := resolveLocalImageMedia(mock, slPNG())
+	ref, ok := resolveLocalImageMedia(mock, mediaTestPNG())
 	if !ok || ref != "https://cdn.example.com/quota-fallback.png" {
 		t.Fatalf("配额超限应退回外链: ref=%q ok=%v", ref, ok)
 	}
@@ -255,33 +291,14 @@ func TestResolveLocalImageMediaQuotaExceededFallsBackToCDN(t *testing.T) {
 	}
 }
 
-// TestResolveLocalImageMediaUpgradesShortLivedCDNResult 非短签名图床但外链仍是短签名形态：
-// 用同一份字节换素材引用，不再把短链写进 markdown。
-func TestResolveLocalImageMediaUpgradesShortLivedCDNResult(t *testing.T) {
-	const shortURL = "https://t1.chatglm.cn/file/x.png?expired_at=1&sign=a"
-	content := slPNG()
-	mock, _ := newMediaStoreOK(t, content)
-	withShortLivedOSSProvider(t, false)
-	seam := &slUploadSeam{wantURL: shortURL}
-	withShortLivedUploadSeam(t, seam)
-
-	ref, ok := resolveLocalImageMedia(mock, content)
-	if !ok || ref != "qqbot-media://image/v1/token-1" {
-		t.Fatalf("短签名外链应升级为素材引用: ref=%q ok=%v", ref, ok)
-	}
-	if len(seam.gotBase64) != 1 {
-		t.Fatalf("应恰好一次外链上传后升级，实际 %d", len(seam.gotBase64))
-	}
-}
-
 // TestResolveMarkdownImagesLocalImageUsesMediaStore Markdown 本地图片端到端：
 // 文件路径进 markdown，出来的必须是 qqbot-media:// 引用，且图床 provider 零调用。
 func TestResolveMarkdownImagesLocalImageUsesMediaStore(t *testing.T) {
-	content := slPNG()
+	content := mediaTestPNG()
 	mock, _ := newMediaStoreOK(t, content)
-	withShortLivedOSSProvider(t, true)
-	seam := &slUploadSeam{wantURL: "https://cdn.example.com/should-not-be-used.png"}
-	withShortLivedUploadSeam(t, seam)
+	withQQOfficialOSSProvider(t, true)
+	seam := &uploadSeam{wantURL: "https://cdn.example.com/should-not-be-used.png"}
+	withUploadSeam(t, seam)
 
 	path := filepath.Join(t.TempDir(), "local.png")
 	if err := os.WriteFile(path, content, 0o600); err != nil {
@@ -294,26 +311,7 @@ func TestResolveMarkdownImagesLocalImageUsesMediaStore(t *testing.T) {
 		t.Fatalf("Markdown 本地图片应改写成素材引用:\n got: %s\nwant: %s", out, want)
 	}
 	if len(seam.gotBase64) != 0 {
-		t.Fatalf("短签名图床不得调用图床 provider，实际 %d 次", len(seam.gotBase64))
-	}
-}
-
-// TestSelfFetchToStableImageURLUsesMediaStore 短签名外链自取路径（Markdown/keyboard）：
-// 自取字节优先走素材链，产出 qqbot-media:// 引用，不再触达外链上传链。
-func TestSelfFetchToStableImageURLUsesMediaStore(t *testing.T) {
-	const shortURL = "https://t1.chatglm.cn/file/x.png?expired_at=1&sign=a"
-	content := slPNG()
-	mock, _ := newMediaStoreOK(t, content)
-	withShortLivedStaticBytes(t, shortURL, content)
-	seam := &slUploadSeam{wantURL: "https://cdn.example.com/should-not-be-used.png"}
-	withShortLivedUploadSeam(t, seam)
-
-	ref, ok := selfFetchToStableImageURL(mock, shortURL)
-	if !ok || ref != "qqbot-media://image/v1/token-1" {
-		t.Fatalf("自取路径应产出素材引用: ref=%q ok=%v", ref, ok)
-	}
-	if len(seam.gotBase64) != 0 {
-		t.Fatalf("素材链成功时不得触达外链上传链，实际 %d 次", len(seam.gotBase64))
+		t.Fatalf("QQ官方图床不得调用既有外链上传，实际 %d 次", len(seam.gotBase64))
 	}
 }
 
@@ -321,9 +319,9 @@ func TestSelfFetchToStableImageURLUsesMediaStore(t *testing.T) {
 // 既不当本地路径去读文件，也不被二次解析改写。
 func TestResolveMarkdownImagesKeepsMediaReference(t *testing.T) {
 	const ref = "qqbot-media://image/v1/token-abc"
-	withShortLivedOSSProvider(t, true)
-	seam := &slUploadSeam{wantURL: "https://cdn.example.com/should-not-be-used.png"}
-	withShortLivedUploadSeam(t, seam)
+	withQQOfficialOSSProvider(t, true)
+	seam := &uploadSeam{wantURL: "https://cdn.example.com/should-not-be-used.png"}
+	withUploadSeam(t, seam)
 
 	in := "![图 #200px #200px](" + ref + ")"
 	if out := ResolveMarkdownImages(in, &mediaStoreMock{}); out != in {
@@ -337,9 +335,9 @@ func TestResolveMarkdownImagesKeepsMediaReference(t *testing.T) {
 // TestResolveMarkdownImagesKeepsDeepLinkScheme mqqapi:// 等平台/客户端侧深链原样透传：
 // 守卫在本地读取分支之前拦截，不当本地路径去读文件，也不触达上传链。
 func TestResolveMarkdownImagesKeepsDeepLinkScheme(t *testing.T) {
-	withShortLivedOSSProvider(t, true)
-	seam := &slUploadSeam{wantURL: "https://cdn.example.com/should-not-be-used.png"}
-	withShortLivedUploadSeam(t, seam)
+	withQQOfficialOSSProvider(t, true)
+	seam := &uploadSeam{wantURL: "https://cdn.example.com/should-not-be-used.png"}
+	withUploadSeam(t, seam)
 
 	const link = "mqqapi://aio/inlinecmd?command=y"
 	in := "[点我](" + link + ")"
@@ -354,11 +352,11 @@ func TestResolveMarkdownImagesKeepsDeepLinkScheme(t *testing.T) {
 // TestResolveMarkdownImagesMixedLocalImageAndDeepLink 混合内容：本地路径照常走
 // 素材链上传，mqqapi:// 深链原样保留，互不干扰。
 func TestResolveMarkdownImagesMixedLocalImageAndDeepLink(t *testing.T) {
-	content := slPNG()
+	content := mediaTestPNG()
 	mock, _ := newMediaStoreOK(t, content)
-	withShortLivedOSSProvider(t, true)
-	seam := &slUploadSeam{wantURL: "https://cdn.example.com/should-not-be-used.png"}
-	withShortLivedUploadSeam(t, seam)
+	withQQOfficialOSSProvider(t, true)
+	seam := &uploadSeam{wantURL: "https://cdn.example.com/should-not-be-used.png"}
+	withUploadSeam(t, seam)
 
 	path := filepath.Join(t.TempDir(), "local.png")
 	if err := os.WriteFile(path, content, 0o600); err != nil {
@@ -378,9 +376,9 @@ func TestResolveMarkdownImagesMixedLocalImageAndDeepLink(t *testing.T) {
 // TestResolveMarkdownImagesFileURLAndPlainPathStillLocal file:// 与无 scheme 路径
 // 不受深链守卫影响，仍进本地上传分支（守卫只拦其余 scheme）。
 func TestResolveMarkdownImagesFileURLAndPlainPathStillLocal(t *testing.T) {
-	content := slPNG()
+	content := mediaTestPNG()
 	mock, _ := newMediaStoreOK(t, content)
-	withShortLivedOSSProvider(t, true)
+	withQQOfficialOSSProvider(t, true)
 
 	dir := t.TempDir()
 	p1 := filepath.Join(dir, "a.png")
@@ -406,9 +404,9 @@ func TestResolveMarkdownImagesFileURLAndPlainPathStillLocal(t *testing.T) {
 // 客户端侧深链原样透传：守卫在本地读取分支之前拦截，不当本地路径去读文件，
 // 也不触达上传链（与 Markdown 守卫同标准）。
 func TestResolveKeyboardImagesKeepsDeepLinkScheme(t *testing.T) {
-	withShortLivedOSSProvider(t, true)
-	seam := &slUploadSeam{wantURL: "https://cdn.example.com/should-not-be-used.png"}
-	withShortLivedUploadSeam(t, seam)
+	withQQOfficialOSSProvider(t, true)
+	seam := &uploadSeam{wantURL: "https://cdn.example.com/should-not-be-used.png"}
+	withUploadSeam(t, seam)
 
 	const link = "mqqapi://aio/inlinecmd?command=y"
 	kb := &keyboard.MessageKeyboard{Content: &keyboard.CustomKeyboard{
@@ -434,11 +432,11 @@ func TestResolveKeyboardImagesKeepsDeepLinkScheme(t *testing.T) {
 // TestResolveKeyboardImagesMixedLocalImageAndDeepLink 混合按钮：本地路径照常走
 // 素材链上传，mqqapi:// 深链原样保留，互不干扰（与 Markdown 混合用例同构）。
 func TestResolveKeyboardImagesMixedLocalImageAndDeepLink(t *testing.T) {
-	content := slPNG()
+	content := mediaTestPNG()
 	mock, _ := newMediaStoreOK(t, content)
-	withShortLivedOSSProvider(t, true)
-	seam := &slUploadSeam{wantURL: "https://cdn.example.com/should-not-be-used.png"}
-	withShortLivedUploadSeam(t, seam)
+	withQQOfficialOSSProvider(t, true)
+	seam := &uploadSeam{wantURL: "https://cdn.example.com/should-not-be-used.png"}
+	withUploadSeam(t, seam)
 
 	path := filepath.Join(t.TempDir(), "local.png")
 	if err := os.WriteFile(path, content, 0o600); err != nil {
@@ -472,12 +470,12 @@ func TestResolveKeyboardImagesMixedLocalImageAndDeepLink(t *testing.T) {
 
 // TestMediaImageUploadFlowMapsOfficialError 官方 400350xx 错误码还原为中文说明并保留原码。
 func TestMediaImageUploadFlowMapsOfficialError(t *testing.T) {
-	withShortLivedOSSProvider(t, true)
-	seam := &slUploadSeam{wantURL: "https://cdn.example.com/x.png"}
-	withShortLivedUploadSeam(t, seam)
+	withQQOfficialOSSProvider(t, true)
+	seam := &uploadSeam{wantURL: "https://cdn.example.com/x.png"}
+	withUploadSeam(t, seam)
 	mock := &mediaStoreMock{prepareErr: errs.New(40035006, "internal error")}
 
-	_, err := mediaImageUploadFlow(context.Background(), mock, slPNG(), "markdown.png", "image/png", "test")
+	_, err := mediaImageUploadFlow(context.Background(), mock, mediaTestPNG(), "markdown.png", "image/png", "test")
 	if err == nil {
 		t.Fatal("prepare 失败必须返回错误")
 	}
@@ -491,7 +489,7 @@ func TestMediaImageUploadFlowMapsOfficialError(t *testing.T) {
 func TestMediaImageUploadFlowQuotaExceededReturnsSentinel(t *testing.T) {
 	mock := &mediaStoreMock{prepareErr: errs.New(40035007, "image count limit exceeded")}
 
-	_, err := mediaImageUploadFlow(context.Background(), mock, slPNG(), "markdown.png", "image/png", "test")
+	_, err := mediaImageUploadFlow(context.Background(), mock, mediaTestPNG(), "markdown.png", "image/png", "test")
 	if err == nil {
 		t.Fatal("配额超限必须返回错误")
 	}
@@ -506,7 +504,7 @@ func TestMediaImageUploadFlowQuotaExceededReturnsSentinel(t *testing.T) {
 // TestMediaImageUploadFlowQuotaPurgeDeletesSoonestExpiringAndRetries 40035007：
 // 拉列表 → 按 expires_at 升序删 20 张（最久未被引用的先删）→ 重试一次成功。
 func TestMediaImageUploadFlowQuotaPurgeDeletesSoonestExpiringAndRetries(t *testing.T) {
-	content := slPNG()
+	content := mediaTestPNG()
 	mock, _ := newMediaStoreOK(t, content)
 	mock.prepareErrs = []error{errs.New(40035007, "image count limit exceeded")}
 
@@ -560,7 +558,7 @@ func TestMediaImageUploadFlowQuotaPurgeDeletesSoonestExpiringAndRetries(t *testi
 // 1 小时内（旧实现按 created_at + 24 小时保护窗，一张都删不掉 → 降级外链 → 图片不显示），
 // 仍应按 expires_at 升序删掉最旧的 20 张并重试成功。
 func TestMediaImageUploadFlowQuotaPurgeAllRecentStillEvicts(t *testing.T) {
-	content := slPNG()
+	content := mediaTestPNG()
 	mock, _ := newMediaStoreOK(t, content)
 	mock.prepareErrs = []error{errs.New(40035007, "image count limit exceeded")}
 
@@ -601,11 +599,11 @@ func TestMediaImageUploadFlowQuotaPurgeAllRecentStillEvicts(t *testing.T) {
 
 // TestResolveLocalImageMediaQuotaPurgeSparesRecentAndFallsBack 40035007：清理删 expires_at
 // 最旧的 20 张，刚被引用的图（expires_at 顺延至 90 天）自然沉底不被删；prepare 恒超限，
-// 重试后仍失败，最终降级既有外链，发送不被阻断。
+// 重试后仍失败，最终降级本地公网 URL，发送不被阻断。
 func TestResolveLocalImageMediaQuotaPurgeSparesRecentAndFallsBack(t *testing.T) {
-	withShortLivedOSSProvider(t, true)
-	seam := &slUploadSeam{wantURL: "https://cdn.example.com/quota-purged.png"}
-	withShortLivedUploadSeam(t, seam)
+	withQQOfficialOSSProvider(t, true)
+	seam := &uploadSeam{wantURL: "https://cdn.example.com/quota-purged.png"}
+	withUploadSeam(t, seam)
 	now := time.Now()
 	images := []*dto.MediaImage{{
 		ImageID:   "recent",
@@ -624,7 +622,7 @@ func TestResolveLocalImageMediaQuotaPurgeSparesRecentAndFallsBack(t *testing.T) 
 		listResp:   &dto.MediaImageList{Images: images},
 	}
 
-	ref, ok := resolveLocalImageMedia(mock, slPNG())
+	ref, ok := resolveLocalImageMedia(mock, mediaTestPNG())
 	if !ok || ref != "https://cdn.example.com/quota-purged.png" {
 		t.Fatalf("清理后仍超限应降级外链: ref=%q ok=%v", ref, ok)
 	}
@@ -648,15 +646,15 @@ func TestResolveLocalImageMediaQuotaPurgeSparesRecentAndFallsBack(t *testing.T) 
 // TestResolveLocalImageMediaQuotaPurgeEmptyListFallsBackWithoutRetry 清理一张都删不到
 // （列表为空）：不重试、维持降级链，发送不被阻断。
 func TestResolveLocalImageMediaQuotaPurgeEmptyListFallsBackWithoutRetry(t *testing.T) {
-	withShortLivedOSSProvider(t, true)
-	seam := &slUploadSeam{wantURL: "https://cdn.example.com/quota-empty.png"}
-	withShortLivedUploadSeam(t, seam)
+	withQQOfficialOSSProvider(t, true)
+	seam := &uploadSeam{wantURL: "https://cdn.example.com/quota-empty.png"}
+	withUploadSeam(t, seam)
 	mock := &mediaStoreMock{
 		prepareErr: errs.New(40035007, "image count limit exceeded"),
 		listResp:   &dto.MediaImageList{Images: nil},
 	}
 
-	ref, ok := resolveLocalImageMedia(mock, slPNG())
+	ref, ok := resolveLocalImageMedia(mock, mediaTestPNG())
 	if !ok || ref != "https://cdn.example.com/quota-empty.png" {
 		t.Fatalf("无可删除素材应降级外链: ref=%q ok=%v", ref, ok)
 	}
@@ -675,7 +673,7 @@ func TestResolveLocalImageMediaQuotaPurgeEmptyListFallsBackWithoutRetry(t *testi
 //   - 只有 10 张有 expires_at：删完 10 张后才按 created_at 升序从 =0 组补满 20 张；
 //   - 全部 =0（批量上传尚未引用）极端场景：仍按 created_at 腾最旧 20 张（高速腾配额回归防线）。
 func TestMediaImageUploadFlowQuotaPurgeTreatsZeroExpiryAsNewest(t *testing.T) {
-	content := slPNG()
+	content := mediaTestPNG()
 	now := time.Now()
 
 	// 每个场景独立 mock；删除集合必须与期望恰好相等（#57 并发清理下顺序不再保证，用集合语义）
@@ -751,7 +749,7 @@ func TestMediaImageUploadFlowQuotaPurgeTreatsZeroExpiryAsNewest(t *testing.T) {
 // TestMediaImageUploadFlowQuotaPurgeSortsAcrossPages 列表按 cursor 分两页、全局顺序打散
 // 分布在页间：清理优先级必须基于合并后的全列表排序，删的恰是全局 expires_at 最旧的 20 张。
 func TestMediaImageUploadFlowQuotaPurgeSortsAcrossPages(t *testing.T) {
-	content := slPNG()
+	content := mediaTestPNG()
 	mock, _ := newMediaStoreOK(t, content)
 	mock.prepareErrs = []error{errs.New(40035007, "image count limit exceeded")}
 
@@ -800,7 +798,7 @@ func TestMediaImageUploadFlowQuotaPurgeSortsAcrossPages(t *testing.T) {
 // TestMediaImageUploadFlowQuotaPurgeAllDeletesFailNoRetry 删除全部失败（非 40035008 错误）：
 // 一张都释放不掉 → 不重试 → 返回配额哨兵（调用方降级外链/直链）。
 func TestMediaImageUploadFlowQuotaPurgeAllDeletesFailNoRetry(t *testing.T) {
-	content := slPNG()
+	content := mediaTestPNG()
 	mock, _ := newMediaStoreOK(t, content)
 	mock.prepareErrs = []error{errs.New(40035007, "image count limit exceeded")}
 	mock.deleteErr = errors.New("delete failed: upstream internal error")
@@ -830,7 +828,7 @@ func TestMediaImageUploadFlowQuotaPurgeAllDeletesFailNoRetry(t *testing.T) {
 // TestMediaImageUploadFlowQuotaPurgeStaleListCountsReleasedAndRetries 列表全是陈旧项
 // （删除一律返回 40035008）：视为配额已释放、计入重试条件 → 重试一次成功。
 func TestMediaImageUploadFlowQuotaPurgeStaleListCountsReleasedAndRetries(t *testing.T) {
-	content := slPNG()
+	content := mediaTestPNG()
 	mock, _ := newMediaStoreOK(t, content)
 	mock.prepareErrs = []error{errs.New(40035007, "image count limit exceeded")}
 	mock.deleteErr = errs.New(40035008, "image not found")
@@ -872,7 +870,7 @@ func TestMediaImageUploadFlowQuotaPurgeStaleListCountsReleasedAndRetries(t *test
 // 第 1 个调用独自等待 2 秒兜底超时（防死锁 flake），allArrived 永不关闭，主流程在清理结束后
 // 断言失败。同时校验并发下删除集合仍是 expires_at 最旧的 20 张、刚被引用的图不沾。
 func TestMediaImageUploadFlowQuotaPurgeDeletesConcurrently(t *testing.T) {
-	content := slPNG()
+	content := mediaTestPNG()
 	mock, _ := newMediaStoreOK(t, content)
 	mock.prepareErrs = []error{errs.New(40035007, "image count limit exceeded")}
 
@@ -931,9 +929,9 @@ func TestMediaImageUploadFlowQuotaPurgeDeletesConcurrently(t *testing.T) {
 
 // TestMediaImageUploadFlowRejectsNonImageBytes 非 png/jpeg/gif/webp 字节不进素材链（防被污染的外链）。
 func TestMediaImageUploadFlowRejectsNonImageBytes(t *testing.T) {
-	withShortLivedOSSProvider(t, true)
-	seam := &slUploadSeam{wantURL: "https://cdn.example.com/fallback.png"}
-	withShortLivedUploadSeam(t, seam)
+	withQQOfficialOSSProvider(t, true)
+	seam := &uploadSeam{wantURL: "https://cdn.example.com/fallback.png"}
+	withUploadSeam(t, seam)
 	mock := &mediaStoreMock{}
 
 	if _, ok := uploadImageBytesToMediaStore(mock, []byte("plain-text"), "test"); ok {
@@ -947,7 +945,7 @@ func TestMediaImageUploadFlowRejectsNonImageBytes(t *testing.T) {
 // TestMediaImageUploadFlowMissingETagUsesLocalMD5 预签名 PUT 未回 ETag（COS 可配置不返回）：
 // complete 必须回退本地计算的 md5，不能带空串。
 func TestMediaImageUploadFlowMissingETagUsesLocalMD5(t *testing.T) {
-	content := slPNG()
+	content := mediaTestPNG()
 	putSrv := newMediaPutServer(t, "image/png", content, "")
 	t.Cleanup(putSrv.Close)
 	mock := newMediaStoreWithPutServer(putSrv.URL)
@@ -967,7 +965,7 @@ func TestMediaImageUploadFlowMissingETagUsesLocalMD5(t *testing.T) {
 // TestMediaImageUploadFlowETagOverridesLocalMD5 ETag 与本地 md5 不一致（COS 侧内容被改写等）：
 // complete 以 ETag 为准，而不是本地 md5。
 func TestMediaImageUploadFlowETagOverridesLocalMD5(t *testing.T) {
-	content := slPNG()
+	content := mediaTestPNG()
 	remoteMD5 := computeMD5([]byte("cos-side-content-changed"))
 	if remoteMD5 == computeMD5(content) {
 		t.Fatal("用例前提不成立：远端 md5 与本地相同")
@@ -992,7 +990,7 @@ func TestMediaImageUploadFlowPutNon2xx(t *testing.T) {
 	t.Cleanup(putSrv.Close)
 	mock := newMediaStoreWithPutServer(putSrv.URL)
 
-	_, err := mediaImageUploadFlow(context.Background(), mock, slPNG(), "markdown.png", "image/png", "test")
+	_, err := mediaImageUploadFlow(context.Background(), mock, mediaTestPNG(), "markdown.png", "image/png", "test")
 	if err == nil {
 		t.Fatal("PUT 非 2xx 必须返回错误")
 	}
@@ -1006,7 +1004,7 @@ func TestMediaImageUploadFlowPutNon2xx(t *testing.T) {
 
 // TestMediaImageUploadFlowSkipsOversizedContent 超过 10MB 上限：本地判定即跳过，不触 prepare。
 func TestMediaImageUploadFlowSkipsOversizedContent(t *testing.T) {
-	oversized := append(slPNG(), make([]byte, maxMediaImageBytes)...)
+	oversized := append(mediaTestPNG(), make([]byte, maxMediaImageBytes)...)
 	if int64(len(oversized)) <= maxMediaImageBytes {
 		t.Fatalf("用例前提不成立：%d 字节未超上限", len(oversized))
 	}
@@ -1017,36 +1015,6 @@ func TestMediaImageUploadFlowSkipsOversizedContent(t *testing.T) {
 	}
 	if mock.prepareReq != nil {
 		t.Fatal("体积超限时不得调用 prepare")
-	}
-}
-
-// TestSelfFetchToStableImageURLSelfFetchFailureFallsBackToDirect 自取失败不再直接放弃：
-// 先退直链解析（只读响应头，成本低），成功即采纳直链、不触达既有外链上传链。
-func TestSelfFetchToStableImageURLSelfFetchFailureFallsBackToDirect(t *testing.T) {
-	const shortURL = "https://t1.chatglm.cn/file/x.png?expired_at=1&sign=a"
-	const directURL = "https://pfiles.chatglm.cn/file/x.png?x-oss-expires=899&sign=oss"
-	oldMatch, oldFetch, oldSSRF := isShortLivedImageURL, selfFetchBytes, selfFetchSSRFBlocked
-	isShortLivedImageURL = slMatcher(shortURL)
-	selfFetchBytes = func(string) ([]byte, error) { return nil, errors.New("自取失败") }
-	selfFetchSSRFBlocked = func(string) bool { return false }
-	t.Cleanup(func() {
-		isShortLivedImageURL, selfFetchBytes, selfFetchSSRFBlocked = oldMatch, oldFetch, oldSSRF
-	})
-	withShortLivedResolveSeam(t, func(raw string) (string, error) {
-		if raw != shortURL {
-			t.Errorf("解析入参应为短签名外链: %q", raw)
-		}
-		return directURL, nil
-	})
-	seam := &slUploadSeam{wantURL: "https://cdn.example.com/should-not-be-used.png"}
-	withShortLivedUploadSeam(t, seam)
-
-	got, ok := selfFetchToStableImageURL(&slMockAPI{}, shortURL)
-	if !ok || got != directURL {
-		t.Fatalf("自取失败应退回直链: url=%q ok=%v", got, ok)
-	}
-	if len(seam.gotBase64) != 0 {
-		t.Fatalf("直链兜底成功不得触达上传链，实际 %d 次", len(seam.gotBase64))
 	}
 }
 

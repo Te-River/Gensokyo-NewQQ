@@ -336,6 +336,9 @@ func (p *Processors) ProcessGroupNormalMessage(data *dto.WSGroupMessageData) err
 		groupMsgMap = structToMap(groupMsgS)
 	}
 
+	//消息台会话历史（收）：只读旁路
+	recordInboundHistory("group", data.GroupID, messageText)
+
 	if !GetDisableErrorChan {
 		p.dispatchInbound(data, groupMsgMap, func() { go p.BroadcastMessageToAll(groupMsgMap, p.Apiv2, data) })
 	} else {

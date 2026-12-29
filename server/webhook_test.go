@@ -35,7 +35,9 @@ import (
 func TestCreateHandleValidationSafeRejectsOversizedBody(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	router.POST("/webhook", CreateHandleValidationSafe(NewWebhookHandler(1)))
+	webhookHandler := NewWebhookHandler(1)
+	defer webhookHandler.Close()
+	router.POST("/webhook", CreateHandleValidationSafe(webhookHandler))
 
 	body := bytes.Repeat([]byte("x"), int(MaxWebhookBodyBytes)+1)
 	req := httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewReader(body))
@@ -69,9 +71,9 @@ func TestSignedWebhookDispatchesGroupAndC2CEventsToReverseOneBotWebSocket(t *tes
 	configYAML := strings.ReplaceAll(template.ConfigTemplate, "app_id: 12345", "app_id: 123456789")
 	configYAML = strings.ReplaceAll(configYAML, "disable_ws: false", "disable_ws: true")
 	configYAML = strings.ReplaceAll(configYAML, "array: false", "array: true")
-	configYAML = strings.ReplaceAll(configYAML, "lazy_message_id : false", "lazy_message_id : true")
+	configYAML = strings.ReplaceAll(configYAML, "lazy_message_id: false", "lazy_message_id: true")
 	configYAML = strings.ReplaceAll(configYAML, `post_url: [""]`, "post_url: []")
-	configYAML = strings.ReplaceAll(configYAML, "cq_parse_mode : legacy", "cq_parse_mode : new")
+	configYAML = strings.ReplaceAll(configYAML, "cq_parse_mode: legacy", "cq_parse_mode: new")
 	configYAML = strings.ReplaceAll(configYAML, "enable_ws_server: true", "enable_ws_server: false")
 	if err := os.WriteFile(configPath, []byte(configYAML), 0600); err != nil {
 		t.Fatal(err)

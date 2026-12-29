@@ -229,6 +229,8 @@ func (p *Processors) ProcessC2CMessage(data *dto.WSC2CMessageData) error {
 
 			privateMsgMap = structToMap(privateMsgS)
 		}
+		//消息台会话历史（收）：只读旁路
+		recordInboundHistory("c2c", data.Author.ID, messageText)
 		//上报信息到onebotv11应用端(正反ws)
 		p.dispatchInbound(data, privateMsgMap, func() { go p.BroadcastMessageToAll(privateMsgMap, p.Apiv2, data) })
 		//组合FriendData

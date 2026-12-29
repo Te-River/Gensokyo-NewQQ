@@ -1,9 +1,12 @@
 package handlers
 
 import (
+	"math"
+
 	"github.com/hoshinonyaruko/gensokyo/botstats"
 	"github.com/hoshinonyaruko/gensokyo/callapi"
 	"github.com/hoshinonyaruko/gensokyo/mylog"
+	"github.com/hoshinonyaruko/gensokyo/wsclient"
 	"github.com/tencent-connect/botgo/openapi"
 )
 
@@ -48,6 +51,16 @@ func GetStatus(client callapi.Client, api openapi.OpenAPI, apiv2 openapi.OpenAPI
 	if err != nil {
 		mylog.Printf("get_status错误,获取机器人发信状态错误:%v", err)
 	}
+
+	// 包/连接统计：聚合 wsclient 全部会话的真实计数
+	var packetReceived, packetSent, packetLost, disconnectTimes, lostTimes uint64
+	for _, session := range wsclient.Default.List() {
+		packetReceived += session.Stats.Received
+		packetSent += session.Stats.Sent
+		packetLost += session.Stats.Dropped + session.Stats.SendFailures
+		disconnectTimes += session.Stats.ReconnectAttempts
+		lostTimes += session.Stats.SendFailures
+	}
 	response.Data = StatusData{
 		AppInitialized: true,
 		AppEnabled:     true,
@@ -56,13 +69,13 @@ func GetStatus(client callapi.Client, api openapi.OpenAPI, apiv2 openapi.OpenAPI
 		Online:         true, // 进程存活即在线(中性值,官方无心跳状态查询接口)
 		Good:           true, // 进程存活即在线(中性值,官方无心跳状态查询接口)
 		Stat: Statistics{
-			PacketReceived:  0,               // 官方API无包收发统计,诚实置0
-			PacketSent:      0,               // 官方API无包收发统计,诚实置0
-			PacketLost:      0,               // 官方API无包收发统计,诚实置0
+			PacketReceived:  packetReceived,
+			PacketSent:      packetSent,
+			PacketLost:      clampUint32(packetLost),
 			MessageReceived: messageReceived, // botstats 真实数据
 			MessageSent:     messageSent,     // botstats 真实数据
-			DisconnectTimes: 0,               // 官方API无断线统计且 wsclient 无导出连接计数,诚实置0
-			LostTimes:       0,               // 官方API无丢包统计,诚实置0
+			DisconnectTimes: clampUint32(disconnectTimes),
+			LostTimes:       clampUint32(lostTimes),
 			LastMessageTime: lastMessageTime, // botstats 真实数据
 		},
 	}
@@ -87,4 +100,12 @@ func GetStatus(client callapi.Client, api openapi.OpenAPI, apiv2 openapi.OpenAPI
 		return "", nil
 	}
 	return string(result), nil
+}
+
+// clampUint32 将聚合计数饱和截断到 uint32 上限，避免大值回绕
+func clampUint32(v uint64) uint32 {
+	if v > math.MaxUint32 {
+		return math.MaxUint32
+	}
+	return uint32(v)
 }

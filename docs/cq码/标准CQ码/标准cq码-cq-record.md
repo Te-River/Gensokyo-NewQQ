@@ -112,7 +112,7 @@ await bot.send_group_msg(
 | 配置项 | 默认值 | 说明 |
 |--------|--------|------|
 | `record_sample_rate` | `24000` | 语音采样率（Hz），最高 48000 |
-| `record_bit_rate` | `24000` | 语音比特率（bps），取值以配置模板为准（`template/config_template.go:71`） |
+| `record_bit_rate` | `24000` | 语音比特率（bps），取值以配置模板为准（`template/config_template.go:74`） |
 
 ## 注意
 

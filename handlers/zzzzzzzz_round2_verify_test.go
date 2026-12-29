@@ -152,7 +152,7 @@ func TestM1ResolveGroupContextClearsMsgIDWithoutUser(t *testing.T) {
 // round2LoadConfigLazy 注入 lazy_message_id=true。
 func round2LoadConfigLazy(t *testing.T) {
 	t.Helper()
-	yml := strings.Replace(template.ConfigTemplate, "lazy_message_id : false", "lazy_message_id : true", 1)
+	yml := strings.Replace(template.ConfigTemplate, "lazy_message_id: false", "lazy_message_id: true", 1)
 	path := filepath.Join(t.TempDir(), "config.yml")
 	if err := os.WriteFile(path, []byte(yml), 0600); err != nil {
 		t.Fatalf("写入测试配置失败: %v", err)

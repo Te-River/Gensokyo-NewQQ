@@ -56,9 +56,9 @@ func atYAMLBool(b bool) string {
 func atLoadConfig(t *testing.T, removeAt, convertOtherAt bool) {
 	t.Helper()
 	yml := template.ConfigTemplate
-	yml = strings.Replace(yml, "remove_at : false", "remove_at : "+atYAMLBool(removeAt), 1)
-	yml = strings.Replace(yml, "convert_other_at : false", "convert_other_at : "+atYAMLBool(convertOtherAt), 1)
-	yml = strings.Replace(yml, "hash_id : true", "hash_id : false", 1) // 顺序分配虚拟ID：SENDER=1, OTHER1=2
+	yml = strings.Replace(yml, "remove_at: false", "remove_at: "+atYAMLBool(removeAt), 1)
+	yml = strings.Replace(yml, "convert_other_at: false", "convert_other_at: "+atYAMLBool(convertOtherAt), 1)
+	yml = strings.Replace(yml, "hash_id: true", "hash_id: false", 1) // 顺序分配虚拟ID：SENDER=1, OTHER1=2
 	path := filepath.Join(atEnvDir, "config.yml")
 	if err := os.WriteFile(path, []byte(yml), 0600); err != nil {
 		t.Fatalf("写入测试配置失败: %v", err)

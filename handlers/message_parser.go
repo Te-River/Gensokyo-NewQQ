@@ -2613,9 +2613,11 @@ func ConvertMapToJSONString(m map[string]interface{}) (string, error) {
 }
 
 // unwrapNestedMarkdown 尝试从可能的嵌套/非标准 JSON 中提取 markdown 字段。
-// 处理两种场景：
+// 处理三种场景：
 //  1. 双层包装 {"markdown":{"markdown":{"content":"..."}}} → 取内层 markdown
 //  2. 顶层 content 为字符串 {"content":"markdown text"} → 降级视为 markdown content
+//  3. 顶层无 markdown/content 时沿 "data" 链下钻（{"data":{"data":{...}}}，
+//     深度上限 5 层防环），在每层重新尝试场景 1/2 的提取
 //
 // 返回提取到的 mdFields 和 true，或零值和 false（无需解包 / 解包失败）。
 func unwrapNestedMarkdown(raw []byte) (struct {
@@ -2630,24 +2632,43 @@ func unwrapNestedMarkdown(raw []byte) (struct {
 	}
 	var zero mdFields
 
-	s := string(raw)
-	// 场景1: 检查顶层 "markdown" 键
-	if md := gjson.Get(s, "markdown"); md.Exists() && md.Type == gjson.JSON {
-		var inner mdFields
-		// 先尝试直接解析为 markdown 内容（{"content":"..."}/{"custom_template_id":"..."}）
-		if err := json.Unmarshal([]byte(md.Raw), &inner); err == nil && (inner.Content != "" || inner.CustomTemplateID != nil) {
-			return inner, true
-		}
-		// 若失败，检查是否双层包装 {"markdown":{"markdown":{...}}}
-		if nested := gjson.Get(md.Raw, "markdown"); nested.Exists() && nested.Type == gjson.JSON {
-			if err := json.Unmarshal([]byte(nested.Raw), &inner); err == nil && (inner.Content != "" || inner.CustomTemplateID != nil) {
+	// extractOnce 对单层 JSON 尝试提取：markdown 键（含双层包装）优先，其次顶层 content 字符串
+	extractOnce := func(s string) (mdFields, bool) {
+		if md := gjson.Get(s, "markdown"); md.Exists() && md.Type == gjson.JSON {
+			var inner mdFields
+			// 先尝试直接解析为 markdown 内容（{"content":"..."}/{"custom_template_id":"..."}）
+			if err := json.Unmarshal([]byte(md.Raw), &inner); err == nil && (inner.Content != "" || inner.CustomTemplateID != nil) {
 				return inner, true
 			}
+			// 若失败，检查是否双层包装 {"markdown":{"markdown":{...}}}
+			if nested := gjson.Get(md.Raw, "markdown"); nested.Exists() && nested.Type == gjson.JSON {
+				if err := json.Unmarshal([]byte(nested.Raw), &inner); err == nil && (inner.Content != "" || inner.CustomTemplateID != nil) {
+					return inner, true
+				}
+			}
 		}
+		// 顶层无 "markdown" 但有 "content" 字符串 → 降级视为 markdown content
+		if c := gjson.Get(s, "content"); c.Exists() && c.Type == gjson.String {
+			return mdFields{Content: c.String()}, true
+		}
+		return zero, false
 	}
-	// 场景2: 顶层无 "markdown" 但有 "content" 字符串 → 降级视为 markdown content
-	if c := gjson.Get(s, "content"); c.Exists() && c.Type == gjson.String {
-		return mdFields{Content: c.String()}, true
+
+	s := string(raw)
+	if inner, ok := extractOnce(s); ok {
+		return inner, true
+	}
+	// 场景3: 顶层提取失败 → 沿 data 链下钻（每层重新提取），上限 5 层防环
+	cur := s
+	for i := 0; i < 5; i++ {
+		d := gjson.Get(cur, "data")
+		if !d.Exists() || d.Type != gjson.JSON {
+			break
+		}
+		cur = d.Raw
+		if inner, ok := extractOnce(cur); ok {
+			return inner, true
+		}
 	}
 	return zero, false
 }
@@ -2896,15 +2917,17 @@ func NormalizeC2CKeyboardPermission(kb *keyboard.MessageKeyboard) {
 // ResolveMarkdownAtMentions 将 markdown 内容中的 [CQ:at,qq=数字] 替换为
 // QQ API 官方 @ 语法 <qqbot-at-user id="OpenID" />，使其在群聊/频道中可渲染为蓝色 @。
 // [CQ:at,qq=all] 渲染为 @全体 tag <qqbot-at-everyone />（群聊路径；C2C 调用方已先行剥离）。
+// 反查失败或结果为空时剔除该 at 段（与纯文本路 resolvePlainTextAtMentions 对齐），
+// 不得保留 [CQ:at,...] 字面漏进聊天，也不得渲染空 id 的半成品标签。
 func ResolveMarkdownAtMentions(content string) string {
 	content = cqAtAllRe.ReplaceAllString(content, "<qqbot-at-everyone />")
 	return cqAtNumRe.ReplaceAllStringFunc(content, func(m string) string {
 		submatches := cqAtNumRe.FindStringSubmatch(m)
 		if len(submatches) > 1 {
 			realUserID, err := idmap.RetrieveRowByIDv2(submatches[1])
-			if err != nil {
+			if err != nil || realUserID == "" {
 				mylog.Printf("Error resolving virtual ID in markdown: %v", err)
-				return m
+				return ""
 			}
 			return "<qqbot-at-user id=\"" + realUserID + "\" />"
 		}
@@ -2973,14 +2996,9 @@ func resolveMarkdownMediaReferences(content string, resolve func(path string) (s
 // ResolveMarkdownImages 处理 Markdown 内容中的 ![](path) 图片、[link](path) 和 HTML img 标签
 // - 本地文件路径（file:// 或绝对路径）→ 上传到 QQ CDN，替换为 CDN URL
 // - HTTP(S) URL → 直接保留
-//   （短签名域（ChatGLM 图床等）→ 自取字节后走上面那条本地上传流程换外链，失败维持原外链）
 func ResolveMarkdownImages(content string, apiv2 openapi.OpenAPI) string {
 	return resolveMarkdownMediaReferences(content, func(mediaPath string) (string, bool) {
 		if strings.HasPrefix(mediaPath, "http://") || strings.HasPrefix(mediaPath, "https://") {
-			// 短签名外链（ChatGLM 图床等）：直传给 QQ 会很快过期，自取字节后走本地图片那条既有上传流程
-			if stableURL, ok := selfFetchToStableImageURL(apiv2, mediaPath); ok {
-				return stableURL, true
-			}
 			return "", false
 		}
 		if strings.HasPrefix(mediaPath, "data:") {
@@ -3018,7 +3036,6 @@ func ResolveMarkdownImages(content string, apiv2 openapi.OpenAPI) string {
 
 // ResolveKeyboardImages 遍历 keyboard 中的所有按钮，将 render_data.label 和
 // render_data.visited_label 中的本地图片路径上传到 CDN 并替换为 URL。
-// 短签名域（ChatGLM 图床等）外链同样自取转传，标准与 ResolveMarkdownImages 一致。
 func ResolveKeyboardImages(kb *keyboard.MessageKeyboard, apiv2 openapi.OpenAPI) {
 	if kb == nil || kb.Content == nil {
 		return
@@ -3034,10 +3051,6 @@ func ResolveKeyboardImages(kb *keyboard.MessageKeyboard, apiv2 openapi.OpenAPI) 
 			if btn.RenderData.Label != "" {
 				btn.RenderData.Label = resolveMarkdownMediaReferences(btn.RenderData.Label, func(mediaPath string) (string, bool) {
 					if strings.HasPrefix(mediaPath, "http://") || strings.HasPrefix(mediaPath, "https://") {
-						// 短签名外链（ChatGLM 图床等）：同 Markdown 标准，自取字节后走本地图片那条既有上传流程
-						if stableURL, ok := selfFetchToStableImageURL(apiv2, mediaPath); ok {
-							return stableURL, true
-						}
 						return "", false
 					}
 					if strings.HasPrefix(mediaPath, "data:") {
@@ -3073,10 +3086,6 @@ func ResolveKeyboardImages(kb *keyboard.MessageKeyboard, apiv2 openapi.OpenAPI) 
 			if btn.RenderData.VisitedLabel != "" {
 				btn.RenderData.VisitedLabel = resolveMarkdownMediaReferences(btn.RenderData.VisitedLabel, func(mediaPath string) (string, bool) {
 					if strings.HasPrefix(mediaPath, "http://") || strings.HasPrefix(mediaPath, "https://") {
-						// 短签名外链（ChatGLM 图床等）：同 Markdown 标准，自取字节后走本地图片那条既有上传流程
-						if stableURL, ok := selfFetchToStableImageURL(apiv2, mediaPath); ok {
-							return stableURL, true
-						}
 						return "", false
 					}
 					if strings.HasPrefix(mediaPath, "data:") {

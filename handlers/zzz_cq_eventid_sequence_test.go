@@ -48,9 +48,9 @@ const (
 // mode=="new" 时额外置 cq_parse_mode=new，使动作型 CQ 码走 cqparse pending 路径。
 func seqLoadConfig(t *testing.T, mode string) {
 	t.Helper()
-	yml := strings.Replace(template.ConfigTemplate, "lazy_message_id : false", "lazy_message_id : true", 1)
+	yml := strings.Replace(template.ConfigTemplate, "lazy_message_id: false", "lazy_message_id: true", 1)
 	if mode == "new" {
-		yml = strings.Replace(yml, "cq_parse_mode : legacy", "cq_parse_mode : new", 1)
+		yml = strings.Replace(yml, "cq_parse_mode: legacy", "cq_parse_mode: new", 1)
 	}
 	path := filepath.Join(t.TempDir(), "config.yml")
 	if err := os.WriteFile(path, []byte(yml), 0600); err != nil {

@@ -37,7 +37,7 @@ func parityLoadConfig(t *testing.T, postURL string, convertOtherAt bool) {
 		yml = strings.Replace(yml, `post_url: [""]`, `post_url: ["`+postURL+`"]`, 1)
 	}
 	if convertOtherAt {
-		yml = strings.Replace(yml, "convert_other_at : false", "convert_other_at : true", 1)
+		yml = strings.Replace(yml, "convert_other_at: false", "convert_other_at: true", 1)
 	}
 	path := filepath.Join(t.TempDir(), "config.yml")
 	if err := os.WriteFile(path, []byte(yml), 0600); err != nil {

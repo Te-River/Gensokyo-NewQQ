@@ -63,7 +63,6 @@ type Settings struct {
 	COS       ImageHostingCOS       `yaml:"cos"`
 	Bilibili  ImageHostingBilibili  `yaml:"bilibili"`
 	QQChannel ImageHostingQQChannel `yaml:"qq_channel"`
-	ChatGLM   ImageHostingSimple    `yaml:"chatglm"`
 	Ukaka     ImageHostingSimple    `yaml:"ukaka"`
 	Xingye    ImageHostingSimple    `yaml:"xingye"`
 	Nature    ImageHostingSimple    `yaml:"nature"`
@@ -93,9 +92,10 @@ type Settings struct {
 	LogKeepFiles            int  `yaml:"log_keep_files"`
 	LogSlowEventThresholdMS int  `yaml:"log_slow_event_threshold_ms"`
 	//webui相关
-	DisableWebui bool   `yaml:"disable_webui"`
-	Username     string `yaml:"server_user_name"`
-	Password     string `yaml:"server_user_password"`
+	DisableWebui  bool   `yaml:"disable_webui"`
+	AutoOpenWebui bool   `yaml:"auto_open_webui"`
+	Username      string `yaml:"server_user_name"`
+	Password      string `yaml:"server_user_password"`
 	//数据库位置类
 	CustomDbEnabled bool   `yaml:"custom_db_enabled"`
 	CustomDbPath    string `yaml:"custom_db_path"`
@@ -258,7 +258,7 @@ type ImageHostingQQChannel struct {
 	Token     string `yaml:"token"`
 }
 
-// ImageHostingSimple 开箱即用的免费图床（ChatGLM / Ukaka / 星野 / Nature）
+// ImageHostingSimple 开箱即用的免费图床（Ukaka / 星野 / Nature）
 // 无需配置，选中对应 oss_type 即可使用
 type ImageHostingSimple struct{}
 

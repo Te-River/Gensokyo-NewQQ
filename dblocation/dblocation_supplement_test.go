@@ -67,13 +67,13 @@ func TestMigrateZeroByteFile(t *testing.T) {
 	}
 }
 
-// TestMigrateFamilyAllRegistered 注册表内全部 5 个文件名应一起参与迁移
+// TestMigrateFamilyAllRegistered 注册表内全部 6 个文件名应一起参与迁移
 func TestMigrateFamilyAllRegistered(t *testing.T) {
 	t.Chdir(t.TempDir())
 	dir := t.TempDir()
 	// idmap.db 用真实 bbolt 内容,其余用 0 字节(历史遗留空文件场景)
 	writeBboltFile(t, "idmap.db")
-	for _, name := range []string{"idmap-identity.db", "idmap-msg.db", "openid-map.db", "msgid-map.db"} {
+	for _, name := range []string{"idmap-identity.db", "idmap-msg.db", "openid-map.db", "msgid-map.db", "message_history.db"} {
 		if err := os.WriteFile(name, nil, 0600); err != nil {
 			t.Fatalf("创建 %s 失败: %v", name, err)
 		}
