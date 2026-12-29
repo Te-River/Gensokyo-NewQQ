@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"reflect"
 	"strconv"
@@ -90,9 +92,99 @@ func CombinedMiddleware(apiFn, apiV2Fn func() openapi.OpenAPI) gin.HandlerFunc {
 			return
 		}
 
+		// 通用分发：其余已注册 action 按路径名（/action）统一进 callapi 分发（与 WS 同一 Registry/回执形状）。
+		// 修复此前仅上面 11 个硬编码 action 可用、其余（get_group_info / get_status / get_panel_list …）全 404 的缺口。
+		actionName := strings.TrimPrefix(c.Request.URL.Path, "/")
+		if actionName != "" && !strings.Contains(actionName, "/") && callapi.HasHandler(actionName) {
+			handleGenericAction(c, api, apiV2, actionName)
+			return
+		}
+
 		// 调用c.Next()以继续处理请求链
 		c.Next()
 	}
+}
+
+// httpAPIClient 通用分发的共享 Client（callapi.registryFor 按 Client 指针缓存 Registry，避免每请求重建）。
+var httpAPIClient = &HttpAPIClient{}
+
+// handleGenericAction 把 HTTP API 请求交给 callapi 统一分发（新链 action.Dispatcher），
+// 返回 handler 产出的 OneBot 风格 JSON 回执；请求体解析失败回 400。
+func handleGenericAction(c *gin.Context, api openapi.OpenAPI, apiV2 openapi.OpenAPI, actionName string) {
+	message, err := genericActionMessage(c, actionName)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	result := callapi.CallAPIFromDict(httpAPIClient, api, apiV2, message)
+	c.Header("Content-Type", "application/json")
+	c.String(http.StatusOK, result)
+}
+
+// genericActionMessage 构造 HTTP API 通用分发的 ActionMessage：
+//   - 信封形态 {"params":{...},"echo":...,"post_type":...} → 整包按 ActionMessage 解析（action 以路径为准）
+//   - 平铺形态 {...params...,"echo":...} → 其余字段作为 params；echo/post_type 取顶层
+//   - GET → query 参数作为 params（access_token 除外）
+func genericActionMessage(c *gin.Context, actionName string) (callapi.ActionMessage, error) {
+	msg := callapi.ActionMessage{Action: actionName}
+	if c.Request.Method == http.MethodGet {
+		flat := make(map[string]interface{})
+		for k, vs := range c.Request.URL.Query() {
+			if k == "access_token" || len(vs) == 0 {
+				continue
+			}
+			flat[k] = vs[0]
+		}
+		raw, err := json.Marshal(flat)
+		if err != nil {
+			return msg, err
+		}
+		if err := json.Unmarshal(raw, &msg.Params); err != nil {
+			return msg, err
+		}
+		if echo, ok := flat["echo"]; ok {
+			msg.Echo = echo
+		}
+		return msg, nil
+	}
+
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		return msg, err
+	}
+	body = bytes.TrimSpace(body)
+	if len(body) == 0 {
+		return msg, nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil {
+		return msg, err
+	}
+	if _, ok := fields["params"]; ok {
+		if err := json.Unmarshal(body, &msg); err != nil {
+			return msg, err
+		}
+		msg.Action = actionName
+		return msg, nil
+	}
+	if err := json.Unmarshal(body, &msg.Params); err != nil {
+		return msg, err
+	}
+	if rawEcho, ok := fields["echo"]; ok {
+		_ = json.Unmarshal(rawEcho, &msg.Echo)
+	}
+	if rawPostType, ok := fields["post_type"]; ok {
+		var s string
+		if json.Unmarshal(rawPostType, &s) == nil {
+			msg.PostType = s
+		} else {
+			var n json.Number
+			if json.Unmarshal(rawPostType, &n) == nil {
+				msg.PostType = n.String()
+			}
+		}
+	}
+	return msg, nil
 }
 
 // handleSendGroupMessage 处理发送群聊消息的请求
@@ -788,35 +880,41 @@ func handleDeleteGroupMsg(c *gin.Context, api openapi.OpenAPI, apiV2 openapi.Ope
 
 // handleGetAvatar 处理get_avatar的请求
 func handleGetAvatar(c *gin.Context, api openapi.OpenAPI, apiV2 openapi.OpenAPI) {
-	var req struct {
-		Echo    string `json:"echo" form:"echo"` // Echo值用于标识消息
-		GroupID int64  `json:"group_id" form:"group_id"`
-		UserID  int64  `json:"user_id" form:"user_id"`
-	}
+	message := callapi.ActionMessage{Action: "get_avatar"}
 
 	// 根据请求方法解析参数
 	if c.Request.Method == http.MethodGet {
 		// 从URL查询参数解析
+		var req struct {
+			Echo    string `json:"echo" form:"echo"`
+			GroupID string `json:"group_id" form:"group_id"`
+			UserID  string `json:"user_id" form:"user_id"`
+		}
 		if err := c.ShouldBindQuery(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
+		message.Echo = req.Echo
+		message.Params.GroupID = req.GroupID
+		message.Params.UserID = req.UserID
 	} else {
-		// 从JSON或表单数据解析
+		// 从JSON或表单数据解析（user_id/group_id 兼容数字与字符串；原 int64 绑定会拒收字符串 id 回 400）
+		var req struct {
+			Echo    interface{} `json:"echo" form:"echo"`
+			GroupID interface{} `json:"group_id" form:"group_id"`
+			UserID  interface{} `json:"user_id" form:"user_id"`
+		}
 		if err := c.ShouldBind(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-	}
-
-	// 创建 ActionMessage 实例
-	message := callapi.ActionMessage{
-		Action: "get_avatar",
-		Echo:   req.Echo,
-		Params: callapi.ParamsContent{
-			GroupID: strconv.FormatInt(req.GroupID, 10), // 注意这里需要转换类型，因为 GroupID 是 int64
-			UserID:  strconv.FormatInt(req.UserID, 10),
-		},
+		message.Echo = req.Echo
+		if req.GroupID != nil {
+			message.Params.GroupID = convertToString(req.GroupID)
+		}
+		if req.UserID != nil {
+			message.Params.UserID = convertToString(req.UserID)
+		}
 	}
 
 	// 调用处理函数

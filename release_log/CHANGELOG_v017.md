@@ -201,6 +201,15 @@ WebUI 后端新增 devices/sessions 只读端点与会话断开能力，删除�
 
 ## 🐛 修复
 
+### HTTP API 通用分发：已注册 action 全部可调用（不再 404，2026-12-29）
+
+`http_address` 正向 HTTP API 原先只硬编码 11 个 action（`send_group_msg` / `send_group_msg_raw` / `send_private_msg` / `send_private_msg_sse` / `get_group_list` / `get_friend_list` / `put_interaction` / `delete_msg` / `delete_group_msg` / `get_avatar` / `get_login_info`），其余已注册 action 一律 404（GSK 功能复测：POST `/get_status`、`/get_group_info` 等全 404）。
+
+- **修改**：`httpapi.CombinedMiddleware` 在硬编码 action 之后新增通用分发——路径 `/<action>` 命中 `callapi.HasHandler` 时构造 `ActionMessage`（平铺 params / 信封 `{params,echo,post_type}` / GET query 三形态，echo/post_type 透传）经 `callapi.CallAPIFromDict`（新链 `action.Dispatcher`）分发并返回 OneBot 风格 JSON 回执；未注册 action 维持 404；`callapi` 新增导出 `HasHandler(action)`
+- **修改**：`handleGetAvatar` 的 `user_id`/`group_id` 改 `interface{}` + `convertToString`（字符串 id 不再 400）；GET 分支按字符串绑定
+- **影响**：`get_status` / `get_version_info` / `get_online_clients` / `get_group_info` / `get_group_member_list` / `get_group_member_info` / `get_group_member_blacklist` / `get_group_announces` / `get_group_bot_state` / `get_group_join_request_list` / `get_panel_list` / `get_panel` / `get_custom_menu` / `get_robot_share_link` / `join_approval_strategy_*` 等原 404 的 action 现可经 `http_address` 调用；原 11 个硬编码 handler 行为不变
+- **测试**：新增 `httpapi/httpapi_test.go`（注册 action 平铺/信封/GET 三形态 + 未注册保持 404）；`go build ./...`、`go vet ./httpapi/ ./callapi/`、`go test ./httpapi/ ./callapi/`、`go test ./...` 通过
+
 ### `get_group_member_info` 上游失败恢复中性值兜底（Issue #86，2026-12-29）
 
 `get_group_member_info` 官方接口返回 `400 code:11253`（应用无接口访问权限）时回退 Release015 的中性值兜底 body，`retcode:0/status:"ok"`（不阻断下游框架的消息下发；自 `hotfix/Release016` cherry-pick `2ef0d37`）。

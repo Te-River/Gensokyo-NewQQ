@@ -112,17 +112,17 @@ type ParamsContent struct {
 	Reason               string `json:"reason,omitempty"`                  // 拒绝理由(扩展参数)
 	AddToMemberBlacklist bool   `json:"add_to_member_blacklist,omitempty"` // 是否同时拉黑(扩展参数)
 	// 群聊管理扩展 action 参数
-	NextIndex      int      `json:"next_index,omitempty"`      // 入群申请列表分页游标(旧字段, 官方已改 cursor)
-	Cursor         string   `json:"cursor,omitempty"`          // 分页游标(策略列表/入群申请列表)
-	Limit          int      `json:"limit,omitempty"`           // 单页数量(策略列表/入群申请列表)
-	StrategyID     string   `json:"strategy_id,omitempty"`     // 策略 ID
+	NextIndex      int        `json:"next_index,omitempty"`      // 入群申请列表分页游标(旧字段, 官方已改 cursor)
+	Cursor         string     `json:"cursor,omitempty"`          // 分页游标(策略列表/入群申请列表)
+	Limit          int        `json:"limit,omitempty"`           // 单页数量(策略列表/入群申请列表)
+	StrategyID     string     `json:"strategy_id,omitempty"`     // 策略 ID
 	GroupOpenIDs   StringList `json:"group_openids,omitempty"`   // 关联群 openid 列表
-	GroupIDs       []uint64 `json:"group_ids,omitempty"`       // 关联 QQ 群号列表
-	IsEnable       string   `json:"is_enable,omitempty"`       // 策略启用状态 on/off
-	ExpireAt       string   `json:"expire_at,omitempty"`       // 策略过期时间(RFC3339)
-	Remark         string   `json:"remark,omitempty"`          // 策略备注
-	Op             string   `json:"op,omitempty"`              // 白名单/关联群操作 add/del
-	WhitelistUsers []string `json:"whitelist_users,omitempty"` // 白名单 QQ 号码列表
+	GroupIDs       []uint64   `json:"group_ids,omitempty"`       // 关联 QQ 群号列表
+	IsEnable       string     `json:"is_enable,omitempty"`       // 策略启用状态 on/off
+	ExpireAt       string     `json:"expire_at,omitempty"`       // 策略过期时间(RFC3339)
+	Remark         string     `json:"remark,omitempty"`          // 策略备注
+	Op             string     `json:"op,omitempty"`              // 白名单/关联群操作 add/del
+	WhitelistUsers []string   `json:"whitelist_users,omitempty"` // 白名单 QQ 号码列表
 	// C2C 发送扩展参数
 	SuggestPrompts StringList `json:"suggest_prompt,omitempty"` // 自动建议(文本/Markdown/流式;≤3条,每条≤20字)
 	// 菜单/面板与成员管理扩展 action 参数
@@ -282,6 +282,12 @@ var handlers = make(map[string]HandlerFunc)
 // RegisterHandler registers a new handler for a specific action.
 func RegisterHandler(action string, handler HandlerFunc) {
 	handlers[action] = handler
+}
+
+// HasHandler 报告 action 是否已注册 handler（供传输层做路由前置判断，如 HTTP API 通用分发）。
+func HasHandler(action string) bool {
+	_, ok := handlers[action]
+	return ok
 }
 
 // CallAPIFromDict 处理信息 by calling the 对应的 handler.
