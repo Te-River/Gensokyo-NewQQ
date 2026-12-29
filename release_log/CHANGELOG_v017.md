@@ -296,6 +296,7 @@ WebUI 后端新增 devices/sessions 只读端点与会话断开能力，删除�
 ## ✅ 提交记录
 
 ```
+7634475  feat(httpapi): HTTP API 通用分发——已注册 action 全部可调用（不再 404）
 087828a  fix: get_group_member_info 上游失败回退中性值兜底（Issue #86 临时修复）
 8e3e98b  fix: 纯 [CQ:input_notify] 私聊单回执——新链不再补空正文回执
 807d12a  feat: QQ 官方 API v2 2026-11~12 更新对接（P0 事件迁移 + P1 dto 补齐 + P2 新功能）
