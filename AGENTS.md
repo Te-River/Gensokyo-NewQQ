@@ -14,7 +14,7 @@ This file provides guidance to Qoder (qoder.com) when working with code in this 
 
 ## 🎯 项目简介
 
-Gensokyo-NewQQ 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 标准的 QQ 机器人服务端，将 QQ 官方 API 和 WebSocket 事件转换为 OneBot V11 协议。使用 Go 语言开发（Go 1.26.10）。模块路径：`github.com/hoshinonyaruko/gensokyo`。
+Gensokyo-NewQQ 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 标准的 QQ 机器人服务端，将 QQ 官方 API 和 WebSocket 事件转换为 OneBot V11 协议。使用 Go 语言开发（Go 1.26.12）。模块路径：`github.com/hoshinonyaruko/gensokyo`。
 
 ## 🌐 语言
 
@@ -324,6 +324,7 @@ Handler 签名：`func(client callapi.Client, api openapi.OpenAPI, apiv2 openapi
 | 静态分析 | `go vet ./...` |
 | 运行全部测试 | `go test ./handlers/` |
 | 运行单个测试 | `go test ./handlers/ -run TestFunctionName -v` |
+| 质量门（PR / push main，见 `.github/workflows/quality.yml`） | `go test ./... -shuffle=on -count=1`、`go test -tags=small ./... -count=1`、`go mod verify`、`govulncheck ./...` |
 | 前端（零构建） | 无 npm 步骤——直接编辑 `webui/dist/`（vendored Vue3 ESM），刷新页面即生效 |
 | 构建当前平台（默认） | `.\build.ps1` |
 | 构建指定平台 | `.\build.ps1 linux amd64` |

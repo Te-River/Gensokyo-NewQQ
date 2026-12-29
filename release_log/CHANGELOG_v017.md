@@ -6,6 +6,17 @@
 
 ## ✨ 新功能 / 变更
 
+### QQ 官方 Webhook 的 OneBot 兼容（合并 PR #88，2026-12-29）
+
+QQ 官方事件仅通过 Webhook 投递时可用 `disable_ws: true` 跳过 Gateway WebSocket；事件转发补齐 `msg_idx`、引用正文与 @ 归一。
+
+- **新增**：`disable_ws` 配置（`structs.Settings` / `config` 重启项 / 模板 / 配置表单 / `AGENTS.md` / readme）——`true` 时启动跳过到 QQ 官方 Gateway 的 WebSocket 连接，仍按 `text_intent` 注册事件处理器并保留 Webhook 与 OneBot 反向 WS；`main.go` 提取 `registerTextIntentHandlers`，`shouldStartQQGateway` 门控 Gateway WS 获取与 session manager 启动（`disable_ws` 时仍执行处理器注册、`appRuntime.Set`、webhook 排空、`idmap.StartMigration`）
+- **新增**：`msg_idx` 上报——`OnebotGroupMessage/OnebotGroupMessageS/OnebotPrivateMessage/OnebotPrivateMessageS` 新增 `msg_idx`（`echo.GetRefIdx(data.ID)`），由 `Processor` 三条事件链填充
+- **修改**：`handlers/message_parser.go` 的 `incomingAtRe` 放宽为 `<@!?([^<>\\s]+)>`；新增 `NormalizeForwardedGroupATMention` 仅作用于当前事件副本（不污染全局 `selfAtIDs`）；数组 `reply` 段携带被引用正文，避免引用正文混入当前消息
+- **修改**：`get_group_member_list` 本地已见成员缓存回退时条目带 `source:"local_seen_cache"`
+- **适配**（作者 yJader 于 `9d1232a3` 适配 Pr-Edit）：`main.go` 以 Pr-Edit 启动顺序为底移植门控；`template/config_template.go` 补 `disable_ws` 行；`webui/dist/js/components/config-form.js` GROUPS 补 `disable_ws`；`server/webhook_test.go` 模板替换串对齐 Pr-Edit 模板
+- **测试**：`main_gateway_test.go`、`handlers/get_group_member_list_source_test.go`、`server/webhook_test.go` 等；`go build ./...`、`go vet ./...`、`go test ./...` 通过
+
 ### WebSocket 生命周期统一重构 + 正反向会话统一管理（P0-1，2026-12-28）
 
 `wsclient/ws.go` 整体重写为显式状态机（`connecting/connected/reconnecting/disconnected/failed/closed`），并新增统一会话管理器 `wsclient.Default`（`wsclient/manager.go`）：
@@ -201,6 +212,12 @@ WebUI 后端新增 devices/sessions 只读端点与会话断开能力，删除�
 
 ## 🐛 修复
 
+### 媒体 URL 下载 SSRF 守卫统一（CodeQL go/request-forgery，2026-12-29）
+
+- **修改**：`handlers/send_group_msg.go` 新增 `isLocalUrl(rawURL)`（返回 true 表示公网 http/https 且通过 `isPrivateOrLoopback` 校验；命名对齐 CodeQL `RedirectCheckBarrierGuard` 识别的守卫函数）；`normalizeAndCheckSSRF` 与 `url_video`/`url_videos` 视频链接校验同步改用
+- **修改**：群聊/私聊 `url_image`、`url_images`、`url_record`、`url_records` 共 8 处下载路径先构造 URL 变量（`imageURL`/`recordURL`）经 `if !isLocalUrl(...)` 守卫后再调用 `httpClient.Get`；重定向仍由 `CheckRedirect` 复查 SSRF；`handlers/reply_helpers.go` 复用同一 `httpClient`（移除无重定向守卫的临时 client）
+- **测试**：`handlers/ssrf_guard_test.go` 覆盖回环/私有/链路本地/非法 scheme/公网 IP
+
 ### HTTP API 通用分发：已注册 action 全部可调用（不再 404，2026-12-29）
 
 `http_address` 正向 HTTP API 原先只硬编码 11 个 action（`send_group_msg` / `send_group_msg_raw` / `send_private_msg` / `send_private_msg_sse` / `get_group_list` / `get_friend_list` / `put_interaction` / `delete_msg` / `delete_group_msg` / `get_avatar` / `get_login_info`），其余已注册 action 一律 404（GSK 功能复测：POST `/get_status`、`/get_group_info` 等全 404）。
@@ -270,6 +287,14 @@ WebUI 后端新增 devices/sessions 只读端点与会话断开能力，删除�
 
 ## 📝 工程与文档变更
 
+### Quality Gate 修复与工作流收敛（2026-12-29）
+
+- **修复（gofmt 门禁）**：格式化 `config/config_test.go`、`handlers/markdown_at_leak_test.go`、`handlers/outbound_robustness_test.go`、`internal/infrastructure/config/migrate_surgery_test.go`
+- **修复（shuffle 测试隔离）**：`idmap.CloseDB` 关闭后清空句柄并重置 `newDBOnce`（下次访问可重开）；`config.ResetForTest` / `dblocation.ResetForTest` 与各 `LoadConfig` 测试助手 cleanup；`handlers` 新增 `isolateHandlerIDMap`、join_approval 未映射用例改用无冲突 `group_id`；`webui` 新增 `isolateIDMap` 统一关库清理临时目录，echo 断言不依赖全局空态；`idmap` 自定义目录集成测试在 shuffle 下重置懒开库状态
+- **修复（govulncheck）**：`go.mod` `go` 指令 1.26.10 → 1.26.12（修复标准库 6 项漏洞），`golang.org/x/net` v0.60.0 → v0.64.0（GO-2026-7051），间接依赖 `x/crypto`、`x/sys`、`x/text` 同步升级并 tidy `go.sum`
+- **工作流**：`quality.yml` 的 `push` 触发仅保留 `main`（`Pr-Edit` 由 `pull_request` 事件覆盖，避免同一 commit 双跑）；botgo 测试前尝试启动 `redis-server`，`botgo/sessions/remote/lock` 测试在 Redis 不可达时 Skip
+- **验证**：`go build ./...`、`go vet ./...`、`go test ./... -shuffle=on -count=1`、`go build -tags=small ./...`、`go test -tags=small ./... -count=1`、`go mod verify`、`govulncheck ./...`（No vulnerabilities found）、`botgo` tests（Redis 不可达 Skip）通过
+
 ### 文档与架构说明同步（2026-12-28）
 
 - 新增 [docs/OneBot-V11-能力兼容矩阵.md](../docs/OneBot-V11-能力兼容矩阵.md)（55 个注册 action 的真实实现/模拟回退/明确不支持/平台限制分类与证据）、[docs/Go-Rust契约一致性.md](../docs/Go-Rust契约一致性.md)（共享契约样本位置、schema v2 差异、未验证项如实标注）
@@ -296,6 +321,11 @@ WebUI 后端新增 devices/sessions 只读端点与会话断开能力，删除�
 ## ✅ 提交记录
 
 ```
+741bb2d  fix(ci): 修复 Quality Gate 失败项并收敛触发（gofmt/shuffle/govulncheck/botgo）
+2ff423d  test: 修复 shuffle 下的测试隔离（config/idmap/webui/handlers）
+b15c884  fix(security): 媒体 URL 下载统一 SSRF 守卫（CodeQL request-forgery）
+9d1232a  fix: 适配 Pr-Edit 的 Webhook 启动和构建（PR #88 冲突适配）
+929b24d  fix: 完善 QQ 官方 Webhook 的 OneBot 兼容（PR #88）
 7634475  feat(httpapi): HTTP API 通用分发——已注册 action 全部可调用（不再 404）
 087828a  fix: get_group_member_info 上游失败回退中性值兜底（Issue #86 临时修复）
 8e3e98b  fix: 纯 [CQ:input_notify] 私聊单回执——新链不再补空正文回执
