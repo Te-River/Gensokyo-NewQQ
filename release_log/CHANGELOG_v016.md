@@ -100,6 +100,14 @@ QQ 官方自 2026-11-17 起允许群消息事件的 `msg_id` 直接用于私聊�
 
 ## 🐛 修复
 
+### `get_group_member_info` 上游失败恢复中性值兜底（Issue #86，2026-12-29 临时修复）
+
+`get_group_member_info` 官方接口返回 `400 code:11253`（应用无接口访问权限）时 016 改为 `retcode:1500/status:"failed"`，但 Mirai/Overflow 等下游框架会把该请求失败当成消息事件失败，群消息事件不再下发（Issue #86：Release015 正常、Release016 异常）。
+
+- **修改**：`handlers/get_group_member_info.go` 官方接口失败（如 11253）恢复 Release015 的中性值兜底：`retcode:0/status:"ok"` + 中性 `MemberInfo`（`sex=unknown`、`role=member`、`level=0`，不伪造昵称/名片），并恢复 `buildFallbackMemberInfo`；反查失败仍回 `1400`
+- **影响**：有权限的机器人仍取真实成员信息（不变）；无权限时不再阻断下游消息下发；回执 data 为中性值而非 null
+- **测试**：`handlers/get_group_member_info_test.go` 上游失败用例改判中性值兜底 retcode 0/ok 且回执不含 11253；`go build ./...`、`go vet ./handlers/`、`go test ./...` 通过
+
 ### `get_robot_share_link` 的 action 回执从未发给客户端（2026-11-22）
 
 改前：`handlers/get_robot_share_link.go` 只推伪造 notice 然后 `return "{}", nil`；而分发层（`wsclient/ws.go` 与 `server/wsserver.go` 的 `go callapi.CallAPIFromDict(...)`）丢弃返回值，回执必须由 handler 自己 `client.SendMessage` 发出 —— 客户端只看到 `notice`（`notice_type:"share_link_generated"` + `url`），永远等不到 action 回执。
@@ -451,6 +459,7 @@ C2C 单聊只支持按钮 `permission.type=2`（所有人）：此前的兜底�
 ## ✅ 提交记录
 
 ```
+2ef0d37  fix: get_group_member_info 上游失败回退中性值兜底（Issue #86 临时修复）
 a322b11  fix(handler): markdown 内嵌 keyboard 的 content.rows 形态不再被吞
 17931cf  fix(handler): share_link 补发 action 回执、wakeup 失败回 1500、markdown 解析失败不再误用 md-@
 fb56c66  test(callapi): 反序列化失败回 1400 与 put_interaction 数字 post_type 的回归用例
