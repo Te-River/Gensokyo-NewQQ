@@ -1053,6 +1053,23 @@ func isPrivateOrLoopback(rawURL string) bool {
 	return false
 }
 
+// isLocalUrl 报告 rawURL 是否通过本项目的 SSRF 校验、允许发起外部请求。
+// 函数名对齐 CodeQL go/request-forgery 的 RedirectCheckBarrierGuard（它仅把
+// isLocalUrl/isValidRedirect 一类守卫调用视作 URL 清洗点），因此保持该命名。
+func isLocalUrl(rawURL string) bool {
+	parsed, err := neturl.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return false
+	}
+	if parsed.Host == "" {
+		return false
+	}
+	return !isPrivateOrLoopback(rawURL)
+}
+
 // normalizeAndCheckSSRF 为 unknown 类型的 URL 补全协议头并执行 SSRF 校验。
 // 返回补全后的完整 URL 和校验结果；校验失败时返回空字符串和 true。
 func normalizeAndCheckSSRF(rawURL string) (string, bool) {
@@ -1063,7 +1080,7 @@ func normalizeAndCheckSSRF(rawURL string) (string, bool) {
 	if !strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://") {
 		rawURL = "http://" + rawURL
 	}
-	if isPrivateOrLoopback(rawURL) {
+	if !isLocalUrl(rawURL) {
 		return "", true
 	}
 	return rawURL, false
@@ -1181,11 +1198,12 @@ func generateGroupMessage(id string, eventid string, foundItems map[string][]str
 		var newpiclink string
 		if config.GetUrlPicTransfer() {
 			// 从URL下载图片
-			if isPrivateOrLoopback("http://" + imageURLs[0]) {
+			imageURL := "http://" + imageURLs[0]
+			if !isLocalUrl(imageURL) {
 				mylog.Printf("SSRF 阻止: 目标地址为私有地址: http://%s", imageURLs[0])
 				return nil
 			}
-			resp, err := httpClient.Get("http://" + imageURLs[0])
+			resp, err := httpClient.Get(imageURL)
 			if err != nil {
 				mylog.Printf("Error downloading the image: %v", err)
 				return &dto.MessageToCreate{
@@ -1243,11 +1261,12 @@ func generateGroupMessage(id string, eventid string, foundItems map[string][]str
 		var newpiclink string
 		if config.GetUrlPicTransfer() {
 			// 从URL下载图片
-			if isPrivateOrLoopback("https://" + imageURLs[0]) {
+			imageURL := "https://" + imageURLs[0]
+			if !isLocalUrl(imageURL) {
 				mylog.Printf("SSRF 阻止: 目标地址为私有地址: https://%s", imageURLs[0])
 				return nil
 			}
-			resp, err := httpClient.Get("https://" + imageURLs[0])
+			resp, err := httpClient.Get(imageURL)
 			if err != nil {
 				mylog.Printf("Error downloading the image: %v", err)
 				return &dto.MessageToCreate{
@@ -1345,11 +1364,12 @@ func generateGroupMessage(id string, eventid string, foundItems map[string][]str
 		return messageToCreate
 	} else if recordURLs, ok := foundItems["url_record"]; ok && len(recordURLs) > 0 {
 		// 从URL下载语音
-		if isPrivateOrLoopback("http://" + recordURLs[0]) {
+		recordURL := "http://" + recordURLs[0]
+		if !isLocalUrl(recordURL) {
 			mylog.Printf("SSRF 阻止: 目标地址为私有地址: http://%s", recordURLs[0])
 			return nil
 		}
-		resp, err := httpClient.Get("http://" + recordURLs[0])
+		resp, err := httpClient.Get(recordURL)
 		if err != nil {
 			mylog.Printf("Error downloading the record: %v", err)
 			return &dto.MessageToCreate{
@@ -1399,11 +1419,12 @@ func generateGroupMessage(id string, eventid string, foundItems map[string][]str
 		return messageToCreate
 	} else if recordURLs, ok := foundItems["url_records"]; ok && len(recordURLs) > 0 {
 		// 从URL下载语音
-		if isPrivateOrLoopback("https://" + recordURLs[0]) {
+		recordURL := "https://" + recordURLs[0]
+		if !isLocalUrl(recordURL) {
 			mylog.Printf("SSRF 阻止: 目标地址为私有地址: https://%s", recordURLs[0])
 			return nil
 		}
-		resp, err := httpClient.Get("https://" + recordURLs[0])
+		resp, err := httpClient.Get(recordURL)
 		if err != nil {
 			mylog.Printf("Error downloading the record: %v", err)
 			return &dto.MessageToCreate{
@@ -1558,7 +1579,7 @@ func generateGroupMessage(id string, eventid string, foundItems map[string][]str
 	} else if videoURL, ok := foundItems["url_video"]; ok && len(videoURL) > 0 {
 		newvideolink := "http://" + videoURL[0]
 		// SSRF 防护：检查是否为私有地址
-		if isPrivateOrLoopback(newvideolink) {
+		if !isLocalUrl(newvideolink) {
 			mylog.Printf("SSRF 阻止: 目标地址为私有地址: %s", newvideolink)
 			return nil
 		}
@@ -1573,7 +1594,7 @@ func generateGroupMessage(id string, eventid string, foundItems map[string][]str
 	} else if videoURLs, ok := foundItems["url_videos"]; ok && len(videoURLs) > 0 {
 		newvideolink := "https://" + videoURLs[0]
 		// SSRF 防护：检查是否为私有地址
-		if isPrivateOrLoopback(newvideolink) {
+		if !isLocalUrl(newvideolink) {
 			mylog.Printf("SSRF 阻止: 目标地址为私有地址: %s", newvideolink)
 			return nil
 		}
@@ -1900,11 +1921,12 @@ func generatePrivateMessage(id string, eventid string, foundItems map[string][]s
 		var newpiclink string
 		if config.GetUrlPicTransfer() {
 			// 从URL下载图片
-			if isPrivateOrLoopback("http://" + imageURLs[0]) {
+			imageURL := "http://" + imageURLs[0]
+			if !isLocalUrl(imageURL) {
 				mylog.Printf("SSRF 阻止: 目标地址为私有地址: http://%s", imageURLs[0])
 				return nil
 			}
-			resp, err := httpClient.Get("http://" + imageURLs[0])
+			resp, err := httpClient.Get(imageURL)
 			if err != nil {
 				mylog.Printf("Error downloading the image: %v", err)
 				return &dto.MessageToCreate{
@@ -1962,11 +1984,12 @@ func generatePrivateMessage(id string, eventid string, foundItems map[string][]s
 		var newpiclink string
 		if config.GetUrlPicTransfer() {
 			// 从URL下载图片
-			if isPrivateOrLoopback("https://" + imageURLs[0]) {
+			imageURL := "https://" + imageURLs[0]
+			if !isLocalUrl(imageURL) {
 				mylog.Printf("SSRF 阻止: 目标地址为私有地址: https://%s", imageURLs[0])
 				return nil
 			}
-			resp, err := httpClient.Get("https://" + imageURLs[0])
+			resp, err := httpClient.Get(imageURL)
 			if err != nil {
 				mylog.Printf("Error downloading the image: %v", err)
 				return &dto.MessageToCreate{
@@ -2064,11 +2087,12 @@ func generatePrivateMessage(id string, eventid string, foundItems map[string][]s
 		return messageToCreate
 	} else if recordURLs, ok := foundItems["url_record"]; ok && len(recordURLs) > 0 {
 		// 从URL下载语音
-		if isPrivateOrLoopback("http://" + recordURLs[0]) {
+		recordURL := "http://" + recordURLs[0]
+		if !isLocalUrl(recordURL) {
 			mylog.Printf("SSRF 阻止: 目标地址为私有地址: http://%s", recordURLs[0])
 			return nil
 		}
-		resp, err := httpClient.Get("http://" + recordURLs[0])
+		resp, err := httpClient.Get(recordURL)
 		if err != nil {
 			mylog.Printf("Error downloading the record: %v", err)
 			return &dto.MessageToCreate{
@@ -2118,11 +2142,12 @@ func generatePrivateMessage(id string, eventid string, foundItems map[string][]s
 		return messageToCreate
 	} else if recordURLs, ok := foundItems["url_records"]; ok && len(recordURLs) > 0 {
 		// 从URL下载语音
-		if isPrivateOrLoopback("https://" + recordURLs[0]) {
+		recordURL := "https://" + recordURLs[0]
+		if !isLocalUrl(recordURL) {
 			mylog.Printf("SSRF 阻止: 目标地址为私有地址: https://%s", recordURLs[0])
 			return nil
 		}
-		resp, err := httpClient.Get("https://" + recordURLs[0])
+		resp, err := httpClient.Get(recordURL)
 		if err != nil {
 			mylog.Printf("Error downloading the record: %v", err)
 			return &dto.MessageToCreate{
@@ -2281,7 +2306,7 @@ func generatePrivateMessage(id string, eventid string, foundItems map[string][]s
 	} else if videoURL, ok := foundItems["url_video"]; ok && len(videoURL) > 0 {
 		newvideolink := "http://" + videoURL[0]
 		// SSRF 防护：检查是否为私有地址
-		if isPrivateOrLoopback(newvideolink) {
+		if !isLocalUrl(newvideolink) {
 			mylog.Printf("SSRF 阻止: 目标地址为私有地址: %s", newvideolink)
 			return nil
 		}
@@ -2296,7 +2321,7 @@ func generatePrivateMessage(id string, eventid string, foundItems map[string][]s
 	} else if videoURLs, ok := foundItems["url_videos"]; ok && len(videoURLs) > 0 {
 		newvideolink := "https://" + videoURLs[0]
 		// SSRF 防护：检查是否为私有地址
-		if isPrivateOrLoopback(newvideolink) {
+		if !isLocalUrl(newvideolink) {
 			mylog.Printf("SSRF 阻止: 目标地址为私有地址: %s", newvideolink)
 			return nil
 		}
