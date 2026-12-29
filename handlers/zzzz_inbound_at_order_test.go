@@ -1,4 +1,4 @@
-﻿package handlers
+package handlers
 
 // 入站 @ 转换保位回归网：真实环境暴露的"前移/丢失"问题。
 //
@@ -66,6 +66,7 @@ func atLoadConfig(t *testing.T, removeAt, convertOtherAt bool) {
 	if _, err := config.LoadConfig(path, false); err != nil {
 		t.Fatalf("加载测试配置失败: %v", err)
 	}
+	t.Cleanup(config.ResetForTest)
 }
 
 // atSenderVID / atOther1VID 预置映射后实际分配到的虚拟 ID（动态读取）。

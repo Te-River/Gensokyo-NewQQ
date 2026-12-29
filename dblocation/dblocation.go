@@ -282,6 +282,15 @@ func verifyBbolt(path string) error {
 	return db.Close()
 }
 
+// ResetForTest 清除自定义数据库位置状态，供启用过 custom_db_path 的测试在清理阶段
+// 恢复默认工作目录行为（避免影响同进程后续测试）。
+func ResetForTest() {
+	mu.Lock()
+	enabled = false
+	baseDir = ""
+	mu.Unlock()
+}
+
 // Resolve 返回数据库文件的实际打开路径,idmap 族所有运行时打开点必须经由此函数取路径:
 // 开关关闭或未 Setup 时原样返回文件名(相对工作目录,与历史行为完全一致);
 // 开启后返回解析目录下的绝对路径。

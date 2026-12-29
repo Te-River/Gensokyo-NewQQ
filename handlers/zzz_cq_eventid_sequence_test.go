@@ -59,6 +59,7 @@ func seqLoadConfig(t *testing.T, mode string) {
 	if _, err := config.LoadConfig(path, false); err != nil {
 		t.Fatalf("加载测试配置失败: %v", err)
 	}
+	t.Cleanup(config.ResetForTest)
 }
 
 // seqSend 在已由调用方 seqLoadConfig 装载配置的前提下，跑一次 send_group_msg，

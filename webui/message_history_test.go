@@ -49,7 +49,7 @@ func historyItems(t *testing.T, m map[string]any) ([]map[string]any, int) {
 // 联系人隔离、未知联系人空数组、关库重开后记录仍在。
 func TestMessageHistoryWriteReadAndPersist(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	t.Chdir(t.TempDir())
+	isolateIDMap(t)
 
 	InitializeMessageHistoryDB()
 	closed := false
@@ -139,7 +139,7 @@ func TestMessageHistoryWriteReadAndPersist(t *testing.T) {
 // 默认 limit 100、>200 静默 clamp、limit 取最近 N 条且 ts 升序、total 为环内总数。
 func TestMessageHistoryRingCapAndLimit(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	t.Chdir(t.TempDir())
+	isolateIDMap(t)
 	InitializeMessageHistoryDB()
 	t.Cleanup(CloseMessageHistoryDB)
 
@@ -216,7 +216,7 @@ func TestMessageHistoryRingCapAndLimit(t *testing.T) {
 // TestMessageHistoryValidationAndUnavailable 覆盖 400 校验分支与库未初始化 503。
 func TestMessageHistoryValidationAndUnavailable(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	t.Chdir(t.TempDir())
+	isolateIDMap(t)
 	InitializeMessageHistoryDB()
 	t.Cleanup(CloseMessageHistoryDB)
 
@@ -269,7 +269,7 @@ func TestMessageHistoryValidationAndUnavailable(t *testing.T) {
 // 纯数字虚拟 ID 查询经 idmap 反查后命中同一会话（与 POST messages 同口径）。
 func TestMessageHistoryVirtualIDQuery(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	chdirIsolatedDir(t) // idmap 惰性开库 bbolt 锁持有至进程退出，不能用 t.TempDir 自动清理
+	isolateIDMap(t)
 	InitializeMessageHistoryDB()
 	t.Cleanup(CloseMessageHistoryDB)
 
@@ -302,7 +302,7 @@ func TestMessageHistoryVirtualIDQuery(t *testing.T) {
 // 合法 cookie → 进入 HandleMessageHistory 回 200。
 func TestMessageHistoryAuth(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	t.Chdir(t.TempDir())
+	isolateIDMap(t)
 	InitializeMessageHistoryDB()
 	t.Cleanup(CloseMessageHistoryDB)
 	InitializeDB()

@@ -582,7 +582,7 @@ func TestHandleSessionReconnect(t *testing.T) {
 // 外加 PATCH config 合法 200 / 非法 400 且文件未变。
 func TestFullApiChain(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	t.Chdir(t.TempDir())
+	isolateIDMap(t)
 	InitializeDB()
 	t.Cleanup(CloseDB)
 

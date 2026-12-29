@@ -14,6 +14,7 @@ import (
 
 // TestSendC2CResponseEchoesVirtualUserID 虚拟号入参两次调用都原样回显，且 idmap 不新增行。
 func TestSendC2CResponseEchoesVirtualUserID(t *testing.T) {
+	isolateHandlerIDMap(t)
 	const virtualUserID = "610636458"
 	client := &contractTestClient{}
 	msg := callapi.ActionMessage{

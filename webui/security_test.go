@@ -39,7 +39,7 @@ func newWebuiTestRouter(apiV2 func() openapi.OpenAPI) *gin.Engine {
 
 func initCookieDBForTest(t *testing.T) {
 	t.Helper()
-	t.Chdir(t.TempDir())
+	isolateIDMap(t)
 	InitializeDB()
 	t.Cleanup(func() {
 		CloseDB()
@@ -597,6 +597,7 @@ func TestMessageRateLimit(t *testing.T) {
 	nowFunc = func() time.Time { return now }
 
 	gin.SetMode(gin.TestMode)
+	isolateIDMap(t)
 	mock := &mockMessagesOpenAPI{msgID: "mock-id"}
 	send := func() *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()

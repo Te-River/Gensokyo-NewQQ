@@ -29,6 +29,7 @@ func seamLoadConfig(t *testing.T) {
 	if _, err := config.LoadConfig(path, false); err != nil {
 		t.Fatalf("加载测试配置失败: %v", err)
 	}
+	t.Cleanup(config.ResetForTest)
 }
 
 // fakeMediaSvc 记录 Prepare 调用次数并返回固定产物。

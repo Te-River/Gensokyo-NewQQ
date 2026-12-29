@@ -1041,10 +1041,12 @@ func cleanExpiredMsgIDs() {
 
 func closeNewDBs() {
 	if identityDB != nil {
-		identityDB.Close()
+		_ = identityDB.Close()
+		identityDB = nil
 	}
 	if msgDB != nil {
-		msgDB.Close()
+		_ = msgDB.Close()
+		msgDB = nil
 	}
 }
 

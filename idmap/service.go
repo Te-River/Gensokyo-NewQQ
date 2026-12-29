@@ -318,6 +318,8 @@ func CloseDB() {
 		_ = db.Close()
 	}
 	closeNewDBs()
+	// 允许下一次访问重新打开新库（测试隔离/显式关闭后复用）。
+	newDBOnce = sync.Once{}
 }
 
 func GenerateRowID(id string, length int) (int64, error) {

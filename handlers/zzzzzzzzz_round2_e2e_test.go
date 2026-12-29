@@ -321,6 +321,7 @@ func round2LoadConfigNoRetMsg(t *testing.T) {
 	if _, err := config.LoadConfig(path, false); err != nil {
 		t.Fatalf("加载测试配置失败: %v", err)
 	}
+	t.Cleanup(config.ResetForTest)
 }
 
 // TestM3GroupLatestBotMsgRecordedWhenNoRetMsg 钉死 M3 边界：

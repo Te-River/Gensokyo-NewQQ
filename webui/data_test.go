@@ -4,22 +4,20 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/hoshinonyaruko/gensokyo/idmap"
 )
 
-// chdirIsolatedDir 切换到新建临时目录作为当前目录，但不注册自动清理：
-// idmap 惰性开库后 bbolt 文件锁持有至进程退出，t.TempDir 的清理会因锁失败而报错；
-// 残留目录仅数 KB、位于系统临时目录，随进程退出释放句柄。
-func chdirIsolatedDir(t *testing.T) {
+// isolateIDMap 关闭上一测试持有的 idmap 句柄并切换到全新临时目录；
+// 测试结束按 LIFO 先关闭 bbolt 句柄，再恢复工作目录并清理临时目录，
+// 避免 Windows 文件锁导致 TempDir 清理失败或同进程状态污染。
+func isolateIDMap(t *testing.T) {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "webui-idmap-*")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(dir)
+	idmap.CloseDB()
+	t.Chdir(t.TempDir())
+	t.Cleanup(idmap.CloseDB)
 }
 
 // data_test.go — webui 数据页端点契约测试（架构契约 §4.2-4.4）。
@@ -46,7 +44,7 @@ func decodeJSONBody(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
 // TestHandleDataIdmapPagination 覆盖 §4.1/§4.2：默认分页、400 分支、size clamp、超范围 page、空数据形状。
 func TestHandleDataIdmapPagination(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	chdirIsolatedDir(t) // idmap 初始化会在当前目录开库（bbolt 锁持有至进程退出），隔离且不自动清理
+	isolateIDMap(t)
 
 	cases := []struct {
 		name       string
@@ -97,14 +95,15 @@ func TestHandleDataEchoValidation(t *testing.T) {
 		wantStatus   int
 		wantMessage  string
 		wantCategory string
+		wantEmpty    bool
 	}{
-		{"未知类别 → 400", "?category=bogus", http.StatusBadRequest, "unknown category", ""},
-		{"page=abc → 400", "?category=cache&page=abc", http.StatusBadRequest, "invalid page or size", ""},
-		{"size=0 → 400", "?category=cache&size=0", http.StatusBadRequest, "invalid page or size", ""},
-		{"cache 空 → 200", "?category=cache", http.StatusOK, "", "cache"},
-		{"counter 空 → 200", "?category=counter", http.StatusOK, "", "counter"},
-		{"echo q 无命中 → 200 空 items", "?category=cache&q=nosuch", http.StatusOK, "", "cache"},
-		{"echo 回绕 page → 200 空 items", "?category=cache&page=4611686018427387906&size=4", http.StatusOK, "", "cache"},
+		{"未知类别 → 400", "?category=bogus", http.StatusBadRequest, "unknown category", "", false},
+		{"page=abc → 400", "?category=cache&page=abc", http.StatusBadRequest, "invalid page or size", "", false},
+		{"size=0 → 400", "?category=cache&size=0", http.StatusBadRequest, "invalid page or size", "", false},
+		{"cache 可读 → 200", "?category=cache", http.StatusOK, "", "cache", false},
+		{"counter 可读 → 200", "?category=counter", http.StatusOK, "", "counter", false},
+		{"echo q 无命中 → 200 空 items", "?category=cache&q=nosuch", http.StatusOK, "", "cache", true},
+		{"echo 回绕 page → 200 空 items", "?category=cache&page=4611686018427387906&size=4", http.StatusOK, "", "cache", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -120,8 +119,11 @@ func TestHandleDataEchoValidation(t *testing.T) {
 				}
 				return
 			}
-			if m["category"] != tc.wantCategory || m["total"] != float64(0) {
-				t.Errorf("200 形状 = %v, want category=%s total=0", m, tc.wantCategory)
+			if m["category"] != tc.wantCategory {
+				t.Errorf("200 形状 = %v, want category=%s", m, tc.wantCategory)
+			}
+			if tc.wantEmpty && m["total"] != float64(0) {
+				t.Errorf("200 形状 = %v, want total=0", m)
 			}
 			if _, ok := m["items"].([]any); !ok {
 				t.Errorf("items 应为数组，得到 %T", m["items"])

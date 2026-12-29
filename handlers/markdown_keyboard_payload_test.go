@@ -23,6 +23,7 @@ func mdKeyboardPayload(userID string) string {
 // keyboard 形如 {"content":{"rows":[...]}} 时，keyboard 曾被解析成空 content
 // （出站 {"keyboard":{"content":{}}}，群里看不到按钮）。
 func TestParseMarkdownFromMessageEmbeddedKeyboardRows(t *testing.T) {
+	isolateHandlerIDMap(t)
 	payload := mdKeyboardPayload("610636458")
 	md, kb := parseMarkdownFromMessage(base64.StdEncoding.EncodeToString([]byte(payload)))
 

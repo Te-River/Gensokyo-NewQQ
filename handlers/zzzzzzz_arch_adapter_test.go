@@ -35,6 +35,7 @@ func adapterLoadConfig(t *testing.T) {
 	if _, err := config.LoadConfig(path, false); err != nil {
 		t.Fatalf("加载测试配置失败: %v", err)
 	}
+	t.Cleanup(config.ResetForTest)
 }
 
 // adapterTestClient 记录回执 payload。

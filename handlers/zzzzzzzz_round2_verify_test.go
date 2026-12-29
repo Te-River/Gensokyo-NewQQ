@@ -160,6 +160,7 @@ func round2LoadConfigLazy(t *testing.T) {
 	if _, err := config.LoadConfig(path, false); err != nil {
 		t.Fatalf("加载测试配置失败: %v", err)
 	}
+	t.Cleanup(config.ResetForTest)
 }
 
 // TestM1ResolveGroupContextUsesVirtualIDForLazyPool 钉死 M1/P3 核心：

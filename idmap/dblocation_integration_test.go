@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"go.etcd.io/bbolt"
@@ -40,15 +41,17 @@ func TestInitializeDBCustomLocation(t *testing.T) {
 		t.Fatalf("加载配置失败: %v", err)
 	}
 
-	// 保存并恢复进程级全局态,避免影响同包其他用例
-	origDB, origIdentity, origMsg := db, identityDB, msgDB
+	// 独立于测试顺序：先关闭/重置前面用例的懒开库状态，让 InitializeDB 在目标目录重新打开。
+	CloseDB()
 	t.Cleanup(func() {
 		for _, h := range []*bbolt.DB{db, identityDB, msgDB} {
 			if h != nil {
 				h.Close()
 			}
 		}
-		db, identityDB, msgDB = origDB, origIdentity, origMsg
+		db, identityDB, msgDB = nil, nil, nil
+		newDBOnce = sync.Once{}
+		dblocation.ResetForTest()
 	})
 
 	dblocation.Setup()

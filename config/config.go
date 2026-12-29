@@ -66,6 +66,13 @@ var restartRequiredFields = []string{
 	"CustomDbEnabled", "CustomDbPath",
 }
 
+// ResetForTest 清除全局配置单例，供测试在清理阶段恢复未初始化状态（避免污染后续用例）。
+func ResetForTest() {
+	mu.Lock()
+	instance = nil
+	mu.Unlock()
+}
+
 // LoadConfig 从文件中加载配置并初始化单例配置
 func LoadConfig(path string, fastload bool) (*Config, error) {
 	mu.Lock()

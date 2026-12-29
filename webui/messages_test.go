@@ -77,7 +77,7 @@ func TestMessagesNilAPIV2(t *testing.T) {
 // content 空 / content 超 2000 runes；且校验失败不得触达发送。
 func TestMessagesValidation400(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	t.Chdir(t.TempDir())
+	isolateIDMap(t)
 
 	cases := []struct{ name, body string }{
 		{"非法 JSON", `{`},
@@ -111,7 +111,7 @@ func TestMessagesValidation400(t *testing.T) {
 // TestMessagesC2CSuccess 覆盖 §4.6 200：c2c 成功 + 非数字 target 直通 OpenID + 消息形状。
 func TestMessagesC2CSuccess(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	t.Chdir(t.TempDir())
+	isolateIDMap(t)
 
 	mock := &mockMessagesOpenAPI{msgID: "mock-msg-id"}
 	c, w := newMessageRequest(`{"target_type":"c2c","target":"oUserOpenID123","content":"hello"}`)
@@ -146,7 +146,7 @@ func TestMessagesC2CSuccess(t *testing.T) {
 // TestMessagesGroupSuccess 覆盖 §4.6 200：group 成功路径。
 func TestMessagesGroupSuccess(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	t.Chdir(t.TempDir())
+	isolateIDMap(t)
 
 	mock := &mockMessagesOpenAPI{msgID: "group-msg-id"}
 	c, w := newMessageRequest(`{"target_type":"group","target":"groupOpenID456","content":"hi group"}`)
@@ -166,7 +166,7 @@ func TestMessagesGroupSuccess(t *testing.T) {
 // TestMessagesQQError502 覆盖 §4.6 502：QQ API 失败（含 22009 频控）→ FormatQQError 文案带上游错误码。
 func TestMessagesQQError502(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	t.Chdir(t.TempDir())
+	isolateIDMap(t)
 
 	mock := &mockMessagesOpenAPI{err: errors.New(`PostC2CMessage failed: {"code":22009,"message":"触发频控"}`)}
 	c, w := newMessageRequest(`{"target_type":"c2c","target":"oUser","content":"hi"}`)
@@ -189,7 +189,7 @@ func TestMessagesQQError502(t *testing.T) {
 // → 直通当 OpenID 发送（虚拟 ID 与原始 OpenID 双兼容）。
 func TestMessagesNumericTargetPassthrough(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	chdirIsolatedDir(t) // RetrieveRowByIDv2 → newDBLookup 自惰性开库，隔离且不自动清理（bbolt 锁）
+	isolateIDMap(t) // RetrieveRowByIDv2 → newDBLookup 自惰性开库，隔离且测试结束自动关库
 
 	mock := &mockMessagesOpenAPI{msgID: "mock-msg-id"}
 	c, w := newMessageRequest(`{"target_type":"c2c","target":"100001","content":"hi"}`)
@@ -207,7 +207,7 @@ func TestMessagesNumericTargetPassthrough(t *testing.T) {
 // [CQ:at,qq=all] 不得被渲染为 @全体 tag / 被剥离，正文其余部分原样保留。
 func TestMessagesPlainTextCQAtNotParsed(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	t.Chdir(t.TempDir())
+	isolateIDMap(t)
 	resetRateLimitersForTest()
 	t.Cleanup(resetRateLimitersForTest)
 

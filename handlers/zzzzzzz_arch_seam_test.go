@@ -31,6 +31,7 @@ func archLoadConfig(t *testing.T) {
 	if _, err := config.LoadConfig(path, false); err != nil {
 		t.Fatalf("加载测试配置失败: %v", err)
 	}
+	t.Cleanup(config.ResetForTest)
 }
 
 // TestStateSeamInjectedAndReadable 验证 D 包衔接处：注入后 getter 可读回且仓储可用。

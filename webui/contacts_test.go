@@ -13,16 +13,15 @@ import (
 //
 // 数据源口径：ids 身份桶群/用户共用，users 为 ListAllIdentities 全量导出（不过滤）；
 // groups 由 ListAllGroups 按 config 桶 <id>:type=group 标记解析（WriteConfig 可播种标记，
-// 与 /get_group_list 同键形）。idmap 库句柄进程级惰性开（newDBOnce）+ bbolt 锁持有至进程
-// 退出，本文件测试按声明顺序串行执行（禁用 t.Parallel）；上限用例播种 501 条、断言后逐条
-// 清理（ForceUnbindID/DeleteConfig，幂等）并复验空库，保证其后 data_test.go 的 total=0
-// 断言不被污染。
+// 与 /get_group_list 同键形）。测试经 isolateIDMap 为每个用例关闭旧句柄并切换独立临时目录
+// （bbolt 锁随 t.Cleanup 关闭释放），串行执行（禁用 t.Parallel）；上限用例播种 501 条、
+// 断言后逐条清理（ForceUnbindID/DeleteConfig，幂等）并复验空库。
 // 503 分支在 webui 包内不可构造：idmap 句柄包私有、开库失败为进程级 fail-fast
 // （mylog.Fatalf→os.Exit），仅 View 事务错误可触发——分支实现与 data.go 同款，靠评审覆盖。
 
 func TestHandleContactsEmptyShape(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	chdirIsolatedDir(t) // 首次 idmap 调用在隔离目录触发惰性开库
+	isolateIDMap(t)
 
 	c, w := newDataRequest(http.MethodGet, "/webui/api/1/contacts")
 	HandleContacts(c)
@@ -42,7 +41,7 @@ func TestHandleContactsEmptyShape(t *testing.T) {
 
 func TestHandleContactsLimit(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	// 不 chdir：复用上一用例已开的库（同进程 newDBOnce）
+	isolateIDMap(t)
 
 	const total = contactsLimit + 1
 	openIDs := make([]string, total)
