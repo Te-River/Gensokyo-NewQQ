@@ -118,7 +118,7 @@ func TestComposeWebUIURLLocalHost(t *testing.T) {
 
 	mu.Lock()
 	instance = &Config{Settings: structs.Settings{
-		Server_dir:  "<YOUR_SERVER_DIR>",
+		Server_dir: "<YOUR_SERVER_DIR>",
 		Port:       "15630",
 		BackupPort: "5200",
 	}}

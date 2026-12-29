@@ -21,6 +21,12 @@ func TestLock_Lock(t *testing.T) {
 	expire := 4 * time.Second
 	ctx := context.Background()
 
+	if err := conn.Ping(ctx).Err(); err != nil {
+		_ = conn.Close()
+		t.Skipf("redis 不可用（localhost:6379）: %v", err)
+	}
+	defer conn.Close()
+
 	lock := New(key, value, conn)
 
 	t.Run("lock", func(t *testing.T) {

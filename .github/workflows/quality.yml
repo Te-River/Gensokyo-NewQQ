@@ -6,8 +6,10 @@ name: Quality Gate
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  # Pr-Edit 的每次推送都会触发上面的 pull_request 事件（单一 PR 收敛，PR #84）；
+  # push 只保留 main，避免同一 commit 出现 push + pull_request 两套重复跑批。
   push:
-    branches: [main, Pr-Edit]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -81,7 +83,10 @@ jobs:
 
       - name: botgo module tests
         working-directory: botgo
-        run: go test ./... -count=1
+        run: |
+          # lock 包测试依赖 localhost:6379；runner 有 redis 就启动，没有则测试自行 skip
+          redis-cli ping >/dev/null 2>&1 || redis-server --daemonize yes || true
+          go test ./... -count=1
 
   static:
     name: Static checks (gofmt on changed files / staticcheck advisory)
