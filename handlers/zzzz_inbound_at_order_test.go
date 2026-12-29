@@ -382,4 +382,47 @@ func TestInboundAtOrderPreserved(t *testing.T) {
 		atAssertSegs(t, gotArr, wantArr)
 		atAssertConsistency(t, gotStr, gotArr)
 	})
+
+	t.Run("⑨_官方WebHook转发_非十六进制bot_OpenID被剥离", func(t *testing.T) {
+		atBeginSubtest(t)
+		atLoadConfig(t, true, true)
+		botOpenID := "bot_member_openid"
+		content := "<@!" + botOpenID + "> hello"
+		mentions := []dto.GroupMentionsUser{{ID: "bot_id", Bot: true, IsYou: true}}
+		want := "hello"
+
+		original := atATData(content, mentions)
+		textData := NormalizeForwardedGroupATMention(original, true)
+		if len(original.Mentions) != 1 || len(textData.Mentions) != 2 {
+			t.Fatal("Webhook @ 别名应只加入当前事件的副本")
+		}
+		gotText := RevertTransformedText(textData, "group", nil, nil, 100, 200, false)
+		if gotText != want || strings.Contains(gotText, botOpenID) {
+			t.Fatalf("转发的机器人 @ 应被剥离: got %q, want %q", gotText, want)
+		}
+		arrayData := NormalizeForwardedGroupATMention(atATData(content, mentions), true)
+		gotArray := ConvertToSegmentedMessage(arrayData)
+		if len(gotArray) != 1 {
+			t.Fatalf("数组消息应只包含清理后的正文: %#v", gotArray)
+		}
+		data, ok := gotArray[0]["data"].(map[string]interface{})
+		if !ok || data["text"] != want || strings.Contains(fmt.Sprint(gotArray), botOpenID) {
+			t.Fatalf("数组消息泄露了原始 OpenID: %#v", gotArray)
+		}
+		for _, event := range []*dto.WSGroupATMessageData{
+			atATData("<@!ordinary_member> <@!bot_id> hello", mentions),
+			atATData("hello <@!"+botOpenID+">", mentions),
+			atATData("<@!ordinary_member> hello", append(mentions, dto.GroupMentionsUser{ID: "ordinary_member"})),
+			atATData("<@!ordinary_member> hello", []dto.GroupMentionsUser{
+				{ID: "bot_id", IsYou: true, MemberOpenID: "another_confirmed_self_id"},
+			}),
+		} {
+			if NormalizeForwardedGroupATMention(event, true) != event {
+				t.Fatalf("不应将其他成员或非前缀 @ 重新标记为机器人: %q", event.Content)
+			}
+		}
+		if NormalizeForwardedGroupATMention(original, false) != original {
+			t.Fatal("默认 Gateway WS 模式应保留未确认的 @ 文本")
+		}
+	})
 }

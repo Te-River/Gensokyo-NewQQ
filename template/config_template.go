@@ -21,6 +21,7 @@ settings:
   shard_count: 1                                        # 分片数量，默认 1
   shard_id: 0                                           # 当前分片 id，默认从 0 开始，详见 https://bot.q.qq.com/wiki/develop/api/gateway/reference.html
   shard_num: 1                                          # 接口调用超过频率限制时的分片数；gsk 会连接 n 个分片处理信息，n 为所配置的值，与 shard_count/shard_id 互不相干
+  disable_ws: false                                    # 仅通过 QQ 官方 Webhook 收事件时设为 true，修改后需重启
 
   # 事件订阅
   text_intent:                                          # 按公域/私域选择 intent，错误的 intent 将连接失败

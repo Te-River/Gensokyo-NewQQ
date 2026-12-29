@@ -111,6 +111,7 @@ func (p *Processors) ProcessGroupMessage(data *dto.WSGroupATMessageData) error {
 			handlers.RememberSelfAtID(mention.ID)
 		}
 	}
+	data = handlers.NormalizeForwardedGroupATMention(data, p.Settings.DisableWS)
 
 	var messageText string
 	GetDisableErrorChan := config.GetDisableErrorChan()
@@ -243,6 +244,7 @@ func (p *Processors) ProcessGroupMessage(data *dto.WSGroupATMessageData) error {
 		    groupMsg.RealGroupID = data.GroupID
 		    groupMsg.RealUserID = data.Author.ID
 		    groupMsg.Avatar, _ = GenerateAvatarURLV2(data.Author.ID)
+		    groupMsg.MsgIdx = echo.GetRefIdx(data.ID)
 		   }
 		   groupMsg.IsFullGroupMessage = false
 		groupMsg.UnionGroupOpenID = data.UnionGroupOpenID
@@ -334,6 +336,7 @@ func (p *Processors) ProcessGroupMessage(data *dto.WSGroupATMessageData) error {
 		    groupMsgS.RealGroupID = data.GroupID
 		    groupMsgS.RealUserID = data.Author.ID
 		    groupMsgS.Avatar, _ = GenerateAvatarURLV2(data.Author.ID)
+		    groupMsgS.MsgIdx = echo.GetRefIdx(data.ID)
 		   }
 		   groupMsgS.IsFullGroupMessage = false
 		groupMsgS.UnionGroupOpenID = data.UnionGroupOpenID

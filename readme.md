@@ -398,6 +398,7 @@ settings:
 
   #── 连接方式（至少启用一种）──────────────────────────
   ws_address: ["ws://127.0.0.1:8080/onebot/v11/ws"]  # 反向 WS
+  disable_ws: false                                    # 只通过 QQ 官方 Webhook 收事件时设为 true
   enable_ws_server: true                               # 正向 WS
   ws_server_token: "12345"                             # 正向 WS token
   http_address: "0.0.0.0:5700"                         # HTTP API

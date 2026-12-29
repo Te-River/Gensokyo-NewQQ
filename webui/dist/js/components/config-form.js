@@ -61,6 +61,7 @@ const GROUPS = [
       { key: 'shard_count', label: '分片数量', type: 'number' },
       { key: 'shard_id', label: '当前分片 ID', type: 'number', hint: '从 0 开始' },
       { key: 'shard_num', label: '并发分片数', type: 'number', hint: '触发频率限制时同时连的分片数，和 shard_count / shard_id 无关' },
+      { key: 'disable_ws', label: '仅通过 Webhook 接收 QQ 事件', type: 'bool', hint: '跳过 QQ Gateway WebSocket，修改后需重启' },
       { key: 'idmap_isolation', label: 'ID 映射按 UIN 隔离', type: 'bool', hint: '多个 Bot 共用一个数据库时打开，key 会加 UIN 前缀' },
       { key: 'idmap_legacy_compat', label: '兼容旧版 ID 映射', type: 'bool', hint: '同时写一份旧格式 key，方便和官方 Gensokyo 共用数据库' },
       { key: 'op_userid_type', label: '下游 ID 类型', type: 'select', options: OP_USERID_OPTIONS },

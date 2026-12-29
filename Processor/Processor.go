@@ -122,6 +122,7 @@ type Sender struct {
 type OnebotGroupMessage struct {
 	RawMessage      string      `json:"raw_message"`
 	MessageID       int         `json:"message_id"`
+	MsgIdx          string      `json:"msg_idx,omitempty"`
 	GroupID         int64       `json:"group_id"` // Can be either string or int depending on p.Settings.CompleteFields
 	MessageType     string      `json:"message_type"`
 	PostType        string      `json:"post_type"`
@@ -148,6 +149,7 @@ type OnebotGroupMessage struct {
 		 type OnebotGroupMessageS struct {
 		RawMessage      string      `json:"raw_message"`
 		MessageID       string      `json:"message_id"`
+		MsgIdx          string      `json:"msg_idx,omitempty"`
 		GroupID         string      `json:"group_id"` // Can be either string or int depending on p.Settings.CompleteFields
 		MessageType     string      `json:"message_type"`
 		PostType        string      `json:"post_type"`
@@ -176,6 +178,7 @@ type OnebotGroupMessage struct {
 type OnebotPrivateMessage struct {
 		RawMessage      string        `json:"raw_message"`
 		MessageID       int           `json:"message_id"` // Can be either string or int depending on logic
+		MsgIdx          string      `json:"msg_idx,omitempty"`
 		MessageType     string        `json:"message_type"`
 	PostType        string        `json:"post_type"`
 	SelfID          int64         `json:"self_id"` // Can be either string or int depending on logic
@@ -197,6 +200,7 @@ type OnebotPrivateMessage struct {
 type OnebotPrivateMessageS struct {
 	RawMessage      string         `json:"raw_message"`
 	MessageID       string         `json:"message_id"` // 真实 string message_id
+	MsgIdx          string      `json:"msg_idx,omitempty"`
 	MessageType     string         `json:"message_type"`
 	PostType        string         `json:"post_type"`
 	SelfID          int64          `json:"self_id"`
