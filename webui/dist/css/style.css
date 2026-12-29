@@ -156,8 +156,9 @@ h3 { font-size: var(--text-lg); line-height: var(--leading-tight); margin: 0; fo
 .login__attr { font-size: var(--text-xs); color: var(--text-3); }
 .topbar__attr { white-space: nowrap; }
 .login__attr { margin: var(--sp-3) 0 0; text-align: center; }
-.topbar__nav { flex: 1; display: flex; gap: var(--sp-2); overflow-x: auto; }
+.topbar__nav { flex: 1; min-width: 0; display: flex; gap: var(--sp-2); overflow-x: auto; }
 .topbar__link {
+  flex: none;
   display: inline-flex; align-items: center; gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-control);
   color: var(--text-2); text-decoration: none; white-space: nowrap;
@@ -203,8 +204,10 @@ h3 { font-size: var(--text-lg); line-height: var(--leading-tight); margin: 0; fo
 }
 .grid--cards {
   display: grid; gap: var(--sp-4);
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
 }
+/* 机器人/连接状态这类内容高度差大的双卡：按内容高度收口，不拉伸留大片空白 */
+.grid--cards--top { align-items: start; }
 
 /* ---------- 指标卡（StatCard） ---------- */
 .stat {
@@ -531,6 +534,8 @@ button.badge[aria-pressed="true"] { outline: 2px solid var(--brand); outline-off
 .cfg-empty { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); }
 
 @media (max-width: 900px) {
+  .topbar { gap: var(--sp-3); }
+  .topbar__attr { display: none; }
   .cfg-layout { grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
   .cfg-nav { display: none; }
   .cfg-pick { display: block; }
@@ -737,7 +742,7 @@ button.badge[aria-pressed="true"] { outline: 2px solid var(--brand); outline-off
 .mq__placeholder-hint { margin: 0; font-size: var(--text-xs); color: var(--text-3); }
 
 /* 窄屏折叠为单列：未选中看列表，选中看对话 + 返回 */
-@media (max-width: 720px) {
+@media (max-width: 900px) {
   .mq { grid-template-columns: 1fr; }
   .mq--has-sel .mq__side { display: none; }
   .mq:not(.mq--has-sel) .mq__chat { display: none; }

@@ -14,7 +14,7 @@ function highlightLine(line) {
   }
   const kv = line.match(/^(\s*)(-\s+)?([\w.\-/]+)(:\s*)(.*)$/);
   if (kv) {
-    const [, indent, dash, key, , rest] = kv;
+    const [, indent, dash, key, sep, rest] = kv;
     const trimmed = rest.trim();
     let value = esc(rest);
     if (/^(true|false|yes|no|null|~)\s*$/i.test(trimmed)) {
@@ -29,13 +29,14 @@ function highlightLine(line) {
     return (
       esc(indent) +
       (dash ? `<span class="tok-punc">${esc(dash)}</span>` : '') +
-      `<span class="tok-key">${esc(key)}</span><span class="tok-punc">:</span>` +
+      // 冒号后的空格原样保留，高亮层与 textarea 必须逐字符对齐
+      `<span class="tok-key">${esc(key)}</span><span class="tok-punc">:</span>${esc(sep.slice(1))}` +
       value
     );
   }
   const item = line.match(/^(\s*)(-\s+)(.*)$/);
   if (item) {
-    return esc(item[1]) + '<span class="tok-punc">-</span> ' + esc(item[3]);
+    return esc(item[1]) + '<span class="tok-punc">-</span>' + esc(item[2].slice(1)) + esc(item[3]);
   }
   return esc(line);
 }

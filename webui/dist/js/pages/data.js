@@ -53,6 +53,10 @@ export default {
       const d = this.botstats.data;
       return !!d && !d.received && !d.sent;
     },
+    botTotal() {
+      const d = this.botstats.data;
+      return d ? (d.received || 0) + (d.sent || 0) : 0;
+    },
   },
   created() {
     this.loadTab(this.tab);
@@ -319,7 +323,7 @@ export default {
             label="今日收到"
             :value="botstats.loading && !botstats.data ? '—' : botstats.data ? fmtInt(botstats.data.received) : '—'"
             :segments="botSegments"
-            :sub="botstats.data ? '已发出 ' + fmtInt(botstats.data.sent) + ' 条' : ''"
+            :sub="botstats.data ? '今日收发合计 ' + fmtInt(botTotal) + ' 条' : ''"
           />
           <StatCard
             label="今日发出"

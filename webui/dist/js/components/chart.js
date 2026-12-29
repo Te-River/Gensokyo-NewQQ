@@ -176,9 +176,9 @@ export const AreaLineChart = {
           <circle v-if="paths[i].end" class="chart-end-dot" :cx="paths[i].end.x" :cy="paths[i].end.y" r="3.5" />
         </g>
         <template v-if="hoverIdx !== null">
-          <line class="chart-crosshair" :x1="hoverX" :y1="PAD_T" :x2="hoverX" :y2="PAD_T + plotH" />
+          <line class="chart-crosshair" :x1="hoverX()" :y1="PAD_T" :x2="hoverX()" :y2="PAD_T + plotH" />
           <g v-for="(s, i) in series" :key="'h' + i" :class="'chart-series-' + (i % 4)">
-            <circle v-if="hoverPoint(s) !== null" class="chart-hover-dot" :cx="hoverX" :cy="hoverPoint(s)" r="3.5" />
+            <circle v-if="hoverPoint(s) !== null" class="chart-hover-dot" :cx="hoverX()" :cy="hoverPoint(s)" r="3.5" />
           </g>
         </template>
       </svg>

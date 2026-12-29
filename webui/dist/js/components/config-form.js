@@ -694,7 +694,7 @@ function normalize(type, raw, field) {
 export const ConfigForm = {
   props: { modelValue: { type: String, default: '' } },
   emits: ['update:modelValue'],
-  data: () => ({ form: {}, base: {}, parseError: '', lastEmitted: null, activeGroup: 0, query: '' }),
+  data: () => ({ form: {}, base: {}, parseError: '', lastEmitted: null, activeGroup: 0, query: '', unlocked: {} }),
   computed: {
     groups() { return GROUPS; },
     searching() { return this.query.trim() !== ''; },
@@ -769,6 +769,17 @@ export const ConfigForm = {
       // 列表必须拷贝：base 与 form 共享引用会让列表改动互相吞掉
       this.base = snapshotForm(form);
       this.lastEmitted = null;
+    },
+    unlock(key) {
+      if (!this.unlocked[key]) this.unlocked[key] = true;
+    },
+    onFieldInput(f, e) {
+      // 自动填充可能在输入框未聚焦时写值并触发 input，忽略并回滚，避免凭据进配置、误标脏
+      if (document.activeElement !== e.target) {
+        e.target.value = this.form[f.key] == null ? '' : String(this.form[f.key]);
+        return;
+      }
+      this.setField(f.key, e.target.value);
     },
     setField(key, value) {
       this.form[key] = value;
@@ -877,8 +888,10 @@ export const ConfigForm = {
                     :id="'cfg-' + f.key"
                     :type="f.type === 'password' ? 'password' : f.type === 'number' ? 'number' : 'text'"
                     :value="form[f.key]"
-                    autocomplete="off"
-                    @input="setField(f.key, $event.target.value)"
+                    :autocomplete="f.type === 'password' ? 'new-password' : 'off'"
+                    :readonly="f.type === 'password' && !unlocked[f.key]"
+                    @focus="unlock(f.key)"
+                    @input="onFieldInput(f, $event)"
                   >
                 </div>
                 <div class="cfg-field__control" v-else>

@@ -12,7 +12,7 @@ const CONN_META = {
 
 export default {
   components: { Card, Skeleton },
-  data: () => ({ device: null, loading: true, error: '', store }),
+  data: () => ({ device: null, reverse: null, loading: true, error: '', store }),
   computed: {
     consoleUrl() {
       return location.origin + '/webui/';
@@ -36,7 +36,12 @@ export default {
     },
     detail(key, c) {
       if (key === 'reverse_ws') {
-        return c.enabled ? (c.count ? `当前 ${c.count} 条下游连接` : '已配置，暂无下游连入') : '未配置 ws_address';
+        if (!c.enabled) return '未配置 ws_address';
+        // c.count 是已配置的 ws_address 条数（含重连中），不能当已连接数
+        if (!this.reverse) return `已配置 ${c.count} 条`;
+        const parts = [`已配置 ${c.count} 条`, `已连接 ${this.reverse.connected} 条`];
+        if (this.reverse.reconnecting) parts.push(`重连中 ${this.reverse.reconnecting} 条`);
+        return parts.join(' · ');
       }
       if (key === 'forward_ws') return c.enabled ? '等待下游接入' : '未启用';
       if (key === 'http_api') return c.enabled ? '已配置 http_address' : '未配置';
@@ -50,10 +55,23 @@ export default {
       }
       this.loading = true;
       this.error = '';
+      this.reverse = null;
       try {
-        const res = await api.devices(store.uin);
+        // sessions 与 /readyz reverse_ws_sessions 同源（wsclient.Default.List），区分已连接/重连中
+        const [res, sess] = await Promise.all([
+          api.devices(store.uin),
+          api.sessions(store.uin).catch(() => null),
+        ]);
         const list = res && res.devices ? res.devices : [];
         this.device = list.length ? list[0] : null;
+        const sessions = sess && Array.isArray(sess.sessions) ? sess.sessions : null;
+        if (sessions) {
+          const rws = sessions.filter((s) => s.kind === 'reverse_ws');
+          this.reverse = {
+            connected: rws.filter((s) => s.connected).length,
+            reconnecting: rws.filter((s) => s.reconnecting).length,
+          };
+        }
         if (!this.device) this.error = '后端没返回设备信息';
       } catch (e) {
         this.error = e.message;

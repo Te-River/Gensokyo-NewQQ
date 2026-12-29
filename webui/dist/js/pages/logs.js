@@ -1,5 +1,5 @@
 import { store } from '../store.js';
-import { fmtInt } from '../format.js';
+import { fmtInt, fmtLogTime } from '../format.js';
 
 const LEVELS = ['DEBUG', 'INFO', 'WARN', 'ERROR', 'FATAL'];
 
@@ -35,6 +35,7 @@ export default {
   },
   methods: {
     fmtInt,
+    fmtLogTime,
     // 级别徽标与日志行级别字同色（参考站语义色板）：DEBUG 灰 / INFO 蓝 / WARN 琥珀 / ERROR 红 / FATAL 深红
     levelBadgeClass(lv) {
       if (lv === 'WARN') return 'badge--warn';
@@ -87,7 +88,7 @@ export default {
           {{ store.logConnected ? '这个级别暂时没有日志' : '连上之后这里会滚动显示运行日志' }}
         </p>
         <div class="logrow" v-for="(l, i) in visible" :key="i">
-          <span class="logrow__time mono" :title="l.time">{{ l.time }}</span>
+          <span class="logrow__time mono" :title="fmtLogTime(l.time)">{{ fmtLogTime(l.time) }}</span>
           <span class="logrow__level" :class="'lvl--' + l.level">{{ l.level }}</span>
           <span class="logrow__msg truncate" :title="l.message">{{ l.message }}</span>
         </div>

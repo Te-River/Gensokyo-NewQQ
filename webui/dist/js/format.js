@@ -42,10 +42,35 @@ export function fmtInt(n) {
   return Math.round(n).toLocaleString('zh-CN');
 }
 
-// unix 时间戳 → 本地化时间字符串；0/缺失 → '—'（title 放原值由调用方负责）
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+// unix 时间戳 → "YYYY-MM-DD HH:mm:ss" 本地时间；0/缺失 → '—'（title 放原值由调用方负责）
 // 量级自动识别：≥1e12 视为毫秒（如 gopsutil 进程启动时间），否则按秒 ×1000
 export function fmtTime(unix) {
   if (typeof unix !== 'number' || !isFinite(unix) || unix <= 0) return '—';
   const ms = unix >= 1e12 ? unix : unix * 1000;
-  return new Date(ms).toLocaleString('zh-CN');
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return '—';
+  return (
+    `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ` +
+    `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`
+  );
+}
+
+const LOG_MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+// 后端日志时间 "2026/DEC/29 AM 08:26:57"（12 小时制英文月份）→ "2026-12-29 08:26:57"；
+// 已是别格式则原样返回，避免吞掉未识别的时间文本
+export function fmtLogTime(raw) {
+  if (typeof raw !== 'string') return '';
+  const s = raw.trim();
+  const m = s.match(/^(\d{4})[/-]([A-Za-z]{3})[/-](\d{1,2})\s+(AM|PM)\s+(\d{1,2}):(\d{2}):(\d{2})$/i);
+  if (!m) return s;
+  const mon = LOG_MONTHS.indexOf(m[2].toUpperCase()) + 1;
+  if (!mon) return s;
+  let h = Number(m[5]) % 12;
+  if (m[4].toUpperCase() === 'PM') h += 12;
+  return `${m[1]}-${pad2(mon)}-${pad2(Number(m[3]))} ${pad2(h)}:${m[6]}:${m[7]}`;
 }

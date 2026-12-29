@@ -3,7 +3,7 @@ import { store } from '../store.js';
 import { Card } from '../components/card.js';
 import { Skeleton } from '../components/skeleton.js';
 import { StatCard, DotMatrix } from '../components/chart.js';
-import { fmtUptime, fmtInt, fmtPercent, fmtTime } from '../format.js';
+import { fmtUptime, fmtInt, fmtPercent, fmtTime, fmtLogTime } from '../format.js';
 
 const CONN_LABELS = {
   reverse_ws: '反向 WS',
@@ -14,21 +14,30 @@ const CONN_LABELS = {
 
 export default {
   components: { Card, Skeleton, StatCard, DotMatrix },
-  data: () => ({ device: null, accountCount: 0, sysinfo: null, loading: true, error: '', store }),
+  data: () => ({ device: null, reverse: null, accountCount: 0, sysinfo: null, loading: true, error: '', store }),
   computed: {
     counters() {
       return (this.sysinfo && this.sysinfo.counters) || null;
     },
     dotItems() {
       if (!this.device || !this.device.connections) return [];
-      return Object.entries(this.device.connections).map(([key, c]) => ({
-        label:
-          key === 'reverse_ws' && c.count > 1
-            ? `${CONN_LABELS[key] || key} · ${c.count} 条连接`
-            : CONN_LABELS[key] || key,
-        tone: c.enabled ? 'ok' : 'off',
-        pulse: false,
-      }));
+      return Object.entries(this.device.connections).map(([key, c]) => {
+        let label = CONN_LABELS[key] || key;
+        let tone = c.enabled ? 'ok' : 'off';
+        let pulse = false;
+        if (key === 'reverse_ws' && c.enabled) {
+          // c.count 是已配置的 ws_address 条数（含重连中），连接数取 sessions（与设备页同口径）
+          if (!this.reverse) {
+            label += ` · 已配置 ${c.count} 条`;
+          } else {
+            label += ` · 已配置 ${c.count} 条 · 已连接 ${this.reverse.connected} 条`;
+            if (this.reverse.reconnecting) label += ` · 重连中 ${this.reverse.reconnecting} 条`;
+            tone = this.reverse.connected > 0 ? 'ok' : this.reverse.reconnecting > 0 ? 'warn' : 'off';
+            pulse = this.reverse.connected === 0 && this.reverse.reconnecting > 0;
+          }
+        }
+        return { label, tone, pulse };
+      });
     },
     recentLogs() {
       return store.logs.slice(-20).reverse();
@@ -96,6 +105,7 @@ export default {
     fmtInt,
     fmtPercent,
     fmtTime,
+    fmtLogTime,
     async load() {
       if (!store.uin) {
         this.loading = false;
@@ -104,17 +114,28 @@ export default {
       }
       this.loading = true;
       this.error = '';
+      this.reverse = null;
       try {
         // android 下 /api/status 是 200 空体，sysinfo 可能为 null，字段全部走 '—'
-        const [devRes, accounts, sysinfo] = await Promise.all([
+        const [devRes, accounts, sysinfo, sess] = await Promise.all([
           api.devices(store.uin),
           api.accounts(),
           api.sysinfo(),
+          api.sessions(store.uin).catch(() => null),
         ]);
         const list = devRes && devRes.devices ? devRes.devices : [];
         this.device = list.length ? list[0] : null;
         this.accountCount = Array.isArray(accounts) ? accounts.length : 0;
         this.sysinfo = sysinfo;
+        // sessions 与 /readyz reverse_ws_sessions 同源（wsclient.Default.List），区分已连接/重连中
+        const sessions = sess && Array.isArray(sess.sessions) ? sess.sessions : null;
+        if (sessions) {
+          const rws = sessions.filter((s) => s.kind === 'reverse_ws');
+          this.reverse = {
+            connected: rws.filter((s) => s.connected).length,
+            reconnecting: rws.filter((s) => s.reconnecting).length,
+          };
+        }
         if (!this.device) this.error = '后端没返回设备信息';
       } catch (e) {
         this.error = e.message;
@@ -163,7 +184,7 @@ export default {
             :value="counters ? fmtInt(counters.slow_events) : '—'"
           />
         </div>
-        <div class="grid grid--cards">
+        <div class="grid grid--cards grid--cards--top">
           <Card title="机器人">
             <dl class="kv">
               <div v-for="f in botFields" :key="f.key">
@@ -185,7 +206,7 @@ export default {
         <Card title="最近事件">
           <div class="logbox logbox--compact" v-if="recentLogs.length">
             <div class="logrow" v-for="(l, i) in recentLogs" :key="i">
-              <span class="logrow__time mono">{{ l.time }}</span>
+              <span class="logrow__time mono" :title="fmtLogTime(l.time)">{{ fmtLogTime(l.time) }}</span>
               <span class="logrow__level" :class="'lvl--' + l.level">{{ l.level }}</span>
               <span class="logrow__msg truncate" :title="l.message">{{ l.message }}</span>
             </div>
