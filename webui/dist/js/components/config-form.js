@@ -8,7 +8,8 @@ import { load } from '../vendor/js-yaml.esm.js';
 
 // 表单只覆盖 settings: 段下的这些键。type 决定控件：
 // bool→开关，number→数字框，select→下拉框，text→文本框，password→密码框（遮罩），
-// list→逐行编辑，readonly→只展示说明。嵌套路径用 dot 连接，图床凭据等结构走这里。
+// list→逐行编辑（带 options 时同时提供“从已知列表选择 / 手动输入”两种添加方式），
+// readonly→只展示说明。嵌套路径用 dot 连接，图床凭据等结构走这里。
 // 图床后端枚举（与 config.oss_type 对齐；7 为 QQ 官方图床）
 const OSS_OPTIONS = [
   { value: '0', label: '0 · 本机（local）' },
@@ -47,6 +48,32 @@ const BAUDIT_OPTIONS = [
   { value: '0', label: '0 · 不审核，只用 OSS' },
   { value: '1', label: '1 · OSS + 内容审核' },
   { value: '2', label: '2 · 只审核，不走 OSS' },
+];
+
+// 与 main.go getHandlerByName 对齐的 text_intent 事件处理器（用于列表添加时选择；
+// 仍保留手动输入，供新事件名/实验性事件使用）。
+const HANDLER_OPTIONS = [
+  { value: 'ReadyHandler', label: 'ReadyHandler · 连接成功' },
+  { value: 'ErrorNotifyHandler', label: 'ErrorNotifyHandler · 连接关闭' },
+  { value: 'InteractionHandler', label: 'InteractionHandler · 按钮 / 卡片回调' },
+  { value: 'GroupATMessageEventHandler', label: 'GroupATMessageEventHandler · 群 @ 消息' },
+  { value: 'GroupMessageEventHandler', label: 'GroupMessageEventHandler · 普通群消息' },
+  { value: 'C2CMessageEventHandler', label: 'C2CMessageEventHandler · 单聊（C2C）消息' },
+  { value: 'FriendAddEventHandler', label: 'FriendAddEventHandler · 用户添加机器人' },
+  { value: 'FriendDelEventHandler', label: 'FriendDelEventHandler · 用户删除机器人' },
+  { value: 'C2CMsgRejectHandler', label: 'C2CMsgRejectHandler · 用户关闭 C2C 推送' },
+  { value: 'C2CMsgReceiveHandler', label: 'C2CMsgReceiveHandler · 用户开启 C2C 推送' },
+  { value: 'GroupAddRobotEventHandler', label: 'GroupAddRobotEventHandler · 机器人入群' },
+  { value: 'GroupDelRobotEventHandler', label: 'GroupDelRobotEventHandler · 机器人退群' },
+  { value: 'GroupMsgRejectHandler', label: 'GroupMsgRejectHandler · 群推送关闭（旧事件）' },
+  { value: 'GroupMsgReceiveHandler', label: 'GroupMsgReceiveHandler · 群推送开启（旧事件）' },
+  { value: 'GroupBotRecvScopeChangeHandler', label: 'GroupBotRecvScopeChangeHandler · 群接收范围变更' },
+  { value: 'GroupBotProactiveMsgChangeHandler', label: 'GroupBotProactiveMsgChangeHandler · 群主动消息开关变更' },
+  { value: 'GroupMemberRoleChangeHandler', label: 'GroupMemberRoleChangeHandler · 群成员角色变更' },
+  { value: 'GroupBotPermissionChangeHandler', label: 'GroupBotPermissionChangeHandler · 机器人权限变更' },
+  { value: 'GroupMemberAddEventHandler', label: 'GroupMemberAddEventHandler · 群成员新增' },
+  { value: 'GroupMemberRemoveEventHandler', label: 'GroupMemberRemoveEventHandler · 群成员移除' },
+  { value: 'GroupJoinRequestEventHandler', label: 'GroupJoinRequestEventHandler · 入群申请' },
 ];
 
 const GROUPS = [
@@ -108,7 +135,7 @@ const GROUPS = [
     title: '事件订阅与转换',
     hint: '公域 / 私域事件订阅和回调转换，text_intent 写错会直接连不上。',
     fields: [
-      { key: 'text_intent', label: '订阅事件', type: 'list', hint: '每行一个事件名，如 GroupMessageEventHandler' },
+      { key: 'text_intent', label: '订阅事件', type: 'list', options: HANDLER_OPTIONS, hint: '从已知事件里选，或手动输入事件名；每行一个，未知名字启动时会被忽略（修改后需重启）' },
       { key: 'discover_unknown_events', label: '发现未知事件', type: 'bool', hint: '订阅所有没用的 intent 位，日志会打未知事件' },
       { key: 'suppress_disallowed_intents', label: '屏蔽高危 intent 位', type: 'bool', hint: '只屏蔽 text_intent 已启用位里的高风险项' },
       { key: 'extra_intents', label: '额外 intent 位', type: 'list', itemType: 'int', hint: '每行一个整数，探测未文档化事件位用' },
@@ -695,7 +722,7 @@ function normalize(type, raw, field) {
 export const ConfigForm = {
   props: { modelValue: { type: String, default: '' } },
   emits: ['update:modelValue'],
-  data: () => ({ form: {}, base: {}, parseError: '', lastEmitted: null, activeGroup: 0, query: '', unlocked: {} }),
+  data: () => ({ form: {}, base: {}, parseError: '', lastEmitted: null, activeGroup: 0, query: '', unlocked: {}, pick: {}, custom: {} }),
   computed: {
     groups() { return GROUPS; },
     searching() { return this.query.trim() !== ''; },
@@ -760,13 +787,21 @@ export const ConfigForm = {
         return;
       }
       const form = {};
+      const pick = {};
+      const custom = {};
       for (const g of GROUPS) {
         for (const f of g.fields) {
           if (f.type === 'readonly') continue;
           form[f.key] = normalize(f.type, getPath(settings, f.key), f);
+          if (f.type === 'list' && f.options) {
+            pick[f.key] = '';
+            custom[f.key] = '';
+          }
         }
       }
       this.form = form;
+      this.pick = pick;
+      this.custom = custom;
       // 列表必须拷贝：base 与 form 共享引用会让列表改动互相吞掉
       this.base = snapshotForm(form);
       this.lastEmitted = null;
@@ -789,6 +824,27 @@ export const ConfigForm = {
     addListItem(key) {
       this.form[key].push('');
       this.emit();
+    },
+    addOptionItem(f) {
+      const v = (this.pick[f.key] || '').trim();
+      if (!v) return;
+      if (!this.form[f.key].includes(v)) this.form[f.key].push(v);
+      this.pick[f.key] = '';
+      this.emit();
+    },
+    addCustomItem(f) {
+      const v = (this.custom[f.key] || '').trim();
+      if (!v) return;
+      if (!this.form[f.key].includes(v)) this.form[f.key].push(v);
+      this.custom[f.key] = '';
+      this.emit();
+    },
+    hasOption(f, value) {
+      return (f.options || []).some((o) => o.value === value);
+    },
+    availableOptions(f) {
+      const cur = this.form[f.key] || [];
+      return (f.options || []).filter((o) => !cur.includes(o.value));
     },
     removeListItem(key, i) {
       this.form[key].splice(i, 1);
@@ -905,9 +961,30 @@ export const ConfigForm = {
                         autocomplete="off"
                         @input="setListItem(f.key, i, $event.target.value)"
                       >
+                      <span class="badge badge--warn" v-if="f.options && item && !hasOption(f, item)" title="当前版本不认识这个事件名，启动时会被忽略">未知</span>
                       <button class="btn btn--danger-ghost" type="button" @click="removeListItem(f.key, i)">删除</button>
                     </div>
-                    <button class="btn" type="button" @click="addListItem(f.key)">添加一行</button>
+                    <div class="listedit__add" v-if="f.options">
+                      <div class="listedit__add-opt">
+                        <select v-model="pick[f.key]" :aria-label="f.label + ' 从已知事件选择'">
+                          <option value="">从已知事件选择…</option>
+                          <option v-for="o in availableOptions(f)" :key="o.value" :value="o.value">{{ o.label }}</option>
+                        </select>
+                        <button class="btn" type="button" @click="addOptionItem(f)" :disabled="!pick[f.key]">添加</button>
+                      </div>
+                      <div class="listedit__add-opt">
+                        <input
+                          v-model="custom[f.key]"
+                          type="text"
+                          placeholder="或手动输入事件名…"
+                          :aria-label="f.label + ' 手动输入'"
+                          autocomplete="off"
+                          @keyup.enter="addCustomItem(f)"
+                        >
+                        <button class="btn btn--ghost" type="button" @click="addCustomItem(f)" :disabled="!custom[f.key] || !custom[f.key].trim()">添加自定义</button>
+                      </div>
+                    </div>
+                    <button class="btn" v-else type="button" @click="addListItem(f.key)">添加一行</button>
                   </div>
                 </div>
               </div>
