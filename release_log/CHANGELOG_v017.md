@@ -6,6 +6,14 @@
 
 ## ✨ 新功能 / 变更
 
+### WebUI 事件订阅添加双通道 + 未知事件提示（2027-01-01）
+
+`text_intent` 列表不再只给空白输入行：带 `options` 的列表字段同时提供“从已知事件选择”下拉与“手动输入事件名”输入框两种并列添加方式。
+
+- **修改**：`webui/dist/js/components/config-form.js` 新增 `HANDLER_OPTIONS`（21 个事件处理器，与 `main.go getHandlerByName` 对齐）；`text_intent` 添加区改为双列：左侧下拉选择已知事件（已存在的选项自动隐藏）+ 添加，右侧手动输入 + 自定义添加（回车可用，重复项不重复加入）；不在已知列表中的现有条目显示「未知」徽标（启动时会被忽略）
+- **修改**：`webui/dist/css/style.css` 新增 `.listedit__add` 双列布局与窄屏堆叠
+- **验证**：`node --input-type=module --check` 语法检查通过；JS 选项与 `getHandlerByName` 21 项逐一比对一致；`go test ./structs/ ./webui/` 通过
+
 ### QQ 官方 Webhook 的 OneBot 兼容（合并 PR #88，2026-12-29）
 
 QQ 官方事件仅通过 Webhook 投递时可用 `disable_ws: true` 跳过 Gateway WebSocket；事件转发补齐 `msg_idx`、引用正文与 @ 归一。
@@ -321,6 +329,7 @@ WebUI 后端新增 devices/sessions 只读端点与会话断开能力，删除�
 ## ✅ 提交记录
 
 ```
+fe9e23f  feat(webui): 事件订阅列表支持从已知事件选择或手动输入
 741bb2d  fix(ci): 修复 Quality Gate 失败项并收敛触发（gofmt/shuffle/govulncheck/botgo）
 2ff423d  test: 修复 shuffle 下的测试隔离（config/idmap/webui/handlers）
 b15c884  fix(security): 媒体 URL 下载统一 SSRF 守卫（CodeQL request-forgery）
