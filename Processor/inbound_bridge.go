@@ -24,13 +24,22 @@ var (
 // errInboundNotConfigured 表示 SetInbound 尚未调用，入站新链未注入时回退 legacy 广播。
 var errInboundNotConfigured = errors.New("Processor: inbound new path not configured (SetInbound not called)")
 
+// qqNormalizerConfig 委托旧 config 包 getter：每次调用读当前值，
+// 与 legacy 入站保持同一热重载语义（adapter/qq 不直接依赖 config 包）。
+type qqNormalizerConfig struct{}
+
+func (qqNormalizerConfig) ConvertOtherAt() bool { return config.GetConvertOtherAt() }
+func (qqNormalizerConfig) UseUin() bool         { return config.GetUseUin() }
+func (qqNormalizerConfig) UinStr() string       { return config.GetUinStr() }
+func (qqNormalizerConfig) AppIDStr() string     { return config.GetAppIDStr() }
+
 // SetInbound 装配入站新路径（Normalizer + Publisher + BroadcastSender）。
 // 由 bootstrap（main.go）在构造 Processors 后调用一次；未调用时入站新链未注入，回退 legacy 广播。
 func SetInbound(p *Processors) {
 	if p == nil {
 		return
 	}
-	inboundNormalizer = qq.NewNormalizer()
+	inboundNormalizer = qq.NewNormalizer(qqNormalizerConfig{})
 	inboundPublisher = onebot.NewPublisher(onebot.NewBroadcastSender(p), config.GetArrayValue())
 }
 
