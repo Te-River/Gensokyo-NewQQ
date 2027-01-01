@@ -1,0 +1,43 @@
+{
+  "case": "p_single_image_text",
+  "kind": "private",
+  "api_calls": [
+    {
+      "method": "PostC2CMessage",
+      "target": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",
+      "dto": {
+        "event_id": "golden-mid-p_single_image_text",
+        "file_type": 1,
+        "url": "http://8.8.8.8/golden.png"
+      }
+    },
+    {
+      "method": "PostC2CMessage",
+      "target": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",
+      "dto": {
+        "content": "看图说话",
+        "msg_type": 7,
+        "media": {
+          "file_info": "golden-file-info-1"
+        },
+        "msg_id": "golden-mid-p_single_image_text",
+        "timestamp": "<TS>",
+        "msg_seq": 2
+      }
+    }
+  ],
+  "returned_id": "golden-c2c-msg-1",
+  "receipt_payloads": [
+    {
+      "data": {
+        "message_id": 1841287865
+      },
+      "echo": "golden-echo-p_single_image_text",
+      "message": "",
+      "retcode": 0,
+      "status": "ok",
+      "user_id": 80001
+    }
+  ],
+  "receipt_ret": "{\"data\":{\"message_id\":1841287865},\"echo\":\"golden-echo-p_single_image_text\",\"message\":\"\",\"retcode\":0,\"status\":\"ok\",\"user_id\":80001}"
+}

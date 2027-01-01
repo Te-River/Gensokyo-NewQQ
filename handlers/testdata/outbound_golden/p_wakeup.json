@@ -1,0 +1,30 @@
+{
+  "case": "p_wakeup",
+  "kind": "private",
+  "api_calls": [
+    {
+      "method": "PostC2CMessage",
+      "target": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",
+      "dto": {
+        "content": "唤醒消息",
+        "timestamp": "<TS>",
+        "msg_seq": 1,
+        "is_wakeup": true
+      }
+    }
+  ],
+  "returned_id": "golden-c2c-msg-1",
+  "receipt_payloads": [
+    {
+      "data": {
+        "message_id": 1841287865
+      },
+      "echo": "golden-echo-p_wakeup",
+      "message": "",
+      "retcode": 0,
+      "status": "ok",
+      "user_id": 80001
+    }
+  ],
+  "receipt_ret": "{\"data\":{\"message_id\":1841287865},\"echo\":\"golden-echo-p_wakeup\",\"message\":\"\",\"retcode\":0,\"status\":\"ok\",\"user_id\":80001}"
+}

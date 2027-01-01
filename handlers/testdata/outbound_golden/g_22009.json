@@ -1,0 +1,43 @@
+{
+  "case": "g_22009",
+  "kind": "group",
+  "api_calls": [
+    {
+      "method": "PostGroupMessage",
+      "target": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "dto": {
+        "content": "频控消息",
+        "msg_id": "golden-mid-g_22009",
+        "timestamp": "<TS>",
+        "msg_seq": 1
+      }
+    }
+  ],
+  "ssm": [
+    {
+      "method": "SSM",
+      "target": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "dto": {
+        "content": "频控消息",
+        "msg_id": "golden-mid-g_22009",
+        "timestamp": "<TS>",
+        "msg_seq": 1
+      }
+    }
+  ],
+  "returned_id": "",
+  "returned_err": "PostGroupMessage failed: {\"code\":22009,\"message\":\"触发了频率限制\"}",
+  "receipt_payloads": [
+    {
+      "data": {
+        "message_id": 0
+      },
+      "echo": "golden-echo-g_22009",
+      "group_id": 593070064,
+      "message": "PostGroupMessage failed: {\"code\":22009,\"message\":\"触发了频率限制\"}（QQ 官方审核为异步流程：若为审核中，消息可能已发出）",
+      "retcode": 1500,
+      "status": "failed"
+    }
+  ],
+  "receipt_ret": "{\"data\":{\"message_id\":0},\"echo\":\"golden-echo-g_22009\",\"group_id\":593070064,\"message\":\"PostGroupMessage failed: {\\\"code\\\":22009,\\\"message\\\":\\\"触发了频率限制\\\"}（QQ 官方审核为异步流程：若为审核中，消息可能已发出）\",\"retcode\":1500,\"status\":\"failed\"}"
+}

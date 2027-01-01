@@ -1,0 +1,19 @@
+{
+  "case": "g_card_bad",
+  "kind": "group",
+  "api_calls": [],
+  "returned_id": "",
+  "receipt_payloads": [
+    {
+      "data": {
+        "message_id": 0
+      },
+      "echo": "golden-echo-g_card_bad",
+      "group_id": 593070064,
+      "message": "",
+      "retcode": 0,
+      "status": "ok"
+    }
+  ],
+  "receipt_ret": "{\"data\":{\"message_id\":0},\"echo\":\"golden-echo-g_card_bad\",\"group_id\":593070064,\"message\":\"\",\"retcode\":0,\"status\":\"ok\"}"
+}
