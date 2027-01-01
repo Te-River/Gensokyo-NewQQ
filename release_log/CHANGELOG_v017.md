@@ -295,6 +295,18 @@ WebUI 后端新增 devices/sessions 只读端点与会话断开能力，删除�
 
 ## 📝 工程与文档变更
 
+### 架构优化工程：巨型文件治理与分层收敛（P1–P4，2027-01-02）
+
+本轮为架构优化工程，收敛七项架构债（⑨⑩⑧③⑦⑥④），分 P1–P4 四阶段落地，全程纯重构、对外行为与 idmap 映射零变化；逐阶段过 tester+reviewer 门后收敛进 `Pr-Edit`（骑 PR #84）。
+
+- **P1 ⑩⑨⑧ 巨型文件纯移动拆分**（`63bded4`）：`config/config.go`（3100+ 行）拆为 `config.go`（245 行，加载/热重载/单例核心）+ `configtemplate.go`（配置模板）+ 6 个按域访问器 `getter_identity` / `getter_network` / `getter_oss` / `getter_prefix` / `getter_webui` / `getter_database.go`；`Processor/Processor.go` 拆出 `commands.go` + `sending.go`；`handlers/send_group_msg.go` 的私聊消息生成逻辑移至新文件 `send_private_msg_gen.go`。纯移动、零逻辑改动。
+- **P2 ③ normalizer 去旧 config 依赖**（`3a6623e`）：`adapter/qq/normalizer.go` 改用配置访问器注入（保热重载语义），不再直接引用旧 `config` 包。
+- **P3 ⑥ generate*Message 全解构**（`5b5d650` / `af2cdd3`）：`generateGroupMessage` / `generatePrivateMessage` 按分支抽取为独立函数（各 22 分支），1:1 逐字抽取、零逻辑改动；前置建立**黄金 parity 安全网**（`97c4da4`，27 例回执/消息逐字节基线）。
+- **P3 ⑦ DI 接缝倒置**（`59aef44` / `ea6bbf6`）：以函数值注入消除 `adapter/qq` 反调 `handlers` 的反向依赖——`sender.go` 引入 `FoundItemsSender` 接口 + `LegacySenderFuncs`（纯委托 `handlers.SendFoundItems*`），`normalizer.go` 注入 `selfAt` / `selfAppID`；**达成 adapter/qq 对 handlers 零引用**。完整下沉（~3000 行 big-bang）按用户原则 #144 放弃，收敛为零搬动的最小安全形态，留作未来候选。
+- **P4 ④ legacy 段处置（保留）**：勘察证明「目标不可解析」**无法证明生产不可达**——`outboundSvc` 在启动窗口（HTTP API 先 Serve、注入在后，含 `token.InitToken` 网络调用）与 token 失败态（进程显式继续服务、`outboundSvc` 全程 nil，④ 成为 HTTP 发送主路）均可达；删除会在这些状态下改变对外行为 → **保留 ④ 不删**（#144 最安全收缩），并订正 `handlers/outbound_bridge.go` 与 `AGENTS.md` 中「不可达代码」的失实表述。
+- **验收**：对外行为与映射零变化（黄金 parity 27/27 逐字节一致、`-count=2` 确定性、契约测试全绿）；性能零下降（`perf/bench_test.go` 17 基准对比 pristine 基线 `ca990ba`，`-count=5` 复核后无超噪声回归）；数据库零触碰（idmap/、.db、迁移/双写未动）；每阶段过 `go build` / `go vet` / `go test ./...` + `-shuffle=on` + gofmt（LF 口径）+ 黄金 parity。
+- **文档同步**：本条目 + `✅ 提交记录`；`AGENTS.md` 订正 `config/` 目录结构描述（P1 拆分）与「不可达代码」表述。
+
 ### Quality Gate 修复与工作流收敛（2026-12-29）
 
 - **修复（gofmt 门禁）**：格式化 `config/config_test.go`、`handlers/markdown_at_leak_test.go`、`handlers/outbound_robustness_test.go`、`internal/infrastructure/config/migrate_surgery_test.go`
@@ -329,6 +341,13 @@ WebUI 后端新增 devices/sessions 只读端点与会话断开能力，删除�
 ## ✅ 提交记录
 
 ```
+ea6bbf6  refactor(adapter/qq): P3 S4 normalizer DI 注入——adapter/qq 达成 handlers 零引用
+59aef44  refactor(adapter/qq): P3 S3 ⑦ DI 接缝倒置——sender 解反调 handlers
+af2cdd3  refactor(handlers): P3 S2 ⑥ 私聊分支抽取——generatePrivateMessage 1:1 逐字拆分
+5b5d650  refactor(handlers): P3 S1 ⑥ 群分支抽取——generateGroupMessage 1:1 逐字拆分
+97c4da4  test(handlers): P3 S0 黄金 parity 安全网——回执/消息逐字节基线
+3a6623e  refactor(adapter/qq): P2 ③ normalizer 去旧 config 依赖（访问器注入保热重载）
+63bded4  refactor: P1 纯移动拆分——config/Processor/send_group_msg 巨型文件治理
 fe9e23f  feat(webui): 事件订阅列表支持从已知事件选择或手动输入
 741bb2d  fix(ci): 修复 Quality Gate 失败项并收敛触发（gofmt/shuffle/govulncheck/botgo）
 2ff423d  test: 修复 shuffle 下的测试隔离（config/idmap/webui/handlers）

@@ -21,7 +21,7 @@ import (
 
 // 本文件是 A 包（出站衔接处）的桥：把 legacy 产物（messageText + foundItems）
 // 反向组装为 outbound.OutboundCommand，handler 一律走统一出站服务。
-// legacy 一行不删（不可达代码，待专项清理）；出站服务未注入时 TryOutbound 返回未接管，legacy 段继续。
+// legacy 一行不删（待专项清理）。注意：并非不可达代码——出站服务未注入时（HTTP API 启动窗口 / token 失败态）或目标不可解析时 TryOutbound 返回未接管，出站发送 legacy 段实际兜底执行。
 
 // outboundSvc 由 main.go bootstrap 注入；未注入（测试）时 TryOutbound 返回未接管，legacy 段继续。
 var outboundSvc *outbound.OutboundService

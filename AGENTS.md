@@ -157,7 +157,7 @@ OneBot 后端 → handlers/ (出站 API 调用) → parseMessageContent → foun
 
 ### 分层架构（internal/ + adapter/，一律新链）
 
-生产主链已接入 `internal/` + `adapter/` 分层架构，消息链路一律走新链。`arch_mode` 三模式开关已删除（字段/访问器/模式分支/影子对比日志全部移除）；旧 `config.yml` 含 `arch_mode` 行按非严格 yaml 正常解析、静默忽略；legacy 业务实现代码保留未删（不可达代码），待专项清理：
+生产主链已接入 `internal/` + `adapter/` 分层架构，消息链路一律走新链。`arch_mode` 三模式开关已删除（字段/访问器/模式分支/影子对比日志全部移除）；旧 `config.yml` 含 `arch_mode` 行按非严格 yaml 正常解析、静默忽略；legacy 业务实现代码保留未删，待专项清理（注：其中出站发送 legacy 段并非不可达代码——出站服务未注入时 TryOutbound 返回 false、该段实际兜底执行，详见 handlers/outbound_bridge.go 注释）：
 
 | 目录 | 分层 |
 |------|------|
@@ -353,7 +353,7 @@ Handler 签名：`func(client callapi.Client, api openapi.OpenAPI, apiv2 openapi
 
 ### 配置系统
 
-- **结构**：`structs.Settings` 定义配置结构体（YAML 标签），`config/config.go` 提供 `GetXxx()` 访问器（内部 `sync.RWMutex` 保护单例）
+- **结构**：`structs.Settings` 定义配置结构体（YAML 标签），`config/config.go` 为配置加载/热重载/单例核心，`GetXxx()` 访问器按域拆分至 `getter_identity.go` / `getter_network.go` / `getter_oss.go` / `getter_prefix.go` / `getter_webui.go` / `getter_database.go`（内部 `sync.RWMutex` 保护单例），配置模板在 `config/configtemplate.go`
 - **热重载**：`fsnotify` 监听 `config.yml`（文件+父目录双监听，rename-over 替换后重挂文件监听）变动自动重载（重载分支先 `MigrateFile` 再 `LoadConfig`，与启动迁移同源），但 `restartRequiredFields` 列表中的字段修改后需要重启
 - **配置 v2 自动迁移**：启动时 `internal/infrastructure/config.MigrateFile("config.yml")`（在旧链 `LoadConfig` 与新链 `Bootstrap` 之前）检测版本 <2 原地升级——版本链 0→1→2、原文件备份为同目录 `config.yml.v1.bak`（固定名、已存在则覆盖、0600）、临时文件 + rename 原子写、任一步失败 `log.Fatalf` 退出；版本 ≥2 幂等跳过。v2 = 纯键名规范化（18 个旧键 → 全小写下划线，映射表冻结于 `migrator.go` `v2KeyRenames`；`CurrentSchemaVersion = 2`），不做结构扁平化；Rust 重写分支暂不识别 v2 键名，兼容窗口见 `release_log/CHANGELOG_v017.md` ⚠️ 条目
 - **网页控制台配置保存**：`webui` `handlePatchConfig` 走 `configbootstrap.SaveConfigContent`（解析 → 迁移 → Validate 校验 → 原子写），版本不匹配 / 内容损坏 / 校验失败回 400 且不写盘；保存不重启进程（热重载接管）
@@ -379,7 +379,7 @@ Handler 签名：`func(client callapi.Client, api openapi.OpenAPI, apiv2 openapi
 ```
 ├── Processor/        # 入站事件处理（QQ API → OneBot）
 ├── handlers/         # 出站 API 处理（OneBot → QQ API）+ 消息解析（message_parser.go）+ CQ 码集中处理（cqcode.go）
-├── config/           # 配置加载与 GetXxx() 访问器（3100+ 行，含热重载逻辑）
+├── config/           # 配置加载与 GetXxx() 访问器（config.go 核心 + configtemplate.go 模板 + getter_*.go 按域访问器，含热重载逻辑）
 ├── structs/          # 配置结构体定义（Settings，YAML 标签）
 ├── idmap/            # 虚拟 ID ↔ OpenID 双向映射（bbolt + gRPC）
 ├── dblocation/       # 自定义数据库位置（idmap 族 + 消息台会话历史库）：文件名注册表 + 路径解析 + 可达性/文件锁探测 + 迁移裁决（`Setup`/`Resolve`，开关变更需重启）
