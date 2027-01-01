@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hoshinonyaruko/gensokyo/handlers"
 	"github.com/hoshinonyaruko/gensokyo/idmap"
 	"github.com/hoshinonyaruko/gensokyo/internal/domain/event"
 	"github.com/hoshinonyaruko/gensokyo/internal/domain/identity"
@@ -30,10 +29,16 @@ type NormalizerConfig interface {
 // 由 Processor 侧回退 legacy 广播。
 type Normalizer struct {
 	cfg NormalizerConfig
+	// selfAt/selfAppID 由装配方注入 handlers.IsSelfAtID / handlers.AppID 读取，
+	// 调用期读取，避免 adapter/qq 反向 import handlers，且与 legacy 入站行为一致。
+	selfAt    func(string) bool
+	selfAppID func() string
 }
 
-// NewNormalizer 创建 QQ 入站事件转换器；cfg 不可为 nil。
-func NewNormalizer(cfg NormalizerConfig) *Normalizer { return &Normalizer{cfg: cfg} }
+// NewNormalizer 创建 QQ 入站事件转换器；cfg/selfAt/selfAppID 不可为 nil。
+func NewNormalizer(cfg NormalizerConfig, selfAt func(string) bool, selfAppID func() string) *Normalizer {
+	return &Normalizer{cfg: cfg, selfAt: selfAt, selfAppID: selfAppID}
+}
 
 // MemberEvent 包装 GroupMemberEvent 与其事件类型。
 // dto.GroupMemberEvent 同时承载 GROUP_MEMBER_ADD / GROUP_MEMBER_REMOVE，
@@ -130,7 +135,7 @@ func (n *Normalizer) textMessage(content string) message.ParsedMessage {
 }
 
 // convertIncomingAt 把 <@OpenID> 映射为 [CQ:at,qq=虚拟ID]。
-// @bot 复用 handlers.IsSelfAtID 判定；其余 OpenID 经 idmap 反查虚拟 ID。
+// @bot 复用注入的 selfAt 判定（handlers.IsSelfAtID）；其余 OpenID 经 idmap 反查虚拟 ID。
 func (n *Normalizer) convertIncomingAt(content string) string {
 	if !strings.Contains(content, "<@") {
 		return content
@@ -141,7 +146,7 @@ func (n *Normalizer) convertIncomingAt(content string) string {
 			return m
 		}
 		id := sub[1]
-		if handlers.IsSelfAtID(id) {
+		if n.selfAt(id) {
 			return "[CQ:at,qq=" + n.selfAtTargetID() + "]"
 		}
 		if !n.cfg.ConvertOtherAt() {
@@ -160,8 +165,8 @@ func (n *Normalizer) selfAtTargetID() string {
 	if n.cfg.UseUin() {
 		return n.cfg.UinStr()
 	}
-	if handlers.AppID != "" {
-		return handlers.AppID
+	if appID := n.selfAppID(); appID != "" {
+		return appID
 	}
 	return n.cfg.AppIDStr()
 }

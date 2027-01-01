@@ -8,6 +8,7 @@ import (
 	"github.com/hoshinonyaruko/gensokyo/adapter/onebot"
 	"github.com/hoshinonyaruko/gensokyo/adapter/qq"
 	"github.com/hoshinonyaruko/gensokyo/config"
+	"github.com/hoshinonyaruko/gensokyo/handlers"
 	"github.com/hoshinonyaruko/gensokyo/internal/application/inbound"
 	"github.com/hoshinonyaruko/gensokyo/internal/domain/event"
 	"github.com/hoshinonyaruko/gensokyo/mylog"
@@ -39,7 +40,7 @@ func SetInbound(p *Processors) {
 	if p == nil {
 		return
 	}
-	inboundNormalizer = qq.NewNormalizer(qqNormalizerConfig{})
+	inboundNormalizer = qq.NewNormalizer(qqNormalizerConfig{}, handlers.IsSelfAtID, func() string { return handlers.AppID })
 	inboundPublisher = onebot.NewPublisher(onebot.NewBroadcastSender(p), config.GetArrayValue())
 }
 
