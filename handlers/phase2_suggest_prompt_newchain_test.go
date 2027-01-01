@@ -21,7 +21,7 @@ import (
 func TestNewChainPrivateTextCarriesSuggestPrompts(t *testing.T) {
 	adapterLoadConfig(t)
 	mock := &adapterRecordingOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 
 	msg := callapi.ActionMessage{
@@ -52,7 +52,7 @@ func TestNewChainPrivateTextCarriesSuggestPrompts(t *testing.T) {
 func TestNewChainPrivateCardDropsSuggestPrompts(t *testing.T) {
 	adapterLoadConfig(t)
 	mock := &adapterRecordingOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 
 	msg := callapi.ActionMessage{

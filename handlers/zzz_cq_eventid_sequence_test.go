@@ -71,7 +71,7 @@ func seqSend(t *testing.T, mode, groupID, userID, content, echoTag string) *pari
 	seqLoadConfig(t, mode)
 	mock := &parityOpenAPI{}
 	if mode == "new" {
-		handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+		handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 		defer handlers.SetOutboundService(nil)
 	}
 	client := &adapterTestClient{}

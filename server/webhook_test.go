@@ -100,7 +100,7 @@ func TestSignedWebhookDispatchesGroupAndC2CEventsToReverseOneBotWebSocket(t *tes
 	receipts := make(chan map[string]interface{}, 1)
 	wsErrors := make(chan error, 1)
 	api := &webhookTestOpenAPI{c2cCalls: make(chan webhookTestC2CCall, 1)}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, api), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, api, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 	if !config.GetLazyMessageId() {
 		t.Fatal("测试须启用 lazy_message_id")

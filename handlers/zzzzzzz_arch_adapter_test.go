@@ -74,7 +74,7 @@ func TestAdapterPrivateInputNotifyAndStream(t *testing.T) {
 	msg := callapi.ActionMessage{Action: "send_private_msg", Params: callapi.ParamsContent{UserID: "42"}, Echo: "e-notify"}
 
 	mock := &adapterRecordingOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 
 	found := map[string][]string{"input_notify": {`{"type":"1","second":"30"}`}}
@@ -90,7 +90,7 @@ func TestAdapterPrivateInputNotifyAndStream(t *testing.T) {
 	}
 
 	mock2 := &adapterRecordingOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock2), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock2, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	found2 := map[string][]string{"stream": {`{"type":"start","qq":"42"}`}}
 	handled, _ = handlers.TryOutbound(client, nil, mock2, msg, "hi", found2, identity.TargetPrivate, false)
 	if !handled {
@@ -188,7 +188,7 @@ func TestAdapterGroupNoUserContextClearsMsgID(t *testing.T) {
 	echo.AddMsgID(config.GetAppIDStr(), virtual, "CACHED-MSG-ID")
 
 	mock := &adapterRecordingOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 	client := &adapterTestClient{}
 
@@ -223,7 +223,7 @@ func (c *adapterCountingClient) SendMessage(m map[string]interface{}) error {
 func TestAdapterPrivatePureInputNotifySingleReceipt(t *testing.T) {
 	adapterLoadConfig(t)
 	mock := &adapterRecordingOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 	client := &adapterCountingClient{}
 
@@ -251,7 +251,7 @@ func TestAdapterPrivatePureInputNotifySingleReceipt(t *testing.T) {
 func TestAdapterPrivateActiveClearsMsgID(t *testing.T) {
 	adapterLoadConfig(t)
 	mock := &adapterRecordingOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 	client := &adapterTestClient{}
 

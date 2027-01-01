@@ -530,7 +530,7 @@ func main() {
 			}
 			snap := mgr.Snapshot()
 			handlers.SetOutboundService(outbound.NewServiceWithConfig(
-				qq.NewQQSender(api, apiV2),
+				qq.NewQQSender(api, apiV2, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}),
 				outbound.DefaultRetryPolicy(qq.NewClassifier()),
 				configbootstrap.OutboundConfigFrom(snap),
 			))

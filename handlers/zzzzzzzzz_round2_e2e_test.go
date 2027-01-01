@@ -75,7 +75,7 @@ func round2SetGroupMessage(groupID string) string {
 func TestC1NewModeSetGroupPreExecutedAndTextCleaned(t *testing.T) {
 	adapterLoadConfig(t)
 	mock := &round2E2EOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 	client := &adapterTestClient{}
 
@@ -141,7 +141,7 @@ func TestC1LegacyModeSetGroupUnchanged(t *testing.T) {
 func TestC1NewModeMemberAddKeepsEventID(t *testing.T) {
 	adapterLoadConfig(t)
 	mock := &round2E2EOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 	client := &adapterTestClient{}
 
@@ -201,7 +201,7 @@ func TestC1LegacyModeMemberAddKeepsEventID(t *testing.T) {
 func TestC1NewModeMemberCrossGroupRouting(t *testing.T) {
 	adapterLoadConfig(t)
 	mock := &round2E2EOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 	client := &adapterTestClient{}
 
@@ -250,7 +250,7 @@ func TestC1LegacyModeMemberCrossGroupRouting(t *testing.T) {
 func TestC1NewModeMemberAddCrossGroupEventID(t *testing.T) {
 	adapterLoadConfig(t)
 	mock := &round2E2EOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 	client := &adapterTestClient{}
 
