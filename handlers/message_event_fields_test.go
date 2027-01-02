@@ -137,7 +137,7 @@ func TestMessageEventFields_VoiceAttachment(t *testing.T) {
 	}
 }
 
-// TestMessageEventFields_QuoteMessage 引用消息（message_type=103 + msg_elements）产出 reply/text 段
+// TestMessageEventFields_QuoteMessage 引用消息（message_type=103 + msg_elements）产出 reply 段，不重复产出顶层 text 段
 func TestMessageEventFields_QuoteMessage(t *testing.T) {
 	raw := `{
 		"id": "MSG_QUOTE",
@@ -172,13 +172,46 @@ func TestMessageEventFields_QuoteMessage(t *testing.T) {
 	if replyData["content"] != "hi" {
 		t.Errorf("reply content: got %v, want hi", replyData["content"])
 	}
-	text := findSeg(segs, "text")
-	if text == nil || segData(t, text)["text"] != "hi" {
-		t.Errorf("嵌套正文不得丢失: %+v", segs)
+	if text := findSeg(segs, "text"); text != nil {
+		t.Errorf("引用正文已在 reply 段中，不应重复产出顶层 text 段: %+v", segs)
 	}
 }
 
-// TestMessageEventFields_NestedElements 递归降级：101/102 无具体段时保留正文
+// TestMessageEventFields_QuoteMessageWithOuterText 外层已有正文时，引用正文仅留在 reply 段，不拼接进当前消息
+func TestMessageEventFields_QuoteMessageWithOuterText(t *testing.T) {
+	msg := &dto.WSGroupATMessageData{
+		Content:     " zdjd",
+		MessageType: 103,
+		MsgElements: []*dto.MsgElement{
+			{MsgIdx: "REFIDX_jAGNjf", MessageType: 103, Content: "毕业中"},
+		},
+	}
+
+	segs := ConvertToSegmentedMessage(msg)
+	reply := findSeg(segs, "reply")
+	if reply == nil {
+		t.Fatalf("应产出 reply 段: %+v", segs)
+	}
+	if got := segData(t, reply)["content"]; got != "毕业中" {
+		t.Errorf("reply content: got %v, want 毕业中", got)
+	}
+	var texts []string
+	for _, s := range segs {
+		if s["type"] == "text" {
+			texts = append(texts, segData(t, s)["text"].(string))
+		}
+	}
+	if joined := strings.Join(texts, ""); strings.Contains(joined, "毕业中") || !strings.Contains(joined, "zdjd") {
+		t.Errorf("顶层 text 段应只保留当前消息 zdjd，不含引用正文毕业中: %+v", segs)
+	}
+
+	raw := RevertTransformedText(msg, "group", nil, nil, 100, 200, false)
+	if strings.Contains(raw, "毕业中") || !strings.Contains(raw, "zdjd") || !strings.Contains(raw, "[CQ:reply,msg_idx=REFIDX_jAGNjf]") {
+		t.Errorf("字符串路径不应把引用正文拼进当前消息: %q", raw)
+	}
+}
+
+// TestMessageEventFields_NestedElements 递归降级：101/102 嵌套正文保存在各自的 reply 段中且不重复输出为顶层 text
 func TestMessageEventFields_NestedElements(t *testing.T) {
 	raw := `{
 		"id": "MSG_NESTED",
@@ -203,13 +236,16 @@ func TestMessageEventFields_NestedElements(t *testing.T) {
 	}
 
 	segs := ConvertToSegmentedMessage(&data)
-	var texts []string
+	var replyContents []string
 	for _, s := range segs {
+		if s["type"] == "reply" {
+			replyContents = append(replyContents, segData(t, s)["content"].(string))
+		}
 		if s["type"] == "text" {
-			texts = append(texts, segData(t, s)["text"].(string))
+			t.Errorf("嵌套正文已在 reply 段中，不应重复产出顶层 text 段: %+v", segs)
 		}
 	}
-	joined := strings.Join(texts, "|")
+	joined := strings.Join(replyContents, "|")
 	if !strings.Contains(joined, "聊天记录正文") || !strings.Contains(joined, "嵌套正文") {
 		t.Errorf("嵌套正文不得静默丢弃: %+v", segs)
 	}

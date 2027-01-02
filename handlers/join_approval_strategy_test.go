@@ -120,9 +120,12 @@ func TestCreateJoinApprovalStrategyUnmappedGroupRepliesParam(t *testing.T) {
 	mock := &joinApprovalMockAPI{}
 	client := &contractTestClient{}
 
+	// 用一个不会在其它测试里被 idmap 分配的虚拟号（499967395 可能是 hash_id 模式下
+	// 同一测试进程内已写入的虚拟群号，shuffle 顺序下会误命中映射）。
+	const unmappedGroupID = 9182736455
 	raw, err := CreateJoinApprovalStrategy(client, nil, mock, callapi.ActionMessage{
 		Action: "join_approval_strategy_create",
-		Params: callapi.ParamsContent{GroupIDs: []uint64{499967395}},
+		Params: callapi.ParamsContent{GroupIDs: []uint64{unmappedGroupID}},
 		Echo:   "jas-unmapped",
 	})
 	if err != nil {
@@ -132,7 +135,7 @@ func TestCreateJoinApprovalStrategyUnmappedGroupRepliesParam(t *testing.T) {
 	if mock.createReq != nil {
 		t.Errorf("反查失败不应调用上游: %+v", mock.createReq)
 	}
-	if msg, _ := client.last["message"].(string); !strings.Contains(msg, "499967395") {
+	if msg, _ := client.last["message"].(string); !strings.Contains(msg, "9182736455") {
 		t.Errorf("message 应指明是哪个群反查失败: %v", client.last["message"])
 	}
 }

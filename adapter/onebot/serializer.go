@@ -3,6 +3,7 @@
 package onebot
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/hoshinonyaruko/gensokyo/internal/domain/message"
@@ -33,8 +34,14 @@ func segmentToString(seg message.Segment) string {
 	}
 	var b strings.Builder
 	b.WriteString("[CQ:" + seg.Type)
-	for k, v := range seg.Data {
-		b.WriteString("," + k + "=" + message.EscapeCQ(v))
+	// 按键字典序输出，避免 map 迭代序导致同一段多次序列化结果不同
+	keys := make([]string, 0, len(seg.Data))
+	for k := range seg.Data {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		b.WriteString("," + k + "=" + message.EscapeCQ(seg.Data[k]))
 	}
 	b.WriteString("]")
 	return b.String()

@@ -35,6 +35,7 @@ func adapterLoadConfig(t *testing.T) {
 	if _, err := config.LoadConfig(path, false); err != nil {
 		t.Fatalf("加载测试配置失败: %v", err)
 	}
+	t.Cleanup(config.ResetForTest)
 }
 
 // adapterTestClient 记录回执 payload。
@@ -73,7 +74,7 @@ func TestAdapterPrivateInputNotifyAndStream(t *testing.T) {
 	msg := callapi.ActionMessage{Action: "send_private_msg", Params: callapi.ParamsContent{UserID: "42"}, Echo: "e-notify"}
 
 	mock := &adapterRecordingOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 
 	found := map[string][]string{"input_notify": {`{"type":"1","second":"30"}`}}
@@ -89,7 +90,7 @@ func TestAdapterPrivateInputNotifyAndStream(t *testing.T) {
 	}
 
 	mock2 := &adapterRecordingOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock2), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock2, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	found2 := map[string][]string{"stream": {`{"type":"start","qq":"42"}`}}
 	handled, _ = handlers.TryOutbound(client, nil, mock2, msg, "hi", found2, identity.TargetPrivate, false)
 	if !handled {
@@ -187,7 +188,7 @@ func TestAdapterGroupNoUserContextClearsMsgID(t *testing.T) {
 	echo.AddMsgID(config.GetAppIDStr(), virtual, "CACHED-MSG-ID")
 
 	mock := &adapterRecordingOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 	client := &adapterTestClient{}
 
@@ -208,11 +209,49 @@ func TestAdapterGroupNoUserContextClearsMsgID(t *testing.T) {
 	}
 }
 
+// adapterCountingClient 记录每次回执 payload（用于断言单 action 单回执）。
+type adapterCountingClient struct{ msgs []map[string]interface{} }
+
+func (c *adapterCountingClient) SendMessage(m map[string]interface{}) error {
+	c.msgs = append(c.msgs, m)
+	return nil
+}
+
+// TestAdapterPrivatePureInputNotifySingleReceipt 钉死纯 [CQ:input_notify] 单回执语义：
+// 只发 MsgType=6，不再走空正文；同一 echo 只回一条回执（2026-12-29 实机复测：重复
+// echo 会让按 echo 关联响应的客户端（如 NoneBot）抛 InvalidStateError 并断连）。
+func TestAdapterPrivatePureInputNotifySingleReceipt(t *testing.T) {
+	adapterLoadConfig(t)
+	mock := &adapterRecordingOpenAPI{}
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
+	defer handlers.SetOutboundService(nil)
+	client := &adapterCountingClient{}
+
+	msg := callapi.ActionMessage{Action: "send_private_msg", Params: callapi.ParamsContent{UserID: "42"}, Echo: "e-notify-only"}
+	found := map[string][]string{"input_notify": {`{"type":"1","second":"30"}`}}
+	handled, _ := handlers.TryOutbound(client, nil, mock, msg, "", found, identity.TargetPrivate, false)
+	if !handled {
+		t.Fatal("new 私聊 input_notify 应 handled")
+	}
+	if len(mock.c2c) != 1 {
+		t.Fatalf("纯 input_notify 应只发 1 条 MsgType=6: got %d", len(mock.c2c))
+	}
+	if gm, ok := mock.c2c[0].(*dto.MessageToCreate); !ok || gm.MsgType != 6 {
+		t.Fatalf("应为 MsgType=6: %#v", mock.c2c[0])
+	}
+	if len(client.msgs) != 1 {
+		t.Fatalf("同一 action 应只回 1 条 echo 回执（重复 echo 会打挂按 echo 关联的客户端）: got %d %v", len(client.msgs), client.msgs)
+	}
+	if client.msgs[0]["echo"] != "e-notify-only" {
+		t.Fatalf("回执 echo 不对: %v", client.msgs[0])
+	}
+}
+
 // TestAdapterPrivateActiveClearsMsgID 钉死 active 语义：主动推送清空 MsgID/EventID。
 func TestAdapterPrivateActiveClearsMsgID(t *testing.T) {
 	adapterLoadConfig(t)
 	mock := &adapterRecordingOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 	client := &adapterTestClient{}
 

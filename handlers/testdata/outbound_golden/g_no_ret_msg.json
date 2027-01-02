@@ -1,0 +1,19 @@
+{
+  "case": "g_no_ret_msg",
+  "kind": "group",
+  "api_calls": [
+    {
+      "method": "PostGroupMessage",
+      "target": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "dto": {
+        "content": "静默发送",
+        "msg_id": "golden-mid-g_no_ret_msg",
+        "timestamp": "<TS>",
+        "msg_seq": 1
+      }
+    }
+  ],
+  "returned_id": "golden-group-msg-1",
+  "receipt_payloads": [],
+  "receipt_ret": ""
+}

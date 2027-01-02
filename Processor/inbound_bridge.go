@@ -3,13 +3,16 @@ package Processor
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/hoshinonyaruko/gensokyo/adapter/onebot"
 	"github.com/hoshinonyaruko/gensokyo/adapter/qq"
 	"github.com/hoshinonyaruko/gensokyo/config"
+	"github.com/hoshinonyaruko/gensokyo/handlers"
 	"github.com/hoshinonyaruko/gensokyo/internal/application/inbound"
 	"github.com/hoshinonyaruko/gensokyo/internal/domain/event"
 	"github.com/hoshinonyaruko/gensokyo/mylog"
+	"github.com/hoshinonyaruko/gensokyo/webui"
 	"github.com/tencent-connect/botgo/dto"
 )
 
@@ -22,13 +25,22 @@ var (
 // errInboundNotConfigured 表示 SetInbound 尚未调用，入站新链未注入时回退 legacy 广播。
 var errInboundNotConfigured = errors.New("Processor: inbound new path not configured (SetInbound not called)")
 
+// qqNormalizerConfig 委托旧 config 包 getter：每次调用读当前值，
+// 与 legacy 入站保持同一热重载语义（adapter/qq 不直接依赖 config 包）。
+type qqNormalizerConfig struct{}
+
+func (qqNormalizerConfig) ConvertOtherAt() bool { return config.GetConvertOtherAt() }
+func (qqNormalizerConfig) UseUin() bool         { return config.GetUseUin() }
+func (qqNormalizerConfig) UinStr() string       { return config.GetUinStr() }
+func (qqNormalizerConfig) AppIDStr() string     { return config.GetAppIDStr() }
+
 // SetInbound 装配入站新路径（Normalizer + Publisher + BroadcastSender）。
 // 由 bootstrap（main.go）在构造 Processors 后调用一次；未调用时入站新链未注入，回退 legacy 广播。
 func SetInbound(p *Processors) {
 	if p == nil {
 		return
 	}
-	inboundNormalizer = qq.NewNormalizer()
+	inboundNormalizer = qq.NewNormalizer(qqNormalizerConfig{}, handlers.IsSelfAtID, func() string { return handlers.AppID })
 	inboundPublisher = onebot.NewPublisher(onebot.NewBroadcastSender(p), config.GetArrayValue())
 }
 
@@ -77,4 +89,19 @@ func (p *Processors) publishInbound(ev event.DomainEvent) {
 	if err := inboundPublisher.Publish(context.Background(), ev); err != nil {
 		mylog.Errorf("[arch] inbound publish failed: %v", err)
 	}
+}
+
+// recordInboundHistory 把入站文本消息旁路写入消息台会话历史（direction=in）。
+// 只读钩子：异步落库、失败仅记日志，不改动也不阻塞既有转发链路。
+// ts 在调用线程（接收时刻）取得后传入，避免 goroutine 调度倒序致同毫秒记录逆序。
+func recordInboundHistory(targetType, target, content string) {
+	if target == "" || content == "" {
+		return
+	}
+	ts := time.Now().UnixMilli()
+	go func() {
+		if err := webui.RecordInboundMessage(targetType, target, content, ts); err != nil {
+			mylog.Errorf("[webui] 记录入站会话历史失败 target_type=%s target=%s: %v", targetType, target, err)
+		}
+	}()
 }

@@ -11,7 +11,7 @@
 | 4 | COS 自签 | `cos.*` 字段，走本包 `cos.go` |
 | 5 | Bilibili | `bilibili.*` 字段，走本包 `bilibili.go` |
 | 6 | QQ频道 | `qq_channel.*` 字段，走本包 `qq_channel.go` |
-| 7 | ChatGLM | 免费，匿名上传可用，走本包 `chatglm.go`；⚠️ 2026-11-07 实测：返回外链 `file_url` 带约 30 分钟有效期，不适合做持久外链图床 |
+| 7 | QQ官方图床 | 复用 QQ 官方素材管理链（`handlers/media_asset.go`，prepare→PUT→complete → `qqbot-media://` 引用），走本包 `qq_official.go`，由 `main.go` 注入上传通道；无需配置。仅 Markdown/keyboard 可直接引用 `qqbot-media://`，其余路径由 `images.UploadBase64ImageToServer` 回退本地公网 URL |
 | 8 | Ukaka | ❌ 2026-11-07 实测失效：签名服务器不再返回七牛上传 token，上传被 `token not specified` 拒绝（本包 `signed.go`；历史外链 `duimianimg.loovee.com` 仍可访问） |
 | 9 | 星野 | ❌ 2026-11-07 实测失效：签名服务器给出的 OSS 预签名与 PUT 不匹配（403 SignatureDoesNotMatch）（本包 `signed.go`） |
 | 10 | Nature | 免费，密钥内置，走本包 `nature.go` |
@@ -47,7 +47,6 @@ bilibili:                       # B站图床（oss_type=5）
 qq_channel:                     # QQ频道图床（oss_type=6）
   channel_id: ""
   token: ""                     # Authorization值，如 "QQBot xxx.yyy"
-chatglm:                        # 智谱免费图床（oss_type=7，开箱即用）
 ukaka:                          # Ukaka免费图床（oss_type=8，开箱即用）
 xingye:                         # 星野免费图床（oss_type=9，开箱即用）
 nature:                         # Nature腾讯COS直传（oss_type=10，密钥内置）
@@ -67,7 +66,7 @@ imagehosting/
 ├── cos.go           # 腾讯云 COS (HMAC 自签)
 ├── bilibili.go      # B站图床
 ├── qq_channel.go    # QQ频道图床
-├── chatglm.go       # 智谱免费图床
+├── qq_official.go   # QQ官方图床（注入式，复用 handlers 素材管理链）
 ├── signed.go        # Ukaka + 星野 (签名上传)
 ├── nature.go        # Nature 腾讯 COS 直传 (密钥内置)
 ├── utils.go         # 辅助函数

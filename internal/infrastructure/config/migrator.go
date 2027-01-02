@@ -10,7 +10,12 @@ import (
 )
 
 // Migrator 将配置从版本 from 迁移到版本 to。
-// 必须基于结构化的 yaml.Node 操作，禁止字符串 contains / 行号 / 缩进 / 手工 append YAML。
+// 结构迁移必须基于结构化的 yaml.Node 操作，禁止字符串 contains / 行号 / 缩进 / 手工 append YAML。
+//
+// 与回写层（migrate_surgery.go）的分工：结构迁移由本文件的节点树操作完成
+// （MigrateTree）；回写层把迁移后的节点树经 marshalNode 序列化为规范化排版
+// （2 空格缩进、冒号后单空格、注释随节点保留），再过正确性门（语义 diff /
+// 幂等 / DTO 等价）后才写盘。
 type Migrator interface {
 	CanMigrate(from, to int) bool
 	Migrate(node *yaml.Node, from, to int) error
@@ -74,7 +79,9 @@ func (v1ToV2Migrator) Migrate(root *yaml.Node, from, to int) error {
 	if settings == nil || settings.Kind != yaml.MappingNode {
 		return fmt.Errorf("v1 config has no settings mapping")
 	}
-	renameV2Keys(settings)
+	if err := renameV2Keys(settings); err != nil {
+		return err
+	}
 	setVersionValue(version, to)
 	return nil
 }
@@ -104,19 +111,42 @@ var v2KeyRenames = map[string]string{
 	"whiteList":             "white_list",
 }
 
-// renameV2Keys 递归将子树中的旧键按 v2KeyRenames 改为规范名。
-func renameV2Keys(node *yaml.Node) {
-	switch node.Kind {
-	case yaml.MappingNode:
-		for i := 0; i+1 < len(node.Content); i += 2 {
-			if newName, ok := v2KeyRenames[node.Content[i].Value]; ok {
-				node.Content[i].Value = newName
-			}
-			renameV2Keys(node.Content[i+1])
+// renameV2Keys 只在允许改名的层级按 v2KeyRenames 改为规范名：
+// settings mapping 的直接键，以及 settings.visual_prefixs 序列项的 mapping 直接键。
+// 每个待改名节点必须是 MappingNode（不接受 Alias/Sequence/Scalar），异常形状 fail-closed 报错。
+func renameV2Keys(settings *yaml.Node) error {
+	if settings == nil || settings.Kind != yaml.MappingNode {
+		return fmt.Errorf("settings must be a mapping")
+	}
+	renameMappingKeys(settings)
+
+	vp, ok := mappingValue(settings, "visual_prefixs")
+	if !ok || vp == nil {
+		return nil
+	}
+	if vp.Kind == yaml.ScalarNode && vp.Tag == "!!null" {
+		return nil
+	}
+	if vp.Kind != yaml.SequenceNode {
+		return fmt.Errorf("visual_prefixs must be a sequence, got kind %v", vp.Kind)
+	}
+	for idx, item := range vp.Content {
+		if item.Kind != yaml.MappingNode {
+			return fmt.Errorf("visual_prefixs[%d] must be a mapping, got kind %v", idx, item.Kind)
 		}
-	case yaml.SequenceNode:
-		for _, child := range node.Content {
-			renameV2Keys(child)
+		if len(item.Content)%2 != 0 {
+			return fmt.Errorf("visual_prefixs[%d] has unpaired mapping keys", idx)
+		}
+		renameMappingKeys(item)
+	}
+	return nil
+}
+
+// renameMappingKeys 只改写单个 mapping 的直接键名，不向下递归。
+func renameMappingKeys(m *yaml.Node) {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if newName, ok := v2KeyRenames[m.Content[i].Value]; ok {
+			m.Content[i].Value = newName
 		}
 	}
 }
@@ -151,6 +181,11 @@ func Migrate(node *yaml.Node, to int) error {
 // MigrateTree 是各调用处共用的链式入口：Migrate 只迁移单步（from→to），
 // 此处沿版本链（0→1→2）逐步推进到 CurrentSchemaVersion；已达当前版本时空操作。
 func MigrateTree(node *yaml.Node) error {
+	// 迁移前先做结构安全检查（重复键/tag/alias/深度）；schema 与语义校验由各入口的
+	// Check/Validate 负责，这里不拦非法业务值，保证迁移与校验单测可分离验证。
+	if issues := checkStructure(node); len(issues) > 0 {
+		return checkIssuesError(issues)
+	}
 	for v := detectVersion(node); v < CurrentSchemaVersion; v++ {
 		if err := Migrate(node, v+1); err != nil {
 			return err
@@ -182,13 +217,18 @@ const v1BackupName = "config.yml.v1.bak"
 
 // MigrateFile 将 path 配置文件原地迁移到 CurrentSchemaVersion（启动自动迁移入口）：
 //   - 版本已 ≥ 当前版本：空操作（幂等，不写盘不备份；高于当前版本时另记一条警告日志）
-//   - 版本低于当前版本：沿版本链逐步迁移，原文件备份为同目录 config.yml.v1.bak
+//   - 版本低于当前版本：改名+升版本走节点树（oracle），回写经 marshalNode 输出规范化
+//     排版（2 空格缩进、冒号后单空格、注释随节点保留；空行/对齐等手工格式不保留，
+//     见 migrate_surgery.go），原文件备份为同目录 config.yml.v1.bak
 //     （0600，已存在则覆盖），再原子写新版（临时文件 + rename）
 //   - 任一步失败返回错误：启动路径（main.go）log.Fatalf 退出；热重载路径记录日志并跳过本次重载
 func MigrateFile(path string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return newIOError(err)
+	}
+	if report := Check(data); !report.OK() {
+		return report.Err()
 	}
 	root, err := ParseNode(data)
 	if err != nil {
@@ -202,12 +242,21 @@ func MigrateFile(path string) error {
 	if v >= CurrentSchemaVersion {
 		return nil
 	}
+	// oracle：节点树迁移结果作为回写的语义参照（结构语义仍走节点树）
 	if err := MigrateTree(root); err != nil {
 		return err
 	}
+	var oracle ConfigDTO
+	if err := root.Decode(&oracle); err != nil {
+		return newParseError(err)
+	}
+	// 回写：迁移后的节点树序列化为规范化排版，过正确性门后写盘
 	out, err := marshalNode(root)
 	if err != nil {
 		return newParseError(err)
+	}
+	if err := migrationGates(data, out, &oracle); err != nil {
+		return err
 	}
 	return atomicWriteWithBackup(path, out, filepath.Join(filepath.Dir(path), v1BackupName))
 }

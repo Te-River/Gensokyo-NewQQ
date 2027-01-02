@@ -69,7 +69,8 @@ func buildResponseForSingleMember(memberInfo *MemberInfo, echoValue interface{})
 }
 
 // GetGroupMemberInfo 是处理获取群成员信息的函数。
-// 优先调用官方 v2 单成员接口取真实数据；反查失败回 1400，官方接口失败回 1500（如实失败，不伪造成员信息）。
+// 优先调用官方 v2 单成员接口取真实数据；反查失败回 1400，官方接口失败（如 11253）回退中性值兜底 body retcode 0
+// （Issue #86 临时修复：016 改 1500 会让下游框架把消息事件当失败丢掉，恢复 015 的兜底语义）。
 func GetGroupMemberInfo(client callapi.Client, api openapi.OpenAPI, apiv2 openapi.OpenAPI, message callapi.ActionMessage) (string, error) {
 	groupID, _ := message.Params.GroupID.(string)
 	userID, _ := message.Params.UserID.(string)
@@ -107,7 +108,7 @@ func buildGroupMemberInfoResponse(memberInfo *MemberInfo, echoValue interface{},
 }
 
 // fetchMemberInfoByAPI 调用官方单成员接口构造 MemberInfo；
-// 失败时返回非 0 retcode 与真实错误（1400 反查失败，1500 官方接口失败）。
+// 反查失败返回 1400 与真实错误；官方接口失败回退中性值兜底（retcode 0，与 Release015 一致）。
 func fetchMemberInfoByAPI(apiv2 openapi.OpenAPI, groupID, userID string) (*MemberInfo, string, int) {
 	// 反查真实 OpenID（32 位原生 OpenID 直接使用）
 	groupOpenID, err := resolveGroupOpenID(groupID)
@@ -123,8 +124,8 @@ func fetchMemberInfoByAPI(apiv2 openapi.OpenAPI, groupID, userID string) (*Membe
 
 	member, err := apiv2.GroupMemberInfo(context.TODO(), groupOpenID, memberOpenID)
 	if err != nil {
-		mylog.Printf("get_group_member_info: 官方接口调用失败: %v", err)
-		return nil, err.Error(), 1500
+		mylog.Printf("get_group_member_info: 官方接口调用失败,使用中性值兜底: %v", err)
+		return buildFallbackMemberInfo(groupID, userID), "", 0
 	}
 
 	// 虚拟 ID 输出：参数可解析则直接用，否则经 StoreIDv2 反查
@@ -147,4 +148,23 @@ func fetchMemberInfoByAPI(apiv2 openapi.OpenAPI, groupID, userID string) (*Membe
 		Role:     normalizeMemberRole(member.MemberRole),
 		// Age/Area/LastSentTime/Level/Title 等官方无对应字段,保留中性值
 	}, "", 0
+}
+
+// buildFallbackMemberInfo 官方接口失败时的中性值兜底 body（保留原 body 结构,不伪造具体成员信息）。
+func buildFallbackMemberInfo(groupID, userID string) *MemberInfo {
+	userIDInt, err := strconv.ParseInt(userID, 10, 64)
+	if err != nil {
+		userIDInt = 0
+	}
+	groupIDInt, err := strconv.ParseInt(groupID, 10, 64)
+	if err != nil {
+		groupIDInt = 0
+	}
+	return &MemberInfo{
+		UserID:  userIDInt,
+		GroupID: groupIDInt,
+		Sex:     "unknown",
+		Role:    "member",
+		Level:   "0",
+	}
 }

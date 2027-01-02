@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"time"
 
 	"github.com/hoshinonyaruko/gensokyo/echo"
 	"github.com/hoshinonyaruko/gensokyo/images"
@@ -125,17 +124,12 @@ func downloadImageAndConvertToBase64(url string) (string, error) {
 	const maxReplyImageBytes int64 = 16 << 20
 
 	// SSRF 校验：禁止访问私有地址、回环地址、链路本地地址
-	if isPrivateOrLoopback(url) {
+	if !isLocalUrl(url) {
 		return "", fmt.Errorf("SSRF 阻止: 目标地址为私有地址: %s", url)
 	}
 
-	// 设置带超时的 HTTP Client（30 秒超时）
-	client := &http.Client{
-		Timeout: 30 * time.Second,
-	}
-
-	// 发送 HTTP GET 请求以获取图片数据
-	resp, err := client.Get(url)
+	// 复用包级客户端（30 秒超时 + 重定向时复查 SSRF）
+	resp, err := httpClient.Get(url)
 	if err != nil {
 		return "", err
 	}

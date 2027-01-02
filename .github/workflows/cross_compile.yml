@@ -23,9 +23,8 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: go.sum
 
-      # webui/dist 被 .gitignore 忽略，checkout 后不存在；
-      # go:embed dist/* 等 5 条 pattern 至少需要各 1 个文件才能编译，
-      # 故创建占位文件（与 build.ps1 的 Ensure-WebUIDist 一致）。
+      # webui/dist 已全量入库；此占位步骤仅为兜底，
+      # 防止 checkout 缺文件时 go:embed dist/* 等 pattern 编译失败。
       - name: Create webui embed placeholders
         run: |
           mkdir -p webui/dist/css webui/dist/fonts webui/dist/icons webui/dist/js
@@ -78,21 +77,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: 24.22.1
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: npm ci
-
-      - name: Build Quasar project
-        working-directory: frontend
-        run: npm run build
 
       - name: Cache Android NDK
         id: android-ndk-cache

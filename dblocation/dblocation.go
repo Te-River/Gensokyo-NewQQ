@@ -1,7 +1,7 @@
 // Package dblocation 提供数据库文件的自定义位置支持:
 // 已知数据库文件名注册表 + 路径解析 + 可达性探测 + 迁移裁决,全部收敛在本包。
-// 第一阶段注册表仅覆盖 idmap 族;botstats.db、cookie.db、gensokyo.db 等后续在
-// knownDBFiles 追加一行即可接入,接入前其行为完全不变(开关打开也不迁移、不搬迁)。
+// 注册表覆盖 idmap 族与 webui 消息台会话历史库(message_history.db);
+// botstats.db、cookie.db、gensokyo.db 等后续在 knownDBFiles 追加一行即可接入,接入前其行为完全不变(开关打开也不迁移、不搬迁)。
 package dblocation
 
 import (
@@ -29,6 +29,7 @@ var knownDBFiles = []string{
 	"idmap-msg.db",
 	"openid-map.db",
 	"msgid-map.db",
+	"message_history.db",
 }
 
 var (
@@ -279,6 +280,15 @@ func verifyBbolt(path string) error {
 		return err
 	}
 	return db.Close()
+}
+
+// ResetForTest 清除自定义数据库位置状态，供启用过 custom_db_path 的测试在清理阶段
+// 恢复默认工作目录行为（避免影响同进程后续测试）。
+func ResetForTest() {
+	mu.Lock()
+	enabled = false
+	baseDir = ""
+	mu.Unlock()
 }
 
 // Resolve 返回数据库文件的实际打开路径,idmap 族所有运行时打开点必须经由此函数取路径:

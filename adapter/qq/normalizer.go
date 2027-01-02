@@ -6,8 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hoshinonyaruko/gensokyo/config"
-	"github.com/hoshinonyaruko/gensokyo/handlers"
 	"github.com/hoshinonyaruko/gensokyo/idmap"
 	"github.com/hoshinonyaruko/gensokyo/internal/domain/event"
 	"github.com/hoshinonyaruko/gensokyo/internal/domain/identity"
@@ -15,15 +13,32 @@ import (
 	"github.com/tencent-connect/botgo/dto"
 )
 
+// NormalizerConfig 是入站规范化的配置访问器（由装配方注入，委托旧 config 包 getter）。
+// 必须在每次事件调用时读取当前值，保持 fsnotify 热重载语义；禁止构造期固化。
+type NormalizerConfig interface {
+	ConvertOtherAt() bool
+	UseUin() bool
+	UinStr() string
+	AppIDStr() string
+}
+
 // Normalizer 把 botgo DTO 统一转换为 DomainEvent（实现 inbound.EventNormalizer）。
 //
 // 覆盖范围与 event.EventSource 的 7 个取值对齐；DTO 无法判别或未覆盖的事件
 // （inline search / join request / msg reject / friend add-del 等）返回 error，
 // 由 Processor 侧回退 legacy 广播。
-type Normalizer struct{}
+type Normalizer struct {
+	cfg NormalizerConfig
+	// selfAt/selfAppID 由装配方注入 handlers.IsSelfAtID / handlers.AppID 读取，
+	// 调用期读取，避免 adapter/qq 反向 import handlers，且与 legacy 入站行为一致。
+	selfAt    func(string) bool
+	selfAppID func() string
+}
 
-// NewNormalizer 创建 QQ 入站事件转换器。
-func NewNormalizer() *Normalizer { return &Normalizer{} }
+// NewNormalizer 创建 QQ 入站事件转换器；cfg/selfAt/selfAppID 不可为 nil。
+func NewNormalizer(cfg NormalizerConfig, selfAt func(string) bool, selfAppID func() string) *Normalizer {
+	return &Normalizer{cfg: cfg, selfAt: selfAt, selfAppID: selfAppID}
+}
 
 // MemberEvent 包装 GroupMemberEvent 与其事件类型。
 // dto.GroupMemberEvent 同时承载 GROUP_MEMBER_ADD / GROUP_MEMBER_REMOVE，
@@ -37,11 +52,11 @@ type MemberEvent struct {
 func (n *Normalizer) Normalize(raw interface{}) (event.DomainEvent, error) {
 	switch d := raw.(type) {
 	case *dto.WSGroupATMessageData:
-		return groupMessageEvent((*dto.Message)(d), event.SourceGroupAtMessage, raw), nil
+		return n.groupMessageEvent((*dto.Message)(d), event.SourceGroupAtMessage, raw), nil
 	case *dto.WSGroupMessageData:
-		return groupMessageEvent((*dto.Message)(d), event.SourceGroupMessage, raw), nil
+		return n.groupMessageEvent((*dto.Message)(d), event.SourceGroupMessage, raw), nil
 	case *dto.WSC2CMessageData:
-		return c2cMessageEvent((*dto.Message)(d), raw), nil
+		return n.c2cMessageEvent((*dto.Message)(d), raw), nil
 	case *MemberEvent:
 		return groupMemberEvent(d)
 	default:
@@ -49,7 +64,7 @@ func (n *Normalizer) Normalize(raw interface{}) (event.DomainEvent, error) {
 	}
 }
 
-func groupMessageEvent(m *dto.Message, src event.EventSource, raw interface{}) event.DomainEvent {
+func (n *Normalizer) groupMessageEvent(m *dto.Message, src event.EventSource, raw interface{}) event.DomainEvent {
 	ev := event.DomainEvent{
 		ID:     m.ID,
 		Time:   eventTime(m.Timestamp),
@@ -58,7 +73,7 @@ func groupMessageEvent(m *dto.Message, src event.EventSource, raw interface{}) e
 			Kind:  identity.TargetGroup,
 			Group: &identity.ResolvedGroup{OpenID: identity.OpenGroupID(m.GroupID)},
 		},
-		Message: textMessage(m.Content),
+		Message: n.textMessage(m.Content),
 		Raw:     raw,
 	}
 	if m.Author != nil {
@@ -67,13 +82,13 @@ func groupMessageEvent(m *dto.Message, src event.EventSource, raw interface{}) e
 	return ev
 }
 
-func c2cMessageEvent(m *dto.Message, raw interface{}) event.DomainEvent {
+func (n *Normalizer) c2cMessageEvent(m *dto.Message, raw interface{}) event.DomainEvent {
 	ev := event.DomainEvent{
 		ID:      m.ID,
 		Time:    eventTime(m.Timestamp),
 		Source:  event.SourceC2CMessage,
 		Target:  identity.ResolvedTarget{Kind: identity.TargetPrivate},
-		Message: textMessage(m.Content),
+		Message: n.textMessage(m.Content),
 		Raw:     raw,
 	}
 	if m.Author != nil {
@@ -115,13 +130,13 @@ var incomingAtRe = regexp.MustCompile(`<@!?([0-9A-Fa-f]+)>`)
 
 // textMessage 把原始正文统一转换为单一 TextPart，并做 <@OpenID>→[CQ:at,qq=虚拟ID] 转换，
 // 与 legacy 入站（handlers.RevertTransformedText）保持一致。
-func textMessage(content string) message.ParsedMessage {
-	return message.ParsedMessage{Parts: []message.MessagePart{message.TextPart{Text: convertIncomingAt(content)}}}
+func (n *Normalizer) textMessage(content string) message.ParsedMessage {
+	return message.ParsedMessage{Parts: []message.MessagePart{message.TextPart{Text: n.convertIncomingAt(content)}}}
 }
 
 // convertIncomingAt 把 <@OpenID> 映射为 [CQ:at,qq=虚拟ID]。
-// @bot 复用 handlers.IsSelfAtID 判定；其余 OpenID 经 idmap 反查虚拟 ID。
-func convertIncomingAt(content string) string {
+// @bot 复用注入的 selfAt 判定（handlers.IsSelfAtID）；其余 OpenID 经 idmap 反查虚拟 ID。
+func (n *Normalizer) convertIncomingAt(content string) string {
 	if !strings.Contains(content, "<@") {
 		return content
 	}
@@ -131,10 +146,10 @@ func convertIncomingAt(content string) string {
 			return m
 		}
 		id := sub[1]
-		if handlers.IsSelfAtID(id) {
-			return "[CQ:at,qq=" + selfAtTargetID() + "]"
+		if n.selfAt(id) {
+			return "[CQ:at,qq=" + n.selfAtTargetID() + "]"
 		}
-		if !config.GetConvertOtherAt() {
+		if !n.cfg.ConvertOtherAt() {
 			return m
 		}
 		_, virtualID, err := idmap.RetrieveVirtualValuev2(id)
@@ -146,14 +161,14 @@ func convertIncomingAt(content string) string {
 }
 
 // selfAtTargetID 返回 @bot 自身映射到的 OneBot qq 值（与 handlers.selfAtTargetID 一致）。
-func selfAtTargetID() string {
-	if config.GetUseUin() {
-		return config.GetUinStr()
+func (n *Normalizer) selfAtTargetID() string {
+	if n.cfg.UseUin() {
+		return n.cfg.UinStr()
 	}
-	if handlers.AppID != "" {
-		return handlers.AppID
+	if appID := n.selfAppID(); appID != "" {
+		return appID
 	}
-	return config.GetAppIDStr()
+	return n.cfg.AppIDStr()
 }
 
 // eventTime 解析 dto.Timestamp；缺失/非法时回退当前时间。

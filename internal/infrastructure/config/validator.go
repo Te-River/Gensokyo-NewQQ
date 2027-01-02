@@ -103,7 +103,57 @@ func ValidateSemantic(dto ConfigDTO) error {
 		}
 	}
 
+	// 公网可达的 WebUI 管理界面（frp_port=0 直接暴露）必须配置强凭证
+	if !s.DisableWebui && s.FrpPort == "0" && serverDirIsPublic(s.Server_dir) {
+		if strings.TrimSpace(s.Username) == "" || len(s.Password) < 8 {
+			return newValidationError("config.webui.credentials",
+				"公网可访问的 WebUI 管理界面必须配置 server_user_name 与长度不少于 8 位的强口令 server_user_password")
+		}
+	}
+
 	return nil
+}
+
+// serverDirIsPublic 判断 server_dir 是否指向公网可达主机：
+// 去掉 scheme/端口后，空值、占位符、localhost、回环/私有/链路本地/未指定 IP 均不算公网；域名视为公网。
+func serverDirIsPublic(raw string) bool {
+	h := strings.TrimSpace(raw)
+	if h == "" || strings.Contains(h, "<YOUR_SERVER_DIR>") {
+		return false
+	}
+	if i := strings.Index(h, "://"); i >= 0 {
+		h = h[i+3:]
+	}
+	if i := strings.IndexAny(h, "/?#"); i >= 0 {
+		h = h[:i]
+	}
+	if i := strings.LastIndex(h, "@"); i >= 0 {
+		h = h[i+1:]
+	}
+	h = strings.TrimSpace(h)
+	if h == "" {
+		return false
+	}
+	if host, _, err := net.SplitHostPort(h); err == nil {
+		h = host
+	} else if strings.HasPrefix(h, "[") && strings.HasSuffix(h, "]") {
+		h = strings.TrimSuffix(strings.TrimPrefix(h, "["), "]")
+	}
+	h = strings.TrimSpace(h)
+	if h == "" {
+		return false
+	}
+	lower := strings.ToLower(h)
+	if lower == "localhost" || strings.HasSuffix(lower, ".localhost") {
+		return false
+	}
+	if ip := net.ParseIP(h); ip != nil {
+		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() {
+			return false
+		}
+		return true
+	}
+	return true
 }
 
 func validAddress(addr string) bool {

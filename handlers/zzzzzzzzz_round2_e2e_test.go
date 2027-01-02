@@ -75,7 +75,7 @@ func round2SetGroupMessage(groupID string) string {
 func TestC1NewModeSetGroupPreExecutedAndTextCleaned(t *testing.T) {
 	adapterLoadConfig(t)
 	mock := &round2E2EOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 	client := &adapterTestClient{}
 
@@ -141,7 +141,7 @@ func TestC1LegacyModeSetGroupUnchanged(t *testing.T) {
 func TestC1NewModeMemberAddKeepsEventID(t *testing.T) {
 	adapterLoadConfig(t)
 	mock := &round2E2EOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 	client := &adapterTestClient{}
 
@@ -201,7 +201,7 @@ func TestC1LegacyModeMemberAddKeepsEventID(t *testing.T) {
 func TestC1NewModeMemberCrossGroupRouting(t *testing.T) {
 	adapterLoadConfig(t)
 	mock := &round2E2EOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 	client := &adapterTestClient{}
 
@@ -250,7 +250,7 @@ func TestC1LegacyModeMemberCrossGroupRouting(t *testing.T) {
 func TestC1NewModeMemberAddCrossGroupEventID(t *testing.T) {
 	adapterLoadConfig(t)
 	mock := &round2E2EOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 	client := &adapterTestClient{}
 
@@ -313,7 +313,7 @@ func TestC1LegacyModeMemberAddCrossGroupEventID(t *testing.T) {
 // round2LoadConfigNoRetMsg 注入 no_ret_msg=true。
 func round2LoadConfigNoRetMsg(t *testing.T) {
 	t.Helper()
-	yml := strings.Replace(template.ConfigTemplate, "no_ret_msg : false", "no_ret_msg : true", 1)
+	yml := strings.Replace(template.ConfigTemplate, "no_ret_msg: false", "no_ret_msg: true", 1)
 	path := filepath.Join(t.TempDir(), "config.yml")
 	if err := os.WriteFile(path, []byte(yml), 0600); err != nil {
 		t.Fatalf("写入测试配置失败: %v", err)
@@ -321,6 +321,7 @@ func round2LoadConfigNoRetMsg(t *testing.T) {
 	if _, err := config.LoadConfig(path, false); err != nil {
 		t.Fatalf("加载测试配置失败: %v", err)
 	}
+	t.Cleanup(config.ResetForTest)
 }
 
 // TestM3GroupLatestBotMsgRecordedWhenNoRetMsg 钉死 M3 边界：

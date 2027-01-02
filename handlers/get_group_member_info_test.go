@@ -1,10 +1,10 @@
 package handlers
 
-// get_group_member_info 回执契约：
+// get_group_member_info 回执契约（Issue #86 临时修复：官方接口失败恢复 015 的中性值兜底）：
 //   - 上游成功 → retcode:0/status:"ok"，data 为成员信息（body 形状不变）
 //   - 反查失败 → retcode:1400/status:"failed"（参数/映射问题）
-//   - 官方接口失败（如 400 code:11253 应用无接口访问权限）→ retcode:1500/status:"failed"，
-//     message 带真实错误，不再用中性假数据伪装成功。
+//   - 官方接口失败（如 400 code:11253 应用无接口访问权限）→ 回退中性值兜底 body，retcode:0/status:"ok"，
+//     不阻断下游框架的消息下发。
 
 import (
 	"context"
@@ -80,7 +80,7 @@ func TestGetGroupMemberInfoSuccess(t *testing.T) {
 	}
 }
 
-// TestGetGroupMemberInfoUpstreamFailureRepliesFailed 官方 400（应用无接口访问权限）→ 1500/failed，带真实错误。
+// TestGetGroupMemberInfoUpstreamFailureRepliesFailed 官方 400（应用无接口访问权限）→ 回退中性值兜底 retcode:0/ok。
 func TestGetGroupMemberInfoUpstreamFailureRepliesFailed(t *testing.T) {
 	client := &contractTestClient{}
 	mock := &groupMemberInfoMockAPI{err: errs.New(11253, "应用无接口访问权限")}
@@ -94,21 +94,27 @@ func TestGetGroupMemberInfoUpstreamFailureRepliesFailed(t *testing.T) {
 		t.Fatalf("GetGroupMemberInfo 返回错误: %v", err)
 	}
 	got := decodeGroupMemberInfoReply(t, raw)
-	if got["retcode"] != float64(1500) {
-		t.Errorf("retcode = %v, want 1500 (%s)", got["retcode"], raw)
+	if got["retcode"] != float64(0) {
+		t.Errorf("retcode = %v, want 0 (%s)", got["retcode"], raw)
 	}
-	if got["status"] != "failed" {
-		t.Errorf("status = %v, want failed (%s)", got["status"], raw)
+	if got["status"] != "ok" {
+		t.Errorf("status = %v, want ok (%s)", got["status"], raw)
 	}
-	if data, ok := got["data"]; !ok || data != nil {
-		t.Errorf("data 应为 null，实际: %v (%s)", data, raw)
+	data, _ := got["data"].(map[string]interface{})
+	if data == nil {
+		t.Fatalf("data 缺失: %s", raw)
 	}
-	msg, _ := got["message"].(string)
-	if !strings.Contains(msg, "11253") || !strings.Contains(msg, "应用无接口访问权限") {
-		t.Errorf("message 应含官方 code 与 message，实际: %q", msg)
+	if data["sex"] != "unknown" || data["role"] != "member" || data["level"] != "0" {
+		t.Errorf("中性值兜底字段不对: %v", data)
+	}
+	if data["nickname"] != "" || data["card"] != "" {
+		t.Errorf("兜底不应伪造昵称/名片: %v", data)
 	}
 	if got["echo"] != "member-fail" {
 		t.Errorf("echo 应原样回显: %v", got["echo"])
+	}
+	if strings.Contains(raw, "11253") {
+		t.Errorf("兜底回执不应携带官方错误: %s", raw)
 	}
 }
 

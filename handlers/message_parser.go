@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,8 +48,9 @@ var selfAtIDs = make(map[string]struct{})
 // ---------- 包级正则（入站热路径预编译，修 M7/n1；新 cqparse 包内正则同样包级 var） ----------
 
 var (
-	// incomingAtRe 同时匹配 <@!数字>、<@!OpenID>、<@数字>、<@OpenID>
-	incomingAtRe = regexp.MustCompile(`<@!?([0-9A-Fa-f]+)>`)
+	// incomingAtRe 同时匹配 <@!数字>、<@!OpenID>、<@数字>、<@OpenID>。
+	// 官方 OpenID 是不透明标识，不能假定仅由十六进制字符组成。
+	incomingAtRe = regexp.MustCompile(`<@!?([^<>\s]+)>`)
 	// cqAnyRe 临时保护 CQ 码（AppID→BotID 替换时避免破坏码参数）
 	cqAnyRe = regexp.MustCompile(`\[CQ:[^\]]*\]`)
 	// replyNumRe 清理残留的 [CQ:reply,id=数字]
@@ -108,6 +110,44 @@ func RememberSelfAtID(id string) {
 	selfAtMu.Lock()
 	selfAtIDs[id] = struct{}{}
 	selfAtMu.Unlock()
+}
+
+// NormalizeForwardedGroupATMention adds a self-mention alias only to a copy of
+// this event. The caller registers the original mentions in the global cache.
+func NormalizeForwardedGroupATMention(data *dto.WSGroupATMessageData, webhookOnly bool) *dto.WSGroupATMessageData {
+	if data == nil {
+		return nil
+	}
+	content := strings.TrimSpace(data.Content)
+	if !strings.HasPrefix(content, "<@!") {
+		return data
+	}
+	matches := incomingAtRe.FindAllStringSubmatch(content, -1)
+	if len(matches) == 0 || !strings.HasPrefix(content, matches[0][0]) {
+		return data
+	}
+	id := matches[0][1]
+	if data.Author != nil && data.Author.ID == id {
+		return data
+	}
+	var selfMatches int
+	for _, mention := range data.Mentions {
+		if mention.ID == id || (mention.MemberOpenID == id && !mention.IsYou) {
+			return data
+		}
+		unmappedWebhookAlias := webhookOnly && mention.MemberOpenID == "" && len(matches) == 1
+		if mention.IsYou && (mention.MemberOpenID == id || unmappedWebhookAlias) {
+			selfMatches++
+		}
+	}
+	if selfMatches != 1 {
+		return data
+	}
+	normalized := *data
+	normalized.Mentions = append(slices.Clone(data.Mentions), dto.GroupMentionsUser{
+		ID: id, Bot: true, IsYou: true,
+	})
+	return &normalized
 }
 
 func IsSelfAtID(id string) bool {
@@ -1864,10 +1904,7 @@ func RevertTransformedText(data interface{}, msgtype string, api openapi.OpenAPI
 				if isFullGroupMsg || config.GetRemoveAt() {
 					return ""
 				}
-				if atID == "" {
-					atID = selfAtTargetID()
-				}
-				return "[CQ:at,qq=" + atID + "]"
+				return "[CQ:at,qq=" + selfAtTargetID() + "]"
 			}
 			if !ok {
 				return m
@@ -2254,12 +2291,8 @@ func ConvertToSegmentedMessage(data interface{}) []map[string]interface{} {
 		}
 		contentB.WriteString(msg.Content[last:loc[0]])
 		if isSelf {
-			// mentions 判定的自身但 idmap 无映射（resolve 失败）时，按自身语义转换
-			if atID == "" {
-				atID = selfAtTargetID()
-			}
 			ph := fmt.Sprintf("\x00ATPH%d\x00", len(placeholders))
-			placeholders = append(placeholders, atPlaceholder{ph: ph, atID: atID})
+			placeholders = append(placeholders, atPlaceholder{ph: ph, atID: selfAtTargetID()})
 			contentB.WriteString(ph)
 		} else if ok {
 			ph := fmt.Sprintf("\x00ATPH%d\x00", len(placeholders))
@@ -2371,6 +2404,10 @@ func replyExtra(elements []*dto.MsgElement) inboundExtra {
 // collectElementExtras 递归降级 msg_elements：语音附件→record，卡片→ark，
 // 嵌套引用→reply，正文→text（101 并行消息 / 102 聊天记录按正文保留，不静默丢弃）
 func collectElementExtras(elements []*dto.MsgElement) []inboundExtra {
+	return collectElementExtrasWithText(elements, true)
+}
+
+func collectElementExtrasWithText(elements []*dto.MsgElement, includeText bool) []inboundExtra {
 	var extras []inboundExtra
 	for _, element := range elements {
 		if element == nil {
@@ -2384,13 +2421,13 @@ func collectElementExtras(elements []*dto.MsgElement) []inboundExtra {
 		if element.ARKData != nil || element.MessageType == 3 {
 			extras = append(extras, inboundExtra{kind: "ark", ark: element.ARKData})
 		}
-		if element.Content != "" {
+		if includeText && element.Content != "" {
 			extras = append(extras, inboundExtra{kind: "text", text: element.Content})
 		}
 		// msg_elements 为空时不产出空 reply 段（msg_idx 为空，与 CQ 路径的跳过语义对齐）
 		if len(element.MsgElements) > 0 {
 			extras = append(extras, replyExtra(element.MsgElements))
-			extras = append(extras, collectElementExtras(element.MsgElements)...)
+			extras = append(extras, collectElementExtrasWithText(element.MsgElements, includeText)...)
 		}
 	}
 	return extras
@@ -2398,6 +2435,10 @@ func collectElementExtras(elements []*dto.MsgElement) []inboundExtra {
 
 // collectMessageEventExtras 汇总 ark_data、语音附件与引用消息/msg_elements，供字符串路径与段路径共用
 func collectMessageEventExtras(msg *dto.Message) []inboundExtra {
+	return collectMessageEventExtrasWithText(msg, true)
+}
+
+func collectMessageEventExtrasWithText(msg *dto.Message, includeReplyText bool) []inboundExtra {
 	var extras []inboundExtra
 	for _, attachment := range msg.Attachments {
 		if extra, ok := voiceAttachmentExtra(attachment); ok {
@@ -2410,7 +2451,7 @@ func collectMessageEventExtras(msg *dto.Message) []inboundExtra {
 	// msg_elements 为空时不产出空 reply 段（msg_idx 为空，与 CQ 路径的跳过语义对齐）
 	if len(msg.MsgElements) > 0 {
 		extras = append(extras, replyExtra(msg.MsgElements))
-		extras = append(extras, collectElementExtras(msg.MsgElements)...)
+		extras = append(extras, collectElementExtrasWithText(msg.MsgElements, includeReplyText)...)
 	}
 	return extras
 }
@@ -2435,10 +2476,10 @@ func arkSegmentData(ark *dto.ARKData) map[string]interface{} {
 	return data
 }
 
-// messageEventSegments 把新增字段降级为消息段
+// messageEventSegments 把新增字段降级为消息段；引用正文已放入 reply 段。
 func messageEventSegments(msg *dto.Message) []map[string]interface{} {
 	var segments []map[string]interface{}
-	for _, extra := range collectMessageEventExtras(msg) {
+	for _, extra := range collectMessageEventExtrasWithText(msg, msg.MessageType != 103) {
 		switch extra.kind {
 		case "record":
 			data := map[string]interface{}{"file": extra.file}
@@ -2463,10 +2504,12 @@ func messageEventSegments(msg *dto.Message) []map[string]interface{} {
 	return segments
 }
 
-// messageEventCQText 把新增字段降级为 CQ 码/正文，追加在图片码之后
+// messageEventCQText 把新增字段降级为 CQ 码/正文，追加在图片码之后；
+// 外层已有正文时不再拼接被引用正文，避免污染当前消息文本
 func messageEventCQText(msg *dto.Message) string {
 	var text string
-	for _, extra := range collectMessageEventExtras(msg) {
+	includeReplyText := msg.MessageType != 103 || strings.TrimSpace(msg.Content) == ""
+	for _, extra := range collectMessageEventExtrasWithText(msg, includeReplyText) {
 		switch extra.kind {
 		case "record":
 			text += "[CQ:record,file=" + extra.file
@@ -2570,9 +2613,11 @@ func ConvertMapToJSONString(m map[string]interface{}) (string, error) {
 }
 
 // unwrapNestedMarkdown 尝试从可能的嵌套/非标准 JSON 中提取 markdown 字段。
-// 处理两种场景：
+// 处理三种场景：
 //  1. 双层包装 {"markdown":{"markdown":{"content":"..."}}} → 取内层 markdown
 //  2. 顶层 content 为字符串 {"content":"markdown text"} → 降级视为 markdown content
+//  3. 顶层无 markdown/content 时沿 "data" 链下钻（{"data":{"data":{...}}}，
+//     深度上限 5 层防环），在每层重新尝试场景 1/2 的提取
 //
 // 返回提取到的 mdFields 和 true，或零值和 false（无需解包 / 解包失败）。
 func unwrapNestedMarkdown(raw []byte) (struct {
@@ -2587,24 +2632,43 @@ func unwrapNestedMarkdown(raw []byte) (struct {
 	}
 	var zero mdFields
 
-	s := string(raw)
-	// 场景1: 检查顶层 "markdown" 键
-	if md := gjson.Get(s, "markdown"); md.Exists() && md.Type == gjson.JSON {
-		var inner mdFields
-		// 先尝试直接解析为 markdown 内容（{"content":"..."}/{"custom_template_id":"..."}）
-		if err := json.Unmarshal([]byte(md.Raw), &inner); err == nil && (inner.Content != "" || inner.CustomTemplateID != nil) {
-			return inner, true
-		}
-		// 若失败，检查是否双层包装 {"markdown":{"markdown":{...}}}
-		if nested := gjson.Get(md.Raw, "markdown"); nested.Exists() && nested.Type == gjson.JSON {
-			if err := json.Unmarshal([]byte(nested.Raw), &inner); err == nil && (inner.Content != "" || inner.CustomTemplateID != nil) {
+	// extractOnce 对单层 JSON 尝试提取：markdown 键（含双层包装）优先，其次顶层 content 字符串
+	extractOnce := func(s string) (mdFields, bool) {
+		if md := gjson.Get(s, "markdown"); md.Exists() && md.Type == gjson.JSON {
+			var inner mdFields
+			// 先尝试直接解析为 markdown 内容（{"content":"..."}/{"custom_template_id":"..."}）
+			if err := json.Unmarshal([]byte(md.Raw), &inner); err == nil && (inner.Content != "" || inner.CustomTemplateID != nil) {
 				return inner, true
 			}
+			// 若失败，检查是否双层包装 {"markdown":{"markdown":{...}}}
+			if nested := gjson.Get(md.Raw, "markdown"); nested.Exists() && nested.Type == gjson.JSON {
+				if err := json.Unmarshal([]byte(nested.Raw), &inner); err == nil && (inner.Content != "" || inner.CustomTemplateID != nil) {
+					return inner, true
+				}
+			}
 		}
+		// 顶层无 "markdown" 但有 "content" 字符串 → 降级视为 markdown content
+		if c := gjson.Get(s, "content"); c.Exists() && c.Type == gjson.String {
+			return mdFields{Content: c.String()}, true
+		}
+		return zero, false
 	}
-	// 场景2: 顶层无 "markdown" 但有 "content" 字符串 → 降级视为 markdown content
-	if c := gjson.Get(s, "content"); c.Exists() && c.Type == gjson.String {
-		return mdFields{Content: c.String()}, true
+
+	s := string(raw)
+	if inner, ok := extractOnce(s); ok {
+		return inner, true
+	}
+	// 场景3: 顶层提取失败 → 沿 data 链下钻（每层重新提取），上限 5 层防环
+	cur := s
+	for i := 0; i < 5; i++ {
+		d := gjson.Get(cur, "data")
+		if !d.Exists() || d.Type != gjson.JSON {
+			break
+		}
+		cur = d.Raw
+		if inner, ok := extractOnce(cur); ok {
+			return inner, true
+		}
 	}
 	return zero, false
 }
@@ -2853,15 +2917,17 @@ func NormalizeC2CKeyboardPermission(kb *keyboard.MessageKeyboard) {
 // ResolveMarkdownAtMentions 将 markdown 内容中的 [CQ:at,qq=数字] 替换为
 // QQ API 官方 @ 语法 <qqbot-at-user id="OpenID" />，使其在群聊/频道中可渲染为蓝色 @。
 // [CQ:at,qq=all] 渲染为 @全体 tag <qqbot-at-everyone />（群聊路径；C2C 调用方已先行剥离）。
+// 反查失败或结果为空时剔除该 at 段（与纯文本路 resolvePlainTextAtMentions 对齐），
+// 不得保留 [CQ:at,...] 字面漏进聊天，也不得渲染空 id 的半成品标签。
 func ResolveMarkdownAtMentions(content string) string {
 	content = cqAtAllRe.ReplaceAllString(content, "<qqbot-at-everyone />")
 	return cqAtNumRe.ReplaceAllStringFunc(content, func(m string) string {
 		submatches := cqAtNumRe.FindStringSubmatch(m)
 		if len(submatches) > 1 {
 			realUserID, err := idmap.RetrieveRowByIDv2(submatches[1])
-			if err != nil {
+			if err != nil || realUserID == "" {
 				mylog.Printf("Error resolving virtual ID in markdown: %v", err)
-				return m
+				return ""
 			}
 			return "<qqbot-at-user id=\"" + realUserID + "\" />"
 		}
@@ -2930,14 +2996,9 @@ func resolveMarkdownMediaReferences(content string, resolve func(path string) (s
 // ResolveMarkdownImages 处理 Markdown 内容中的 ![](path) 图片、[link](path) 和 HTML img 标签
 // - 本地文件路径（file:// 或绝对路径）→ 上传到 QQ CDN，替换为 CDN URL
 // - HTTP(S) URL → 直接保留
-//   （短签名域（ChatGLM 图床等）→ 自取字节后走上面那条本地上传流程换外链，失败维持原外链）
 func ResolveMarkdownImages(content string, apiv2 openapi.OpenAPI) string {
 	return resolveMarkdownMediaReferences(content, func(mediaPath string) (string, bool) {
 		if strings.HasPrefix(mediaPath, "http://") || strings.HasPrefix(mediaPath, "https://") {
-			// 短签名外链（ChatGLM 图床等）：直传给 QQ 会很快过期，自取字节后走本地图片那条既有上传流程
-			if stableURL, ok := selfFetchToStableImageURL(apiv2, mediaPath); ok {
-				return stableURL, true
-			}
 			return "", false
 		}
 		if strings.HasPrefix(mediaPath, "data:") {
@@ -2975,7 +3036,6 @@ func ResolveMarkdownImages(content string, apiv2 openapi.OpenAPI) string {
 
 // ResolveKeyboardImages 遍历 keyboard 中的所有按钮，将 render_data.label 和
 // render_data.visited_label 中的本地图片路径上传到 CDN 并替换为 URL。
-// 短签名域（ChatGLM 图床等）外链同样自取转传，标准与 ResolveMarkdownImages 一致。
 func ResolveKeyboardImages(kb *keyboard.MessageKeyboard, apiv2 openapi.OpenAPI) {
 	if kb == nil || kb.Content == nil {
 		return
@@ -2991,10 +3051,6 @@ func ResolveKeyboardImages(kb *keyboard.MessageKeyboard, apiv2 openapi.OpenAPI) 
 			if btn.RenderData.Label != "" {
 				btn.RenderData.Label = resolveMarkdownMediaReferences(btn.RenderData.Label, func(mediaPath string) (string, bool) {
 					if strings.HasPrefix(mediaPath, "http://") || strings.HasPrefix(mediaPath, "https://") {
-						// 短签名外链（ChatGLM 图床等）：同 Markdown 标准，自取字节后走本地图片那条既有上传流程
-						if stableURL, ok := selfFetchToStableImageURL(apiv2, mediaPath); ok {
-							return stableURL, true
-						}
 						return "", false
 					}
 					if strings.HasPrefix(mediaPath, "data:") {
@@ -3030,10 +3086,6 @@ func ResolveKeyboardImages(kb *keyboard.MessageKeyboard, apiv2 openapi.OpenAPI) 
 			if btn.RenderData.VisitedLabel != "" {
 				btn.RenderData.VisitedLabel = resolveMarkdownMediaReferences(btn.RenderData.VisitedLabel, func(mediaPath string) (string, bool) {
 					if strings.HasPrefix(mediaPath, "http://") || strings.HasPrefix(mediaPath, "https://") {
-						// 短签名外链（ChatGLM 图床等）：同 Markdown 标准，自取字节后走本地图片那条既有上传流程
-						if stableURL, ok := selfFetchToStableImageURL(apiv2, mediaPath); ok {
-							return stableURL, true
-						}
 						return "", false
 					}
 					if strings.HasPrefix(mediaPath, "data:") {

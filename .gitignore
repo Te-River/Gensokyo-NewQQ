@@ -22,8 +22,8 @@ log/
 # 崩溃现场落盘目录（mylog.RecoverPanic）
 logs/
 
-# ignore dist（占位文件例外入库：clean clone 直接可构建 Go/Rust，见下方 un-ignore）
-webui/dist/*
+# webui/dist 全部入库：零构建前端（vendored Vue3 + 手写 ESM，见 webui/dist/js/vendor/README.md），
+# clean clone 直接 go build 即可，无需先跑 build.ps1
 
 #ignore data
 data/.vscode/
@@ -33,7 +33,6 @@ data/.vscode/
 !readme.md
 !docs/**/*.md
 !docs/**/*.txt
-!frontend/README.md
 
 # sensitive word / runtime generated text files
 handlers/sensitive_words_in.txt
@@ -44,21 +43,9 @@ handlers/sensitive_words_out.txt
 # Build output
 release/
 
-# webui placeholder：入库占位，clean clone 无需先跑 build.ps1 即可 go build / cargo build
-!webui/dist/placeholder.html
-!webui/dist/index.html
-!webui/dist/css/
-webui/dist/css/*
-!webui/dist/css/placeholder.css
-!webui/dist/fonts/
-webui/dist/fonts/*
+# 全局 *.txt 忽略规则对 dist 下 go:embed 占位文件的例外
 !webui/dist/fonts/placeholder.txt
-!webui/dist/icons/
-webui/dist/icons/*
 !webui/dist/icons/placeholder.txt
-!webui/dist/js/
-webui/dist/js/*
-!webui/dist/js/placeholder.js
 
 # AI editors / assistant tooling (local only)
 .zcode/

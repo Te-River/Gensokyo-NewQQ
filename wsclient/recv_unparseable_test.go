@@ -50,11 +50,13 @@ func newRecvPathClient(t *testing.T) *websocket.Conn {
 	serverConn := <-serverCh
 
 	client := &WebSocketClient{
-		conn:         clientConn,
-		sendFailures: []map[string]interface{}{},
-		writeCh:      make(chan writeRequest, 16),
-		closeCh:      make(chan struct{}),
+		conn:    clientConn,
+		writeCh: make(chan writeRequest, 16),
+		flushCh: make(chan struct{}, 1),
+		recvCh:  make(chan []byte, recvQueueSize),
+		closeCh: make(chan struct{}),
 	}
+	client.ensureRecvWorkers()
 	go client.startWriter()
 	_, cancel := context.WithCancel(context.Background())
 	go client.handleIncomingMessages(cancel)

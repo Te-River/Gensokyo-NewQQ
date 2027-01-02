@@ -1,0 +1,64 @@
+{
+  "case": "p_markdown_keyboard",
+  "kind": "private",
+  "api_calls": [
+    {
+      "method": "PostC2CMessage",
+      "target": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",
+      "dto": {
+        "msg_type": 2,
+        "msg_id": "golden-mid-p_markdown_keyboard",
+        "markdown": {
+          "content": "### 黄金 markdown\n"
+        },
+        "keyboard": {
+          "content": {
+            "rows": [
+              {
+                "buttons": [
+                  {
+                    "render_data": {
+                      "label": "确认",
+                      "visited_label": "确认",
+                      "style": 1
+                    },
+                    "action": {
+                      "type": 2,
+                      "permission": {
+                        "type": 2,
+                        "specify_user_ids": [
+                          "123456"
+                        ]
+                      },
+                      "data": "confirm",
+                      "unsupport_tips": "",
+                      "anchor": 0,
+                      "enter": false,
+                      "reply": false
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "timestamp": "<TS>",
+        "msg_seq": 1
+      }
+    }
+  ],
+  "returned_id": "golden-c2c-msg-1",
+  "receipt_payloads": [
+    {
+      "data": {
+        "message_id": 1841287865
+      },
+      "echo": "golden-echo-p_markdown_keyboard",
+      "message": "",
+      "retcode": 0,
+      "status": "ok",
+      "user_id": 80001
+    }
+  ],
+  "receipt_ret": "{\"data\":{\"message_id\":1841287865},\"echo\":\"golden-echo-p_markdown_keyboard\",\"message\":\"\",\"retcode\":0,\"status\":\"ok\",\"user_id\":80001}"
+}

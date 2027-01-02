@@ -75,6 +75,9 @@ func WriteYAML(path string, dto ConfigDTO) error {
 // （旧格式内容同样转为新版）→ Validate 校验 → 原子写入。
 // 版本高于当前、内容损坏或校验失败均返回错误且不写盘（调用方不得静默写错格式）。
 func SaveConfigContent(path string, content []byte) error {
+	if report := Check(content); !report.OK() {
+		return report.Err()
+	}
 	root, err := ParseNode(content)
 	if err != nil {
 		return err

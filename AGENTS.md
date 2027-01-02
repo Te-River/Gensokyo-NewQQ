@@ -14,7 +14,7 @@ This file provides guidance to Qoder (qoder.com) when working with code in this 
 
 ## 🎯 项目简介
 
-Gensokyo-NewQQ 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 标准的 QQ 机器人服务端，将 QQ 官方 API 和 WebSocket 事件转换为 OneBot V11 协议。使用 Go 语言开发（Go 1.26.10）。模块路径：`github.com/hoshinonyaruko/gensokyo`。
+Gensokyo-NewQQ 是一款兼容 [OneBot V11](https://github.com/botuniverse/onebot-11) 标准的 QQ 机器人服务端，将 QQ 官方 API 和 WebSocket 事件转换为 OneBot V11 协议。使用 Go 语言开发（Go 1.26.12）。模块路径：`github.com/hoshinonyaruko/gensokyo`。
 
 ## 🌐 语言
 
@@ -76,8 +76,8 @@ Co-Authored-By: Agent <noreply@example.com>
 ```
 feat: 将图床后端合并到 oss_type 枚举
 
-将所有 imagehosting 后端（COS 自签、Bilibili、ChatGLM、
-Ukaka、星野、Nature）统一为 oss_type 的枚举值（4~10），
+将所有 imagehosting 后端（COS 自签、Bilibili、QQ频道、
+QQ官方、Ukaka、星野、Nature）统一为 oss_type 的枚举值（4~10），
 移除 image_hosting 段中的 enabled 字段，防止用户误配置多个图床。
 
 Co-Authored-By: Agent <noreply@example.com>
@@ -112,6 +112,11 @@ Co-Authored-By: Agent <noreply@example.com>
 - 改动可能影响现有功能的兼容性
 
 **小改动**（单文件、1-2 行修复、纯文档更新）仍可直接在 `main` 提交。
+
+### 单一 PR 收敛与本地验证合并门
+
+1. **单一 PR 收敛**：同一系列的维护/修复工作，所有改动收敛到当前唯一开放的 PR（分支固定 `Pr-Edit`），不按单个修复另开新 PR——PR 太多会让 PR 失去意义。新提交直接落在 `Pr-Edit`（跨分支改动用 cherry-pick 收敛）；多余的 PR 关闭并留言说明、多余分支删除。
+2. **本地验证合并门**：PR 只有在维护者本地自行重建并完成真机验证之后才允许合并；合并的决定与动作在维护者。Agent 侧编译/测试/评审全绿只是必要条件，不是合并许可；Agent 不得自行合并、不得催合。
 
 ## 📦 发版与 CHANGELOG 惯例
 
@@ -152,7 +157,7 @@ OneBot 后端 → handlers/ (出站 API 调用) → parseMessageContent → foun
 
 ### 分层架构（internal/ + adapter/，一律新链）
 
-生产主链已接入 `internal/` + `adapter/` 分层架构，消息链路一律走新链。`arch_mode` 三模式开关已删除（字段/访问器/模式分支/影子对比日志全部移除）；旧 `config.yml` 含 `arch_mode` 行按非严格 yaml 正常解析、静默忽略；legacy 业务实现代码保留未删（不可达代码），待专项清理：
+生产主链已接入 `internal/` + `adapter/` 分层架构，消息链路一律走新链。`arch_mode` 三模式开关已删除（字段/访问器/模式分支/影子对比日志全部移除）；旧 `config.yml` 含 `arch_mode` 行按非严格 yaml 正常解析、静默忽略；legacy 业务实现代码保留未删，待专项清理（注：其中出站发送 legacy 段并非不可达代码——出站服务未注入时 TryOutbound 返回 false、该段实际兜底执行，详见 handlers/outbound_bridge.go 注释）：
 
 | 目录 | 分层 |
 |------|------|
@@ -185,9 +190,13 @@ OneBot 后端 → handlers/ (出站 API 调用) → parseMessageContent → foun
 | HTTP API | `http_address` | 正向 HTTP API（独立端口） |
 | HTTP POST | `webhook_path` | 反向 HTTP 回调 |
 
+QQ 官方事件只通过 Webhook 投递时可配置 `disable_ws: true`，启动仍注册 `text_intent` 中的事件处理器。该开关只控制到 QQ 的 Gateway WebSocket，OneBot 连接方式继续由上表配置。
+
 Processor 有两种初始化方式：
 - `NewProcessor(api, apiV2, settings, wsClients)` — 有反向 WS 连接时使用，持有 `[]*wsclient.WebSocketClient`
-- `NewProcessorV2(api, apiV2, settings)` — 无反向 WS 时使用（仅正向 WS/HTTP），后续通过 `WsServerClients` 字段动态添加正向 WS 客户端
+- `NewProcessorV2(api, apiV2, settings)` — 无反向 WS 时使用（仅正向 WS/HTTP），后续通过 `AddWsServerClient()`/`RemoveWsServerClient()` 动态注册/移除正向 WS 客户端（线程安全，写侧加锁），遍历经 `WsServerClientsSnapshot()` 取快照
+
+启动顺序（2026-12 webui R3 首屏保障重排）：config/迁移/热重载 → webui `InitializeDB` → `webui.SetSessionProvider`（runtimeState 空态）→ gin engine + 全部路由（webui/httpapi/正向 WS/上传的 apiv1/apiv2 依赖经 runtimeState 快照按请求懒读，注册不再捕获值）→ ListenAndServe → `webui.StartMonitorSampler()` → `auto_open_webui` 开启且门控通过（`frp_port=0 && !disable_webui`，仅启动时判定、修改需重启）时记日志并 go `maybeOpenWebUI` → banner（字符图+控制台地址，仅打印一次）→ token/apiv1/apiv2（创建成功后经 `appRuntime.SetApi` 发布）+ QQ session goroutine + processor → 反向 WS `dialReverseWs()`（阻塞，重试不再挡 webui）→ 信号等待——webui/横幅先于一切 QQ 连接与 dial，首跑（无连接器/坏 token）用户先见 GUI 地址。`runtimeState`（RWMutex）守护 apiv1/apiv2/wsClients/processor 跨 goroutine 读写：apiv1/apiv2 创建成功后经 `SetApi` 发布；早期 processor 先入（正向 WS 动态 wrapper 与会话 provider 按请求读取，dial 窗口期不致 nil），dial 完成时以最终状态覆盖；全局 `p` 仍被事件处理器引用，保留。正向 WS 路由改为按请求动态 wrapper（`server.WsHandlerWithDependencies` 纯工厂签名不变）。
 
 `callapi.Client` 接口（`SendMessage(map[string]interface{}) error`）是消息发送的统一抽象，`wsclient.WebSocketClient` 和正向 WS 客户端均实现此接口，避免循环依赖。
 
@@ -264,6 +273,24 @@ Handler 签名：`func(client callapi.Client, api openapi.OpenAPI, apiv2 openapi
 - `GetMapping(id)` / `AddMapping(id, count)` — 递归调用计数
 - `GetLazyMessagesId(群OpenID)` — 被动转主动消息的 message_id 缓存
 
+## 🔌 WebSocket 统一生命周期（2026-12-28）
+
+- `wsclient/ws.go`：反向 WS 显式状态机（`connecting/connected/reconnecting/disconnected/failed/closed`）；写缓冲 5000（满则返回 `ErrSendQueueFull` 并计 `Dropped`）、待重发缓冲 1024（FIFO，重连后补发原始字节）、收包 worker 池 8、指数退避 1s→30s ±20% 抖动；断线自动重连次数取 `config.GetReconnecTimes()`（`reconnect_times`），`launch_reconnect_times` 仅用于首连；`Disconnect()` 暂停自动重连、`ReconnectNow()` 恢复。
+- `wsclient/manager.go`：`wsclient.Default` 统一登记正反向 WS 会话（`Kind` = `reverse_ws` / `forward_ws`），`List/Disconnect/Reconnect/CloseAll`；WebUI 会话页与关闭序列都走它。`Unregister(s)` 只删除同一实例。
+- `server/wsserver.go`：正向 WS 客户端实现 `wsclient.ManagedSession`；写路径独立 `writeMu`，`Close()` 不被阻塞写拖住；读 deadline 60s + 30s Ping；Origin 精确同源/精确 `server_dir` host，回环代理可经 `X-Forwarded-Host`。
+- 健康检查：`/healthz` 只反映进程存活（恒 200）；`/readyz` 反映依赖就绪（503 + `reasons`：`startup_not_complete` / `qq_init_failed` / `qq_login_failed` / `qq_api_not_ready` / `processor_not_ready` / `shutting_down`）。二者不挂 `uploadAuth`。
+
+## 🧰 运维 CLI 与配置安全（2026-12-28）
+
+- 启动参数：`-check-config`（只读校验 YAML：重复键/tag/alias/深度/未知键/schema+语义，退出码 0/1）、`-config-backup`、`-config-restore <name>`、`-config-diff <file>`。
+- `internal/infrastructure/config/yamlcheck.go` 的阻断性问题已接入 `SaveConfigContent` / `BuildSnapshot` / `LoadConfig` / `MigrateFile`；未知键（如旧配置里的 `arch_mode`）仅告警不阻断。
+- 配置路径单一真源：`config.SetConfigPath/ConfigPath`（`DeleteConfig`、`CreateAndWriteConfigTemp`、webui 保存路径均走它）。
+- 公网 `server_dir`（非回环/非私有 IP/域名）+ WebUI 启用（`frp_port=0` 且未禁用）时，`ValidateSemantic` 要求 `server_user_name` 非空且 `server_user_password` 长度 ≥ 8。
+- WebUI 安全：登录失败限流（5 次/5 分钟/IP）、`login_cookie` HttpOnly+SameSite=Lax+Secure、CSRF 双提交（`csrf_token` cookie + `X-CSRF-Token` 头，非 GET 除登录外必须携带）、`POST /webui/api/logout`、`POST /webui/api/sessions/revoke-all`、`GET /webui/api/{uin}/audit`、配置备份/恢复/预览端点（`.../config/backups|restore|preview`）；`webui/dist/js/api.js` 自动附带 CSRF 头；gin 不信任 `X-Forwarded-For`（`SetTrustedProxies(nil)`），反代需保留 Host 或从回环转发 `X-Forwarded-Host`。
+- Webhook：同步入队后才回 `{"op":12}` ACK（队列满/关闭回 503 让平台重试）；事件 ID 去重（10 分钟/10000 条）；8 worker 分区保序；失败不重试进死信（100 条）；统计经 `/metrics` 的 `gensokyo_webhook_*` 暴露。
+- 出站重试：`outbound.DeliveryPolicy.RetrySafe` 默认 false，非幂等发送不自动重试；被动回复重试复用同一 `msg_id`+`msg_seq`。
+- 契约样本：`protocol/testdata/*.json`（Go 侧 `protocol/contract_test.go`，Rust 侧待接入）；基准 `perf/bench_test.go`；Fuzz `internal/domain/message`、`internal/infrastructure/config`、`adapter/onebot`。
+
 ## 💻 代码风格
 
 ### 最小改动原则
@@ -297,8 +324,8 @@ Handler 签名：`func(client callapi.Client, api openapi.OpenAPI, apiv2 openapi
 | 静态分析 | `go vet ./...` |
 | 运行全部测试 | `go test ./handlers/` |
 | 运行单个测试 | `go test ./handlers/ -run TestFunctionName -v` |
-| 前端单元测试（vitest） | `cd frontend && npm test` |
-| 前端语法门控 | `cd frontend && npm run test:syntax` |
+| 质量门（PR / push main，见 `.github/workflows/quality.yml`） | `go test ./... -shuffle=on -count=1`、`go test -tags=small ./... -count=1`、`go mod verify`、`govulncheck ./...` |
+| 前端（零构建） | 无 npm 步骤——直接编辑 `webui/dist/`（vendored Vue3 ESM），刷新页面即生效 |
 | 构建当前平台（默认） | `.\build.ps1` |
 | 构建指定平台 | `.\build.ps1 linux amd64` |
 | 构建所有平台（双版本） | `.\build.ps1 -All` |
@@ -326,10 +353,13 @@ Handler 签名：`func(client callapi.Client, api openapi.OpenAPI, apiv2 openapi
 
 ### 配置系统
 
-- **结构**：`structs.Settings` 定义配置结构体（YAML 标签），`config/config.go` 提供 `GetXxx()` 访问器（内部 `sync.RWMutex` 保护单例）
+- **结构**：`structs.Settings` 定义配置结构体（YAML 标签），`config/config.go` 为配置加载/热重载/单例核心，`GetXxx()` 访问器按域拆分至 `getter_identity.go` / `getter_network.go` / `getter_oss.go` / `getter_prefix.go` / `getter_webui.go` / `getter_database.go`（内部 `sync.RWMutex` 保护单例），配置模板在 `config/configtemplate.go`
 - **热重载**：`fsnotify` 监听 `config.yml`（文件+父目录双监听，rename-over 替换后重挂文件监听）变动自动重载（重载分支先 `MigrateFile` 再 `LoadConfig`，与启动迁移同源），但 `restartRequiredFields` 列表中的字段修改后需要重启
 - **配置 v2 自动迁移**：启动时 `internal/infrastructure/config.MigrateFile("config.yml")`（在旧链 `LoadConfig` 与新链 `Bootstrap` 之前）检测版本 <2 原地升级——版本链 0→1→2、原文件备份为同目录 `config.yml.v1.bak`（固定名、已存在则覆盖、0600）、临时文件 + rename 原子写、任一步失败 `log.Fatalf` 退出；版本 ≥2 幂等跳过。v2 = 纯键名规范化（18 个旧键 → 全小写下划线，映射表冻结于 `migrator.go` `v2KeyRenames`；`CurrentSchemaVersion = 2`），不做结构扁平化；Rust 重写分支暂不识别 v2 键名，兼容窗口见 `release_log/CHANGELOG_v017.md` ⚠️ 条目
 - **网页控制台配置保存**：`webui` `handlePatchConfig` 走 `configbootstrap.SaveConfigContent`（解析 → 迁移 → Validate 校验 → 原子写），版本不匹配 / 内容损坏 / 校验失败回 400 且不写盘；保存不重启进程（热重载接管）
+- **图形配置表单**：`webui/dist/js/components/config-form.js` 的 `GROUPS` 覆盖 `structs.Settings` 全部 yaml 叶子键（193 个：顶层键 + `cos`/`bilibili`/`qq_channel` 嵌套 dot 路径；`visual_prefixs` 按对象列表 JSON 行编辑，`ukaka`/`xingye`/`nature` 只读占位），分 19 组；bool→switch、整数→number、敏感项→password、枚举→select（`oss_type` 0~10 / `log_level` / `cq_parse_mode` legacy·shadow·new / `op_userid_type` / `b_audit`）、字符串/整数/布尔/对象列表→逐行编辑器。保存走 `mergeText` 仅改 `settings:` 块内对应行（支持 dot 路径替换/插入，缺失父键自动补块），保留注释与未知键；`structs/settings_form_coverage_test.go` 反射比对 Settings yaml 标签与 GROUPS，漏键/多余/重复即失败（`go test ./structs/ -run TestConfigFormCoversSettingsKeys`）；增删 Settings 字段须同步 GROUPS
+- **oss_type=7 语义**：7=QQ官方图床（`OssTypeQQOfficial`，`GetOssTypeName(7)` 返回 `qq_official`），复用 `handlers/media_asset.go` 素材管理链（prepare→PUT→complete→`qqbot-media://`，`main.go` 注入 `handlers.UploadQQOfficialImage`），无独立配置项；ChatGLM 图床与短签名外链自取转传链已整体移除，编号不保留。`imagehosting.UploadProvider("qq_official", ...)` 未注入时直接报错；Markdown/keyboard 本地图片优先走素材链，`images.UploadBase64ImageToServer` 在素材链失败时回退本地公网 URL
+- **WebUI REST 端点形状**：新增 `GET /webui/api/{uin}/devices` / `GET /webui/api/{uin}/sessions` / `DELETE /webui/api/{uin}/sessions/{id}` / `GET /webui/api/{uin}/data/idmap` / `GET /webui/api/{uin}/data/echo` / `GET /webui/api/{uin}/data/botstats` / `GET /webui/api/{uin}/contacts` / `POST /webui/api/{uin}/messages` / `GET /webui/api/{uin}/messages/history`（cookie 鉴权沿用既有中间件）；新端点错误体统一 `{"code","message"}`，既有端点保持 `{"error"}`，两形状并存；反向 WS 会话 DELETE 断开后不自动重连（closed 守卫），需重启进程恢复。数据端点一律只读（bbolt View / sync.Map Range）；分页 page 从 1 起、size 默认 50 上限 200（>200 静默 clamp、解析失败或 <1 回 400、page 超范围回空 items + 正确 total）；echo 数据全部为内存缓存重启清空；botstats 日计数惰性重置；contacts 为消息台联系人只读端点（users=`ListAllIdentities` 全量导出、群/用户共用身份桶不过滤，groups=`ListAllGroups` 按 config 桶 `<id>:type=group` 标记解析、群名无本地缓存恒空串，各 500 上限超出截断 + `users_total`/`groups_total` 真实总数）；messages 仅纯文本主动发送（CQ/markdown 不解析原文直发，target 支持 OpenID 或纯数字虚拟 ID 自动反查，content ≤2000 runes，QQ 失败回 502 带 `FormatQQError` 文案、apiv2 未就绪回 503），发送成功/失败各记一行 mylog 操作日志，无限速/无审计（cookie 持有者=管理员，单实例风险接受）；messages/history 为消息台持久会话历史只读端点（bbolt `message_history.db`，路径经 `dblocation.Resolve` 且文件名已登记注册表；bucket `messages` 按 `target_type:target` 每联系人存 JSON 环最近 200 条，记录 `{id,ts(ms),direction:"in"|"out",content,target_type,target}`，ts 升序旧→新，limit 默认 100 上限 200（>200 静默 clamp、解析失败或 <1 回 400），target 支持 OpenID 或纯数字虚拟 ID 反查，503=store 不可用；out 在 messages 发送成功后写入，in 在入站桥对 c2c/group 文本消息异步旁路写入（不改转发、失败仅日志）；重启不丢）。`/api/status` 在既有字段后追加 `history`（5s 后台采样×60 条=5 分钟环形缓冲，旧→新，small 恒 `[]`）/`counters`（mylog 原子计数；errors 经 `mylog.ErrLogToFile` 接线，现有调用点均在 `save_error` 门控内）/`uptime_seconds`/`last_message_time`。`auto_open_webui`（默认 false）控制启动自动打开浏览器，仅在启动时判定一次（修改需重启），与 webui 路由注册同门控（`frp_port=0 && !disable_webui`；通过记「将自动打开浏览器」，被拦记原因日志）；Windows 先 rundll32 失败回退 `cmd /c start "" <url>`，失败日志含具体错误与命令。详见 `docs/本版新增功能.md` 「Web 控制台」
 - **`StringOb11` 模式**：`config.GetStringOb11()` 控制消息 ID 类型（string vs int64），影响大量 ID 转换逻辑
 
 ### 消息系统特殊机制
@@ -349,10 +379,10 @@ Handler 签名：`func(client callapi.Client, api openapi.OpenAPI, apiv2 openapi
 ```
 ├── Processor/        # 入站事件处理（QQ API → OneBot）
 ├── handlers/         # 出站 API 处理（OneBot → QQ API）+ 消息解析（message_parser.go）+ CQ 码集中处理（cqcode.go）
-├── config/           # 配置加载与 GetXxx() 访问器（3100+ 行，含热重载逻辑）
+├── config/           # 配置加载与 GetXxx() 访问器（config.go 核心 + configtemplate.go 模板 + getter_*.go 按域访问器，含热重载逻辑）
 ├── structs/          # 配置结构体定义（Settings，YAML 标签）
 ├── idmap/            # 虚拟 ID ↔ OpenID 双向映射（bbolt + gRPC）
-├── dblocation/       # 自定义数据库位置（idmap 族）：文件名注册表 + 路径解析 + 可达性/文件锁探测 + 迁移裁决（`Setup`/`Resolve`，开关变更需重启）
+├── dblocation/       # 自定义数据库位置（idmap 族 + 消息台会话历史库）：文件名注册表 + 路径解析 + 可达性/文件锁探测 + 迁移裁决（`Setup`/`Resolve`，开关变更需重启）
 ├── echo/             # 消息 ID 映射、事件缓存、递归计数
 ├── callapi/          # Handler 注册框架 + ActionMessage 定义 + Client 接口
 ├── imagehosting/     # 统一图床后端（oss_type 4~10）
@@ -361,8 +391,7 @@ Handler 签名：`func(client callapi.Client, api openapi.OpenAPI, apiv2 openapi
 ├── go-silk/          # Silk 音频编码 SDK Fork（replace 引用）
 ├── silk/             # Silk 音频编码 Go 封装（go:embed exec/*）
 ├── mylog/            # 自定义日志库 + Prometheus 指标计数
-├── webui/            # WebUI API + go:embed 前端产物
-├── frontend/         # WebUI 前端源码（Vue3 + Quasar）
+├── webui/            # WebUI API + go:embed 前端产物（零构建 ESM，dist 直接入库）
 ├── template/         # 配置模板（首次运行生成 config.yml）
 ├── server/           # HTTP 路由（图片上传、webhook、正向WS、getid）
 ├── wsclient/         # 反向 WebSocket 客户端（含重连、写通道）

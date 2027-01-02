@@ -59,7 +59,7 @@ func (m *parityOpenAPI) PostGroupMessage(_ context.Context, groupID string, msg 
 // parityLoadConfig 注入 lazy_message_id=true（修复 1/2 的 2000 与 SSM 分支需要）。
 func parityLoadConfig(t *testing.T) {
 	t.Helper()
-	yml := strings.Replace(template.ConfigTemplate, "lazy_message_id : false", "lazy_message_id : true", 1)
+	yml := strings.Replace(template.ConfigTemplate, "lazy_message_id: false", "lazy_message_id: true", 1)
 	path := filepath.Join(t.TempDir(), "config.yml")
 	if err := os.WriteFile(path, []byte(yml), 0600); err != nil {
 		t.Fatalf("写入测试配置失败: %v", err)
@@ -67,6 +67,7 @@ func parityLoadConfig(t *testing.T) {
 	if _, err := config.LoadConfig(path, false); err != nil {
 		t.Fatalf("加载测试配置失败: %v", err)
 	}
+	t.Cleanup(config.ResetForTest)
 }
 
 // paritySentEventID 取最后一次群发送的 event_id。
@@ -112,7 +113,7 @@ func parityPushStack(t *testing.T, groupID, content string) {
 func TestParity1NewCrossGroupEventIDLookupUsesOrigGroup(t *testing.T) {
 	parityLoadConfig(t)
 	mock := &parityOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 	client := &adapterTestClient{}
 
@@ -170,7 +171,7 @@ func TestParity1LegacyCrossGroupEventIDLookupUsesOrigGroup(t *testing.T) {
 func TestParity1NewCrossGroupSSMUsesOrigGroup(t *testing.T) {
 	parityLoadConfig(t)
 	mock := &parityOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 	client := &adapterTestClient{}
 
@@ -232,7 +233,7 @@ func TestParity1LegacyCrossGroupSSMUsesOrigGroup(t *testing.T) {
 func TestParity2NewMemberRemoveNoBackfill(t *testing.T) {
 	parityLoadConfig(t)
 	mock := &parityOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 	client := &adapterTestClient{}
 
@@ -279,7 +280,7 @@ func TestParity2LegacyMemberRemoveNoBackfill(t *testing.T) {
 func TestParity2NewMemberAddKeepsInjectedEventID(t *testing.T) {
 	parityLoadConfig(t)
 	mock := &parityOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 	client := &adapterTestClient{}
 
@@ -304,7 +305,7 @@ func TestParity2NewMemberAddKeepsInjectedEventID(t *testing.T) {
 func TestParity2NewNoCQKeepsBackfill(t *testing.T) {
 	parityLoadConfig(t)
 	mock := &parityOpenAPI{}
-	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+	handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 	defer handlers.SetOutboundService(nil)
 	client := &adapterTestClient{}
 

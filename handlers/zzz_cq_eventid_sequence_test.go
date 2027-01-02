@@ -48,9 +48,9 @@ const (
 // mode=="new" 时额外置 cq_parse_mode=new，使动作型 CQ 码走 cqparse pending 路径。
 func seqLoadConfig(t *testing.T, mode string) {
 	t.Helper()
-	yml := strings.Replace(template.ConfigTemplate, "lazy_message_id : false", "lazy_message_id : true", 1)
+	yml := strings.Replace(template.ConfigTemplate, "lazy_message_id: false", "lazy_message_id: true", 1)
 	if mode == "new" {
-		yml = strings.Replace(yml, "cq_parse_mode : legacy", "cq_parse_mode : new", 1)
+		yml = strings.Replace(yml, "cq_parse_mode: legacy", "cq_parse_mode: new", 1)
 	}
 	path := filepath.Join(t.TempDir(), "config.yml")
 	if err := os.WriteFile(path, []byte(yml), 0600); err != nil {
@@ -59,6 +59,7 @@ func seqLoadConfig(t *testing.T, mode string) {
 	if _, err := config.LoadConfig(path, false); err != nil {
 		t.Fatalf("加载测试配置失败: %v", err)
 	}
+	t.Cleanup(config.ResetForTest)
 }
 
 // seqSend 在已由调用方 seqLoadConfig 装载配置的前提下，跑一次 send_group_msg，
@@ -70,7 +71,7 @@ func seqSend(t *testing.T, mode, groupID, userID, content, echoTag string) *pari
 	seqLoadConfig(t, mode)
 	mock := &parityOpenAPI{}
 	if mode == "new" {
-		handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock), outbound.RetryPolicy{}))
+		handlers.SetOutboundService(outbound.NewService(qq.NewQQSender(nil, mock, qq.LegacySenderFuncs{Group: handlers.SendFoundItemsGroup, Private: handlers.SendFoundItemsPrivate, Parts: handlers.PartsToFoundItems}), outbound.RetryPolicy{}))
 		defer handlers.SetOutboundService(nil)
 	}
 	client := &adapterTestClient{}

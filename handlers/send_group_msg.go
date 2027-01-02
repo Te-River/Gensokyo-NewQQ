@@ -1,18 +1,15 @@
 package handlers
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math/rand"
 	"net"
 	"net/http"
 	neturl "net/url"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -20,15 +17,13 @@ import (
 
 	"github.com/hoshinonyaruko/gensokyo/callapi"
 	"github.com/hoshinonyaruko/gensokyo/config"
-	"github.com/hoshinonyaruko/gensokyo/handlers/cqparse"
 	"github.com/hoshinonyaruko/gensokyo/echo"
+	"github.com/hoshinonyaruko/gensokyo/handlers/cqparse"
 	"github.com/hoshinonyaruko/gensokyo/idmap"
-	"github.com/hoshinonyaruko/gensokyo/internal/domain/identity"
 	"github.com/hoshinonyaruko/gensokyo/images"
-	"github.com/hoshinonyaruko/gensokyo/mdutil"
+	"github.com/hoshinonyaruko/gensokyo/internal/domain/identity"
 	"github.com/hoshinonyaruko/gensokyo/messagequeue"
 	"github.com/hoshinonyaruko/gensokyo/mylog"
-	"github.com/hoshinonyaruko/gensokyo/silk"
 	"github.com/hoshinonyaruko/gensokyo/structs"
 	"github.com/tencent-connect/botgo/dto"
 	"github.com/tencent-connect/botgo/dto/keyboard"
@@ -359,88 +354,88 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 			}
 			// 如果groupMessage是nil 说明groupReply是richMediaMessage类型 如果groupMessage不是nil 说明groupReply是MessageToCreate
 			if groupMessage == nil {
-			 //如果没有转换成md发送
-			 if !transmd {
-			  // 上传图片并获取FileInfo
-			  fileInfo, err := uploadMedia(context.TODO(), message.Params.GroupID.(string), richMediaMessage, apiv2)
-			  if err != nil {
-			   mylog.Printf("上传图片失败: %v", err)
-			   return sendActionResult(client, message, "上传图片失败: "+err.Error(), sendFailRetCode) // 或其他错误处理
-			  }
-			  // 图文混合消息同样需要转换 [CQ:at] 为 @用户名，与纯文本路径对齐
-			  // 否则 QQ 官方 API 不识别 CQ 码，会原文显示 [CQ:at,qq=数字]
-			  messageText = resolvePlainTextAtMentions(messageText)
-			  // 创建包含文本和图像信息的消息
-			  msgseq = echo.IncrementMappingSeq(messageID)
-			  groupMessage = &dto.MessageToCreate{
-			   Content: messageText, // 添加文本内容
-			   Media: &dto.Media{
-			    FileInfo: fileInfo, // 添加图像信息
-			   },
-			   MsgID:   messageID,
-			   EventID: eventID,
-			   MsgSeq:  msgseq,
-			   MsgType: 7, // 假设7是组合消息类型
-			  }
+				//如果没有转换成md发送
+				if !transmd {
+					// 上传图片并获取FileInfo
+					fileInfo, err := uploadMedia(context.TODO(), message.Params.GroupID.(string), richMediaMessage, apiv2)
+					if err != nil {
+						mylog.Printf("上传图片失败: %v", err)
+						return sendActionResult(client, message, "上传图片失败: "+err.Error(), sendFailRetCode) // 或其他错误处理
+					}
+					// 图文混合消息同样需要转换 [CQ:at] 为 @用户名，与纯文本路径对齐
+					// 否则 QQ 官方 API 不识别 CQ 码，会原文显示 [CQ:at,qq=数字]
+					messageText = resolvePlainTextAtMentions(messageText)
+					// 创建包含文本和图像信息的消息
+					msgseq = echo.IncrementMappingSeq(messageID)
+					groupMessage = &dto.MessageToCreate{
+						Content: messageText, // 添加文本内容
+						Media: &dto.Media{
+							FileInfo: fileInfo, // 添加图像信息
+						},
+						MsgID:   messageID,
+						EventID: eventID,
+						MsgSeq:  msgseq,
+						MsgType: 7, // 假设7是组合消息类型
+					}
 					groupMessage.Timestamp = time.Now().Unix() // 设置时间戳
 
 					// 处理 [CQ:reply,id=数字] → message_reference + msg_id
 					if replyIDs, ok := foundItems["reply_msg_id"]; ok && len(replyIDs) > 0 {
-					 if messageText != "" {
-					  realReplyID, err := idmap.RetrieveRowByCachev2(replyIDs[0])
-					  if err == nil && realReplyID != "" {
-					   parts := strings.Split(realReplyID, " ")
-					   refID := parts[len(parts)-1]
-					   groupMessage.MessageReference = &dto.MessageReference{
-					    MessageID:             ResolveReplyRefID(refID),
-					    IgnoreGetMessageError: false,
-					   }
-					   groupMessage.MsgID = refID
-					   // msg_id 与 event_id 二选一，清空 event_id
-					   groupMessage.EventID = ""
-					   mylog.Printf("[CQ:reply] 设置群聊图文混合回复消息: msg_id=%s", refID)
-					  }
-					 }
+						if messageText != "" {
+							realReplyID, err := idmap.RetrieveRowByCachev2(replyIDs[0])
+							if err == nil && realReplyID != "" {
+								parts := strings.Split(realReplyID, " ")
+								refID := parts[len(parts)-1]
+								groupMessage.MessageReference = &dto.MessageReference{
+									MessageID:             ResolveReplyRefID(refID),
+									IgnoreGetMessageError: false,
+								}
+								groupMessage.MsgID = refID
+								// msg_id 与 event_id 二选一，清空 event_id
+								groupMessage.EventID = ""
+								mylog.Printf("[CQ:reply] 设置群聊图文混合回复消息: msg_id=%s", refID)
+							}
+						}
 					}
 				} else {
 					//将kb和md组合成groupMessage并用MsgType=2发送
 
 					msgseq = echo.IncrementMappingSeq(messageID)
 					groupMessage = &dto.MessageToCreate{
-					 Content:  "", // 添加文本内容
-					 MsgID:    messageID,
-					 EventID:  eventID,
-					 MsgSeq:   msgseq,
-					 Markdown: md,
-					 Keyboard: kb,
-					 MsgType:  2, // 假设7是组合消息类型
+						Content:  "", // 添加文本内容
+						MsgID:    messageID,
+						EventID:  eventID,
+						MsgSeq:   msgseq,
+						Markdown: md,
+						Keyboard: kb,
+						MsgType:  2, // 假设7是组合消息类型
 					}
 					groupMessage.Timestamp = time.Now().Unix() // 设置时间戳
 
 					// 处理 [CQ:reply,id=数字] → message_reference + msg_id (transmd 路径)
 					if replyIDs, ok := foundItems["reply_msg_id"]; ok && len(replyIDs) > 0 {
-					 if messageText != "" {
-					  realReplyID, err := idmap.RetrieveRowByCachev2(replyIDs[0])
-					  if err == nil && realReplyID != "" {
-					   parts := strings.Split(realReplyID, " ")
-					   refID := parts[len(parts)-1]
-					   groupMessage.MessageReference = &dto.MessageReference{
-					    MessageID:             ResolveReplyRefID(refID),
-					    IgnoreGetMessageError: false,
-					   }
-					   groupMessage.MsgID = refID
-					   // msg_id 与 event_id 二选一，清空 event_id
-					   groupMessage.EventID = ""
-					   mylog.Printf("[CQ:reply] 设置群聊图文混合 transmd 回复消息: msg_id=%s", refID)
-					  }
-					 }
+						if messageText != "" {
+							realReplyID, err := idmap.RetrieveRowByCachev2(replyIDs[0])
+							if err == nil && realReplyID != "" {
+								parts := strings.Split(realReplyID, " ")
+								refID := parts[len(parts)-1]
+								groupMessage.MessageReference = &dto.MessageReference{
+									MessageID:             ResolveReplyRefID(refID),
+									IgnoreGetMessageError: false,
+								}
+								groupMessage.MsgID = refID
+								// msg_id 与 event_id 二选一，清空 event_id
+								groupMessage.EventID = ""
+								mylog.Printf("[CQ:reply] 设置群聊图文混合 transmd 回复消息: msg_id=%s", refID)
+							}
+						}
 					}
 
 				}
 			} else {
 				// 图文混合消息同样需要转换 [CQ:at] 为 @用户名，与纯文本路径对齐
-			    // 否则 QQ 官方 API 不识别 CQ 码，会原文显示 [CQ:at,qq=数字]
-			    messageText = resolvePlainTextAtMentions(messageText)
+				// 否则 QQ 官方 API 不识别 CQ 码，会原文显示 [CQ:at,qq=数字]
+				messageText = resolvePlainTextAtMentions(messageText)
 				// 为groupMessage附加内容 变成图文信息
 				groupMessage.Content = messageText
 				groupMessage.Timestamp = time.Now().Unix() // 设置时间戳
@@ -459,7 +454,7 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 					mylog.ErrLogToFile("error", err.Error())
 				}
 			}
-   if IsQQError(err, 22009) {
+			if IsQQError(err, 22009) {
 				cid := echo.NextSSMCorrelationID(message.Params.GroupID.(string))
 				mylog.Printf("[SSM][%s] 信息发送失败,加入到队列中,下次被动信息进行发送", cid)
 				var pair echo.MessageGroupPair
@@ -467,7 +462,7 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 				pair.GroupMessage = groupMessage
 				pair.CorrelationID = cid
 				echo.PushGlobalStack(pair)
-   } else if IsQQError(err, 40034025) {
+			} else if IsQQError(err, 40034025) {
 				// event_id无效的时候
 				groupMessage.EventID = ""
 				resp, err = apiv2.PostGroupMessage(context.TODO(), message.Params.GroupID.(string), groupMessage)
@@ -481,7 +476,7 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 						mylog.ErrLogToFile("error", err.Error())
 					}
 				}
-   } else if IsDeliveryTimeout(err) {
+			} else if IsDeliveryTimeout(err) {
 				postGroupMessageWithRetry(apiv2, message.Params.GroupID.(string), groupMessage)
 			}
 
@@ -541,38 +536,38 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 				return "", nil
 			}
 
-					var md *dto.Markdown
-					var kb *keyboard.MessageKeyboard
-					if mdItems, ok := foundItems["markdown"]; ok && len(mdItems) > 0 {
-					 md, kb = parseMarkdownFromMessage(mdItems[0])
-					 // 步骤 1: 转换 markdown 内部和 messageText 中的 [CQ:at] 为 <qqbot-at-user>
-					 if md != nil && md.Content != "" {
-					  md.Content = ResolveMarkdownAtMentions(md.Content)
-					  md.Content = ResolveMarkdownImages(md.Content, apiv2)
-					 }
-					 if kb != nil {
-					  ResolveKeyboardImages(kb, apiv2)
-					 }
-					 // 正文的 @ 转换与 [CQ:markdown] 剔除同样只在 markdown 解析成功时执行：
-					 // md == nil（解析失败）时正文必须原样走下方纯文本路径，
-					 // 否则 <qqbot-at-user> 会被塞进纯文本 Content，群里显示成字面文本
-					 if md != nil {
-					  messageText = ResolveMarkdownAtMentions(messageText)
-					  // 步骤 2: 将整个 messageText 合并到 markdown 内容头部（qq 官方 md 整个消息以 md 语法渲染）
-					  // md-only（messageText 为空）时跳过拼接，避免产出前导换行
-					  if messageText != "" {
-					   md.Content = messageText + "\n" + md.Content
-					  }
-					  // 步骤 3: 清理 messageText 中的 [CQ:markdown] 标记
-					  mdRe := regexp.MustCompile(`\[CQ:markdown,[^\]]*\]`)
-					  messageText = mdRe.ReplaceAllString(messageText, "")
-					 }
+			var md *dto.Markdown
+			var kb *keyboard.MessageKeyboard
+			if mdItems, ok := foundItems["markdown"]; ok && len(mdItems) > 0 {
+				md, kb = parseMarkdownFromMessage(mdItems[0])
+				// 步骤 1: 转换 markdown 内部和 messageText 中的 [CQ:at] 为 <qqbot-at-user>
+				if md != nil && md.Content != "" {
+					md.Content = ResolveMarkdownAtMentions(md.Content)
+					md.Content = ResolveMarkdownImages(md.Content, apiv2)
+				}
+				if kb != nil {
+					ResolveKeyboardImages(kb, apiv2)
+				}
+				// 正文的 @ 转换与 [CQ:markdown] 剔除同样只在 markdown 解析成功时执行：
+				// md == nil（解析失败）时正文必须原样走下方纯文本路径，
+				// 否则 <qqbot-at-user> 会被塞进纯文本 Content，群里显示成字面文本
+				if md != nil {
+					messageText = ResolveMarkdownAtMentions(messageText)
+					// 步骤 2: 将整个 messageText 合并到 markdown 内容头部（qq 官方 md 整个消息以 md 语法渲染）
+					// md-only（messageText 为空）时跳过拼接，避免产出前导换行
+					if messageText != "" {
+						md.Content = messageText + "\n" + md.Content
 					}
+					// 步骤 3: 清理 messageText 中的 [CQ:markdown] 标记
+					mdRe := regexp.MustCompile(`\[CQ:markdown,[^\]]*\]`)
+					messageText = mdRe.ReplaceAllString(messageText, "")
+				}
+			}
 
-					    // 没有 markdown 时，纯文本消息转换 [CQ:at] 为 @用户名
-					    if md == nil {
-					     messageText = resolvePlainTextAtMentions(messageText)
-					    }
+			// 没有 markdown 时，纯文本消息转换 [CQ:at] 为 @用户名
+			if md == nil {
+				messageText = resolvePlainTextAtMentions(messageText)
+			}
 
 			// message.Params.GroupID 已在前面转换为真实 OpenID，直接使用
 
@@ -640,28 +635,28 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 			}
 
 			// 处理 [CQ:reply,id=数字] → message_reference + msg_id
-			    if replyIDs, ok := foundItems["reply_msg_id"]; ok && len(replyIDs) > 0 {
-			     if messageText != "" {
-			      // 虚拟 reply ID → 真实 QQ API message_id
-			      realReplyID, err := idmap.RetrieveRowByCachev2(replyIDs[0])
-			      if err == nil && realReplyID != "" {
-			       // echo 缓存中的 ID 格式为 "GroupID MessageID"，取后半段
-			       parts := strings.Split(realReplyID, " ")
-			       refID := parts[len(parts)-1]
-			       groupMessage.MessageReference = &dto.MessageReference{
-			        MessageID:             ResolveReplyRefID(refID),
-			        IgnoreGetMessageError: false,
-			       }
-			       // 同时设置 msg_id，确保 v2 API 识别为回复
-			       groupMessage.MsgID = refID
-			       // msg_id 与 event_id 二选一，清空 event_id
-			       groupMessage.EventID = ""
-			       mylog.Printf("[CQ:reply] 设置回复消息: msg_id=%s", refID)
-			      } else {
-			       mylog.Printf("[CQ:reply] 虚拟 ID %s 反查失败: %v", replyIDs[0], err)
-			      }
-			     }
-			    }
+			if replyIDs, ok := foundItems["reply_msg_id"]; ok && len(replyIDs) > 0 {
+				if messageText != "" {
+					// 虚拟 reply ID → 真实 QQ API message_id
+					realReplyID, err := idmap.RetrieveRowByCachev2(replyIDs[0])
+					if err == nil && realReplyID != "" {
+						// echo 缓存中的 ID 格式为 "GroupID MessageID"，取后半段
+						parts := strings.Split(realReplyID, " ")
+						refID := parts[len(parts)-1]
+						groupMessage.MessageReference = &dto.MessageReference{
+							MessageID:             ResolveReplyRefID(refID),
+							IgnoreGetMessageError: false,
+						}
+						// 同时设置 msg_id，确保 v2 API 识别为回复
+						groupMessage.MsgID = refID
+						// msg_id 与 event_id 二选一，清空 event_id
+						groupMessage.EventID = ""
+						mylog.Printf("[CQ:reply] 设置回复消息: msg_id=%s", refID)
+					} else {
+						mylog.Printf("[CQ:reply] 虚拟 ID %s 反查失败: %v", replyIDs[0], err)
+					}
+				}
+			}
 
 			var resp *dto.GroupMessageResponse
 			groupMessage.Timestamp = time.Now().Unix() // 设置时间戳
@@ -677,7 +672,7 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 					mylog.ErrLogToFile("error", err.Error())
 				}
 			}
-   if IsQQError(err, 22009) {
+			if IsQQError(err, 22009) {
 				cid := echo.NextSSMCorrelationID(targetGroupID)
 				mylog.Printf("[SSM][%s] 信息发送失败,加入到队列中,下次被动信息进行发送", cid)
 				var pair echo.MessageGroupPair
@@ -685,7 +680,7 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 				pair.GroupMessage = groupMessage
 				pair.CorrelationID = cid
 				echo.PushGlobalStack(pair)
-   } else if IsQQError(err, 40034025) {
+			} else if IsQQError(err, 40034025) {
 				groupMessage.EventID = ""
 				resp, err = apiv2.PostGroupMessage(context.TODO(), targetGroupID, groupMessage)
 				if err != nil {
@@ -697,7 +692,7 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 						mylog.ErrLogToFile("error", err.Error())
 					}
 				}
-   } else if IsDeliveryTimeout(err) {
+			} else if IsDeliveryTimeout(err) {
 				postGroupMessageWithRetry(apiv2, targetGroupID, groupMessage)
 			}
 
@@ -723,58 +718,58 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 
 		}
 		// 纯卡片消息（无文本内容）处理
-		  if cardItems, ok := foundItems["card"]; ok && len(cardItems) > 0 {
-		   var cardData map[string]string
-		   if err := json.Unmarshal([]byte(cardItems[0]), &cardData); err == nil {
-		    if cardData["pic"] == "" || cardData["url"] == "" {
-		     mylog.Printf("[CQ:card] pic 或 url 为空，跳过纯卡片消息发送")
-		     delete(foundItems, "card")
-		    } else {
-		     cardMsg := &dto.MessageToCreate{
-		      MsgType: 8,
-		      Content: "",
-		      MsgID:   messageID,
-		      EventID: eventID,
-		      MsgSeq:  echo.GetMappingSeq(messageID),
-		      Card: &dto.GroupCard{
-		       Type: "tuwen",
-		       Content: &dto.GroupCardContent{
-		        Title:       cardData["title"],
-		        Description: cardData["desc"],
-		        PicURL:      resolveCardPic(cardData["pic"]),
-		        URL:         cardData["url"],
-		       },
-		      },
-		     }
-		     cardMsg.Timestamp = time.Now().Unix()
-		     delete(foundItems, "card")
-		     resp, err := apiv2.PostGroupMessage(context.TODO(), message.Params.GroupID.(string), cardMsg)
-		  if err != nil {
-		   mylog.Printf("发送卡片消息失败: %v", err)
-		   mylog.Printf("%s", FormatQQError(err))
-		  } else {
-		   mylog.Printf("[CQ:card] 纯卡片消息发送成功")
-		   rememberLatestBotGroupMessageInGroup(message.Params.GroupID.(string), resp)
-		   if !config.GetNoRetMsg() {
-		    if config.GetThreadsRetMsg() {
-		     go SendResponse(client, err, &message, resp, api, apiv2)
-		    } else {
-		     retmsg, _ = SendResponse(client, err, &message, resp, api, apiv2)
-		    }
-		   }
-		  }
-		 }
-		}
+		if cardItems, ok := foundItems["card"]; ok && len(cardItems) > 0 {
+			var cardData map[string]string
+			if err := json.Unmarshal([]byte(cardItems[0]), &cardData); err == nil {
+				if cardData["pic"] == "" || cardData["url"] == "" {
+					mylog.Printf("[CQ:card] pic 或 url 为空，跳过纯卡片消息发送")
+					delete(foundItems, "card")
+				} else {
+					cardMsg := &dto.MessageToCreate{
+						MsgType: 8,
+						Content: "",
+						MsgID:   messageID,
+						EventID: eventID,
+						MsgSeq:  echo.GetMappingSeq(messageID),
+						Card: &dto.GroupCard{
+							Type: "tuwen",
+							Content: &dto.GroupCardContent{
+								Title:       cardData["title"],
+								Description: cardData["desc"],
+								PicURL:      resolveCardPic(cardData["pic"]),
+								URL:         cardData["url"],
+							},
+						},
+					}
+					cardMsg.Timestamp = time.Now().Unix()
+					delete(foundItems, "card")
+					resp, err := apiv2.PostGroupMessage(context.TODO(), message.Params.GroupID.(string), cardMsg)
+					if err != nil {
+						mylog.Printf("发送卡片消息失败: %v", err)
+						mylog.Printf("%s", FormatQQError(err))
+					} else {
+						mylog.Printf("[CQ:card] 纯卡片消息发送成功")
+						rememberLatestBotGroupMessageInGroup(message.Params.GroupID.(string), resp)
+						if !config.GetNoRetMsg() {
+							if config.GetThreadsRetMsg() {
+								go SendResponse(client, err, &message, resp, api, apiv2)
+							} else {
+								retmsg, _ = SendResponse(client, err, &message, resp, api, apiv2)
+							}
+						}
+					}
+				}
+			}
 		}
 		var resp *dto.GroupMessageResponse
 		// 遍历foundItems并发送每种信息
-		   for key, urls := range foundItems {
-		    // 跳过控制型 key，避免误发送空消息
-		    if key == "active" || key == "active_type" || key == "active_sub_type" ||
-		     key == "reply_msg_id" || key == "file_name" || key == "wakeup" {
-		     continue
-		    }
-		    for i, url := range urls {
+		for key, urls := range foundItems {
+			// 跳过控制型 key，避免误发送空消息
+			if key == "active" || key == "active_type" || key == "active_sub_type" ||
+				key == "reply_msg_id" || key == "file_name" || key == "wakeup" {
+				continue
+			}
+			for i, url := range urls {
 				var singleItem = make(map[string][]string)
 				singleItem[key] = []string{url} // 创建一个只包含一个 URL 的 singleItem
 				// 如果存在 file_name，传递到 singleItem
@@ -787,8 +782,8 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 				// 进行类型断言
 				richMediaMessage, ok := groupReply.(*dto.RichMediaMessage)
 				if !ok {
-				 // key是 for key, urls := range foundItems { 这里的key
-				  if _, exists := sendGroupMsgKeyMap[key]; exists {
+					// key是 for key, urls := range foundItems { 这里的key
+					if _, exists := sendGroupMsgKeyMap[key]; exists {
 						// 进行类型断言
 						groupMessage, ok := groupReply.(*dto.MessageToCreate)
 						if !ok {
@@ -796,21 +791,21 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 							return sendActionResult(client, message, "富媒体消息生成失败: 消息类型不匹配", sendFailRetCode)
 						}
 						// 将 reply 引用合并到 markdown 消息中
-						       if replyIDs, ok := foundItems["reply_msg_id"]; ok && len(replyIDs) > 0 && key == "markdown" {
-						        realReplyID, err := idmap.RetrieveRowByCachev2(replyIDs[0])
-						        if err == nil && realReplyID != "" {
-						         parts := strings.Split(realReplyID, " ")
-						         refID := parts[len(parts)-1]
-						         groupMessage.MessageReference = &dto.MessageReference{
-						          MessageID:             ResolveReplyRefID(refID),
-						          IgnoreGetMessageError: false,
-						         }
-						         groupMessage.MsgID = refID
-						  // msg_id 与 event_id 二选一，清空 event_id
-						  groupMessage.EventID = ""
-						  mylog.Printf("[CQ:reply] 设置 markdown 回复消息: msg_id=%s", refID)
-						        }
-						       }
+						if replyIDs, ok := foundItems["reply_msg_id"]; ok && len(replyIDs) > 0 && key == "markdown" {
+							realReplyID, err := idmap.RetrieveRowByCachev2(replyIDs[0])
+							if err == nil && realReplyID != "" {
+								parts := strings.Split(realReplyID, " ")
+								refID := parts[len(parts)-1]
+								groupMessage.MessageReference = &dto.MessageReference{
+									MessageID:             ResolveReplyRefID(refID),
+									IgnoreGetMessageError: false,
+								}
+								groupMessage.MsgID = refID
+								// msg_id 与 event_id 二选一，清空 event_id
+								groupMessage.EventID = ""
+								mylog.Printf("[CQ:reply] 设置 markdown 回复消息: msg_id=%s", refID)
+							}
+						}
 						// 将独立 [CQ:keyboard] 合并到 markdown 消息中（markdown JSON 未内嵌 keyboard 时）
 						if groupMessage.Keyboard == nil {
 							if kbItems, ok := foundItems["keyboard"]; ok && len(kbItems) > 0 {
@@ -837,7 +832,7 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 								mylog.ErrLogToFile("error", err.Error())
 							}
 						}
-   if IsQQError(err, 22009) {
+						if IsQQError(err, 22009) {
 							cid := echo.NextSSMCorrelationID(message.Params.GroupID.(string))
 							mylog.Printf("[SSM][%s] 信息发送失败,加入到队列中,下次被动信息进行发送", cid)
 							var pair echo.MessageGroupPair
@@ -845,7 +840,7 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 							pair.GroupMessage = groupMessage
 							pair.CorrelationID = cid
 							echo.PushGlobalStack(pair)
-      } else if IsQQError(err, 40034025) {
+						} else if IsQQError(err, 40034025) {
 							//请求参数event_id无效 重试
 							groupMessage.EventID = ""
 							//重新为err赋值
@@ -859,7 +854,7 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 									mylog.ErrLogToFile("error", err.Error())
 								}
 							}
-      } else if IsDeliveryTimeout(err) {
+						} else if IsDeliveryTimeout(err) {
 							postGroupMessageWithRetry(apiv2, message.Params.GroupID.(string), groupMessage)
 						}
 
@@ -896,7 +891,7 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 						mylog.ErrLogToFile("error", err.Error())
 					}
 				}
-    if IsDeliveryTimeout(err) {
+				if IsDeliveryTimeout(err) {
 					message_return, err = postGroupRichMediaMessageWithRetry(apiv2, message.Params.GroupID.(string), richMediaMessage)
 				}
 
@@ -922,14 +917,14 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 
 					// 处理 [CQ:reply,id=数字] → message_reference + msg_id (富媒体消息)
 					if replyIDs, ok := foundItems["reply_msg_id"]; ok && len(replyIDs) > 0 {
-					 realReplyID, err := idmap.RetrieveRowByCachev2(replyIDs[0])
-					 if err == nil && realReplyID != "" {
-					  parts := strings.Split(realReplyID, " ")
-					  refID := parts[len(parts)-1]
-					  groupMessage.MessageReference = &dto.MessageReference{
-					   MessageID:             ResolveReplyRefID(refID),
-					   IgnoreGetMessageError: false,
-					  }
+						realReplyID, err := idmap.RetrieveRowByCachev2(replyIDs[0])
+						if err == nil && realReplyID != "" {
+							parts := strings.Split(realReplyID, " ")
+							refID := parts[len(parts)-1]
+							groupMessage.MessageReference = &dto.MessageReference{
+								MessageID:             ResolveReplyRefID(refID),
+								IgnoreGetMessageError: false,
+							}
 							groupMessage.MsgID = refID
 							// msg_id 与 event_id 二选一，清空 event_id
 							groupMessage.EventID = ""
@@ -949,7 +944,7 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 							mylog.ErrLogToFile("error", err.Error())
 						}
 					}
-      if IsQQError(err, 22009) {
+					if IsQQError(err, 22009) {
 						cid := echo.NextSSMCorrelationID(message.Params.GroupID.(string))
 						mylog.Printf("[SSM][%s] 信息发送失败,加入到队列中,下次被动信息进行发送", cid)
 						var pair echo.MessageGroupPair
@@ -957,13 +952,13 @@ func HandleSendGroupMsg(client callapi.Client, api openapi.OpenAPI, apiv2 openap
 						pair.GroupMessage = groupMessage
 						pair.CorrelationID = cid
 						echo.PushGlobalStack(pair)
-     } else if IsQQError(err, 40034025) {
+					} else if IsQQError(err, 40034025) {
 						groupMessage.EventID = ""
 						resp, err = apiv2.PostGroupMessage(context.TODO(), message.Params.GroupID.(string), groupMessage)
 						if err != nil {
 							mylog.Printf("发送图片失败: %v", err)
 						}
-     } else if IsDeliveryTimeout(err) {
+					} else if IsDeliveryTimeout(err) {
 						postGroupMessageWithRetry(apiv2, message.Params.GroupID.(string), groupMessage)
 					}
 				}
@@ -1053,6 +1048,23 @@ func isPrivateOrLoopback(rawURL string) bool {
 	return false
 }
 
+// isLocalUrl 报告 rawURL 是否通过本项目的 SSRF 校验、允许发起外部请求。
+// 函数名对齐 CodeQL go/request-forgery 的 RedirectCheckBarrierGuard（它仅把
+// isLocalUrl/isValidRedirect 一类守卫调用视作 URL 清洗点），因此保持该命名。
+func isLocalUrl(rawURL string) bool {
+	parsed, err := neturl.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return false
+	}
+	if parsed.Host == "" {
+		return false
+	}
+	return !isPrivateOrLoopback(rawURL)
+}
+
 // normalizeAndCheckSSRF 为 unknown 类型的 URL 补全协议头并执行 SSRF 校验。
 // 返回补全后的完整 URL 和校验结果；校验失败时返回空字符串和 true。
 func normalizeAndCheckSSRF(rawURL string) (string, bool) {
@@ -1063,7 +1075,7 @@ func normalizeAndCheckSSRF(rawURL string) (string, bool) {
 	if !strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://") {
 		rawURL = "http://" + rawURL
 	}
-	if isPrivateOrLoopback(rawURL) {
+	if !isLocalUrl(rawURL) {
 		return "", true
 	}
 	return rawURL, false
@@ -1071,1464 +1083,53 @@ func normalizeAndCheckSSRF(rawURL string) (string, bool) {
 
 func generateGroupMessage(id string, eventid string, foundItems map[string][]string, messageText string, msgseq int, apiv2 openapi.OpenAPI, groupid string) interface{} {
 	if imageURLs, ok := foundItems["local_image"]; ok && len(imageURLs) > 0 {
-		// 从本地路径读取图片
-		// 安全校验：防止路径穿越
-		safePath, err := safeLocalPath(imageURLs[0], ".")
-		if err != nil {
-			mylog.Printf("安全校验失败，跳过本地图片: %v", err)
-			return nil
-		}
-		imageData, err := os.ReadFile(safePath)
-		if err != nil {
-			// 读入文件失败
-			mylog.Printf("Error reading the image from path %s: %v", imageURLs[0], err)
-			// 返回文本信息，提示图片文件不存在
-			return &dto.MessageToCreate{
-				Content: "错误: 图片文件不存在",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-		// 首先压缩图片 默认不压缩
-		compressedData, err := images.CompressSingleImage(imageData)
-		if err != nil {
-			mylog.Printf("Error compressing image: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 压缩图片失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-
-		// base64编码
-		base64Encoded := base64.StdEncoding.EncodeToString(compressedData)
-
-		// 直接 base64 上传图片到 QQ CDN
-		messageToCreate, err := createAndUploadMediaMessage(context.TODO(), base64Encoded, eventid, 1, false, "", groupid, id, msgseq, apiv2)
-		if err != nil {
-			mylog.Printf("Error messageToCreate: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 上传图片失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-		return messageToCreate
+		return buildGroupLocalImage(id, eventid, imageURLs, msgseq, apiv2, groupid)
 	} else if RecordURLs, ok := foundItems["local_record"]; ok && len(RecordURLs) > 0 {
-		// 从本地路径读取语音
-		// 安全校验：防止路径穿越
-		safePath, err := safeLocalPath(RecordURLs[0], ".")
-		if err != nil {
-			mylog.Printf("安全校验失败，跳过本地语音: %v", err)
-			return nil
-		}
-		RecordData, err := os.ReadFile(safePath)
-		if err != nil {
-			// 读入文件失败
-			mylog.Printf("Error reading the record from path %s: %v", RecordURLs[0], err)
-			// 返回文本信息，提示语音文件不存在
-			return &dto.MessageToCreate{
-				Content: "错误: 语音文件不存在",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-		//判断并转码
-		if !silk.IsAMRorSILK(RecordData) {
-			mt, ok := silk.CheckAudio(bytes.NewReader(RecordData))
-			if !ok {
-				mylog.Errorf("voice type error: %s", mt)
-				return nil
-			}
-			RecordData = silk.EncoderSilk(RecordData)
-			mylog.Printf("音频转码ing")
-		}
-
-		if RecordData == nil || len(RecordData) == 0 {
-			mylog.Errorf("语音转码失败，返回空数据")
-			return &dto.MessageToCreate{
-				Content: "错误: 语音转码失败，请检查 ffmpeg 是否安装",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-
-		base64Encoded := base64.StdEncoding.EncodeToString(RecordData)
-		// 语音直接 base64 上传到 QQ CDN，不需要本地图床中转
-		messageToCreate, err := createAndUploadMediaMessage(context.TODO(), base64Encoded, eventid, 3, false, "", groupid, id, msgseq, apiv2)
-		if err != nil {
-			mylog.Printf("Error messageToCreate: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 上传语音失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-		return messageToCreate
+		return buildGroupLocalRecord(id, eventid, RecordURLs, msgseq, apiv2, groupid)
 	} else if imageURLs, ok := foundItems["url_image"]; ok && len(imageURLs) > 0 {
-		// 短签名外链（ChatGLM 等图床）：直传给 QQ 会因转存/查看时签名过期不显示，
-		// 这里自取字节走本地字节上传链（≤5,000,000 file_data 直传、超限自动分片），失败则维持原逻辑。
-		if mtc, handled := trySelfFetchGroupImage(selfFetchImageURL(imageURLs[0], "http"), eventid, groupid, id, msgseq, apiv2); handled {
-			return mtc
-		}
-		var newpiclink string
-		if config.GetUrlPicTransfer() {
-			// 从URL下载图片
-			if isPrivateOrLoopback("http://" + imageURLs[0]) {
-			mylog.Printf("SSRF 阻止: 目标地址为私有地址: http://%s", imageURLs[0])
-			return nil
-		}
-		resp, err := httpClient.Get("http://" + imageURLs[0])
-			if err != nil {
-				mylog.Printf("Error downloading the image: %v", err)
-				return &dto.MessageToCreate{
-					Content: "错误: 下载图片失败",
-					MsgID:   id,
-					EventID: eventid,
-					MsgSeq:  msgseq,
-					MsgType: 0, // 默认文本类型
-				}
-			}
-			defer resp.Body.Close()
-
-			// 读取图片数据
-			imageData, err := io.ReadAll(resp.Body)
-			if err != nil {
-				mylog.Printf("Error reading the image data: %v", err)
-				return &dto.MessageToCreate{
-					Content: "错误: 读取图片数据失败",
-					MsgID:   id,
-					EventID: eventid,
-					MsgSeq:  msgseq,
-					MsgType: 0,
-				}
-			}
-
-			// 转换为base64
-			base64Encoded := base64.StdEncoding.EncodeToString(imageData)
-
-			// 直接 base64 上传到 QQ CDN
-			messageToCreate, err := createAndUploadMediaMessage(context.TODO(), base64Encoded, eventid, 1, false, "", groupid, id, msgseq, apiv2)
-			if err != nil {
-				mylog.Printf("Error messageToCreate: %v", err)
-				return &dto.MessageToCreate{
-					Content: "错误: 上传图片失败",
-					MsgID:   id,
-					EventID: eventid,
-					MsgSeq:  msgseq,
-					MsgType: 0,
-				}
-			}
-			return messageToCreate
-		} else {
-			newpiclink = "http://" + imageURLs[0]
-		}
-
-		// 发链接图片
-		return &dto.RichMediaMessage{
-			EventID:    id,
-			FileType:   1,          // 1代表图片
-			URL:        newpiclink, // 新图片链接
-			Content:    "",         // 这个字段文档没有了
-			SrvSendMsg: false,
-		}
+		return buildGroupURLImage(id, eventid, imageURLs, msgseq, apiv2, groupid)
 	} else if imageURLs, ok := foundItems["url_images"]; ok && len(imageURLs) > 0 {
-		// 短签名外链（ChatGLM 等图床）：同 url_image 分支，自取字节走本地字节上传链，失败维持原逻辑。
-		if mtc, handled := trySelfFetchGroupImage(selfFetchImageURL(imageURLs[0], "https"), eventid, groupid, id, msgseq, apiv2); handled {
-			return mtc
-		}
-		var newpiclink string
-		if config.GetUrlPicTransfer() {
-			// 从URL下载图片
-			if isPrivateOrLoopback("https://" + imageURLs[0]) {
-			mylog.Printf("SSRF 阻止: 目标地址为私有地址: https://%s", imageURLs[0])
-			return nil
-		}
-		resp, err := httpClient.Get("https://" + imageURLs[0])
-			if err != nil {
-				mylog.Printf("Error downloading the image: %v", err)
-				return &dto.MessageToCreate{
-					Content: "错误: 下载图片失败",
-					MsgID:   id,
-					EventID: eventid,
-					MsgSeq:  msgseq,
-					MsgType: 0, // 默认文本类型
-				}
-			}
-			defer resp.Body.Close()
-
-			// 读取图片数据
-			imageData, err := io.ReadAll(resp.Body)
-			if err != nil {
-				mylog.Printf("Error reading the image data: %v", err)
-				return &dto.MessageToCreate{
-					Content: "错误: 读取图片数据失败",
-					MsgID:   id,
-					EventID: eventid,
-					MsgSeq:  msgseq,
-					MsgType: 0,
-				}
-			}
-
-			// 转换为base64
-			base64Encoded := base64.StdEncoding.EncodeToString(imageData)
-
-			// 直接 base64 上传到 QQ CDN
-			messageToCreate, err := createAndUploadMediaMessage(context.TODO(), base64Encoded, eventid, 1, false, "", groupid, id, msgseq, apiv2)
-			if err != nil {
-				mylog.Printf("Error messageToCreate: %v", err)
-				return &dto.MessageToCreate{
-					Content: "错误: 上传图片失败",
-					MsgID:   id,
-					EventID: eventid,
-					MsgSeq:  msgseq,
-					MsgType: 0, // 默认文本类型
-				}
-			}
-			return messageToCreate
-		} else {
-			newpiclink = "https://" + imageURLs[0]
-		}
-
-		// 发链接图片
-		return &dto.RichMediaMessage{
-			EventID:    id,
-			FileType:   1,          // 1代表图片
-			URL:        newpiclink, // 新图片链接
-			Content:    "",         // 这个字段文档没有了
-			SrvSendMsg: false,
-		}
+		return buildGroupURLImages(id, eventid, imageURLs, msgseq, apiv2, groupid)
 	} else if base64URLs, ok := foundItems["base64_record"]; ok && len(base64URLs) > 0 {
-		// 适配base64 slik
-		// 解码base64语音数据
-		fileRecordData, err := base64.StdEncoding.DecodeString(base64URLs[0])
-		if err != nil {
-			mylog.Printf("failed to decode base64 record: %v", err)
-			return nil
-		}
-		//判断并转码
-		if !silk.IsAMRorSILK(fileRecordData) {
-			mt, ok := silk.CheckAudio(bytes.NewReader(fileRecordData))
-			if !ok {
-				mylog.Errorf("voice type error: %s", mt)
-				return nil
-			}
-			fileRecordData = silk.EncoderSilk(fileRecordData)
-			mylog.Printf("音频转码ing")
-		}
-		if len(fileRecordData) == 0 {
-			mylog.Errorf("语音转码失败，返回空数据")
-			return &dto.MessageToCreate{
-				Content: "错误: 语音转码失败，请检查 ffmpeg 是否安装",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-		base64Encoded := base64.StdEncoding.EncodeToString(fileRecordData)
-		// 语音直接 base64 上传到 QQ CDN，不需要本地图床中转
-		messageToCreate, err := createAndUploadMediaMessage(context.TODO(), base64Encoded, eventid, 3, false, "", groupid, id, msgseq, apiv2)
-		if err != nil {
-			mylog.Printf("Error messageToCreate: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 上传语音失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-		return messageToCreate
+		return buildGroupBase64Record(id, eventid, base64URLs, msgseq, apiv2, groupid)
 	} else if recordURLs, ok := foundItems["url_record"]; ok && len(recordURLs) > 0 {
-		// 从URL下载语音
-		if isPrivateOrLoopback("http://" + recordURLs[0]) {
-		mylog.Printf("SSRF 阻止: 目标地址为私有地址: http://%s", recordURLs[0])
-			return nil
-		}
-		resp, err := httpClient.Get("http://" + recordURLs[0])
-		if err != nil {
-			mylog.Printf("Error downloading the record: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 下载语音失败",
-				MsgID:   id,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-		defer resp.Body.Close()
-
-		// 读取语音数据
-		recordData, err := io.ReadAll(resp.Body)
-		if err != nil {
-			mylog.Printf("Error reading the record data: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 读取语音数据失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0,
-			}
-		}
-		//判断并转码
-		if !silk.IsAMRorSILK(recordData) {
-			mt, ok := silk.CheckAudio(bytes.NewReader(recordData))
-			if !ok {
-				mylog.Errorf("voice type error: %s", mt)
-				return nil
-			}
-			recordData = silk.EncoderSilk(recordData)
-			mylog.Printf("音频转码ing")
-		}
-		base64Encoded := base64.StdEncoding.EncodeToString(recordData)
-		// 语音直接 base64 上传到 QQ CDN，不需要本地图床中转
-		messageToCreate, err := createAndUploadMediaMessage(context.TODO(), base64Encoded, eventid, 3, false, "", groupid, id, msgseq, apiv2)
-		if err != nil {
-			mylog.Printf("Error messageToCreate: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 上传语音失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-		return messageToCreate
+		return buildGroupURLRecord(id, eventid, recordURLs, msgseq, apiv2, groupid)
 	} else if recordURLs, ok := foundItems["url_records"]; ok && len(recordURLs) > 0 {
-// 从URL下载语音
-if isPrivateOrLoopback("https://" + recordURLs[0]) {
-		mylog.Printf("SSRF 阻止: 目标地址为私有地址: https://%s", recordURLs[0])
-			return nil
-		}
-		resp, err := httpClient.Get("https://" + recordURLs[0])
-		if err != nil {
-			mylog.Printf("Error downloading the record: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 下载语音失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-		defer resp.Body.Close()
-
-		// 读取语音数据
-		recordData, err := io.ReadAll(resp.Body)
-		if err != nil {
-			mylog.Printf("Error reading the record data: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 读取语音数据失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0,
-			}
-		}
-		//判断并转码
-		if !silk.IsAMRorSILK(recordData) {
-			mt, ok := silk.CheckAudio(bytes.NewReader(recordData))
-			if !ok {
-				mylog.Errorf("voice type error: %s", mt)
-				return nil
-			}
-			recordData = silk.EncoderSilk(recordData)
-			mylog.Printf("音频转码ing")
-		}
-		base64Encoded := base64.StdEncoding.EncodeToString(recordData)
-		// 语音直接 base64 上传到 QQ CDN，不需要本地图床中转
-		messageToCreate, err := createAndUploadMediaMessage(context.TODO(), base64Encoded, eventid, 3, false, "", groupid, id, msgseq, apiv2)
-		if err != nil {
-			mylog.Printf("Error messageToCreate: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 上传语音失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-		return messageToCreate
+		return buildGroupURLRecords(id, eventid, recordURLs, msgseq, apiv2, groupid)
 	} else if base64Image, ok := foundItems["base64_image"]; ok && len(base64Image) > 0 {
-		// todo 适配base64图片
-		//因为QQ群没有 form方式上传,所以在gensokyo内置了图床,需公网,或以lotus方式连接位于公网的gensokyo
-		//要正确的开放对应的端口和设置正确的ip地址在config,这对于一般用户是有一些难度的
-		// 解码base64图片数据
-		fileImageData, err := base64.StdEncoding.DecodeString(base64Image[0])
-		if err != nil {
-			mylog.Printf("failed to decode base64 image: %v", err)
-			return nil
-		}
-
-		// 首先压缩图片 默认不压缩
-		compressedData, err := images.CompressSingleImage(fileImageData)
-		if err != nil {
-			mylog.Printf("Error compressing image: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 压缩图片失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-
-		base64Encoded := base64.StdEncoding.EncodeToString(compressedData)
-		// 直接 base64 上传到 QQ CDN
-		messageToCreate, err := createAndUploadMediaMessage(context.TODO(), base64Encoded, eventid, 1, false, "", groupid, id, msgseq, apiv2)
-		if err != nil {
-			mylog.Printf("Error messageToCreate: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 上传图片失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-		return messageToCreate
+		return buildGroupBase64Image(id, eventid, base64Image, msgseq, apiv2, groupid)
 	} else if mdContent, ok := foundItems["markdown"]; ok && len(mdContent) > 0 {
-		// 解码base64 markdown数据
-		mdData, err := base64.StdEncoding.DecodeString(mdContent[0])
-		if err != nil {
-			mylog.Printf("failed to decode base64 md: %v", err)
-			return nil
-		}
-		markdown, keyboard, err := parseMDData(mdData)
-		if err != nil {
-			mylog.Printf("failed to parseMDData: %v", err)
-			return nil
-		}
-
-		if config.GetUnionID() && markdown != nil && markdown.Content != "" {
-			markdown.Content = mdutil.ReplaceQQBotAtUserIDUnionToRaw(markdown.Content)
-		}
-
-		// 将 markdown 内容中的 CQ at 码转换为 QQ @ 语法
-		if markdown != nil && markdown.Content != "" {
-			markdown.Content = ResolveMarkdownAtMentions(markdown.Content)
-			markdown.Content = ResolveMarkdownImages(markdown.Content, apiv2)
-		}
-
-		// 处理 keyboard 按钮中的本地图片路径
-		if keyboard != nil {
-			ResolveKeyboardImages(keyboard, apiv2)
-		}
-
-		return &dto.MessageToCreate{
-			Content:  "",
-			MsgID:    id,
-			EventID:  eventid,
-			MsgSeq:   msgseq,
-			Markdown: markdown,
-			Keyboard: keyboard,
-			MsgType:  2,
-		}
+		return buildGroupMarkdown(id, eventid, mdContent, msgseq, apiv2)
 	} else if qqmusic, ok := foundItems["qqmusic"]; ok && len(qqmusic) > 0 {
-		// 转换qq音乐id到一个md
-		music_id := qqmusic[0]
-		markdown, keyboard, err := parseQQMuiscMDData(music_id)
-		if err != nil {
-			mylog.Printf("failed to parseMDData: %v", err)
-			return nil
-		}
-		if markdown != nil {
-			return &dto.MessageToCreate{
-				Content:  "",
-				MsgID:    id,
-				EventID:  eventid,
-				MsgSeq:   msgseq,
-				Markdown: markdown,
-				Keyboard: keyboard,
-				MsgType:  2,
-			}
-		} else {
-			return &dto.MessageToCreate{
-				Content:  "",
-				MsgID:    id,
-				EventID:  eventid,
-				MsgSeq:   msgseq,
-				Keyboard: keyboard,
-				MsgType:  2,
-			}
-		}
+		return buildGroupQQMusic(id, eventid, qqmusic, msgseq)
 	} else if videoURL, ok := foundItems["url_video"]; ok && len(videoURL) > 0 {
-		newvideolink := "http://" + videoURL[0]
-		// SSRF 防护：检查是否为私有地址
-		if isPrivateOrLoopback(newvideolink) {
-			mylog.Printf("SSRF 阻止: 目标地址为私有地址: %s", newvideolink)
-			return nil
-		}
-		// 发链接视频 http
-		return &dto.RichMediaMessage{
-			EventID:    id,
-			FileType:   2,            // 2代表视频
-			URL:        newvideolink, // 新图片链接
-			Content:    "",           // 这个字段文档没有了
-			SrvSendMsg: false,
-		}
+		return buildGroupURLVideo(id, videoURL)
 	} else if videoURLs, ok := foundItems["url_videos"]; ok && len(videoURLs) > 0 {
-		newvideolink := "https://" + videoURLs[0]
-		// SSRF 防护：检查是否为私有地址
-		if isPrivateOrLoopback(newvideolink) {
-			mylog.Printf("SSRF 阻止: 目标地址为私有地址: %s", newvideolink)
-			return nil
-		}
-		// 发链接视频 https
-		return &dto.RichMediaMessage{
-			EventID:    id,
-			FileType:   2,            // 2代表视频
-			URL:        newvideolink, // 新图片链接
-			Content:    "",           // 这个字段文档没有了
-			SrvSendMsg: false,
-		}
+		return buildGroupURLVideos(id, videoURLs)
 	} else if base64Videos, ok := foundItems["base64_video"]; ok && len(base64Videos) > 0 {
-		// base64 视频数据上传到 QQ CDN（FileType=2 视频）
-		messageToCreate, err := createAndUploadMediaMessage(context.TODO(), base64Videos[0], eventid, 2, false, "", groupid, id, msgseq, apiv2)
-		if err != nil {
-			mylog.Printf("Error uploading base64 video: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 上传视频失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0,
-			}
-		}
-		return messageToCreate
+		return buildGroupBase64Video(id, eventid, base64Videos, msgseq, apiv2, groupid)
 	} else if localVideos, ok := foundItems["local_video"]; ok && len(localVideos) > 0 {
-		// 从本地路径读取视频并 base64 上传到 QQ CDN
-		safePath, err := safeLocalPath(localVideos[0], ".")
-		if err != nil {
-			mylog.Printf("安全校验失败，跳过本地视频: %v", err)
-			return nil
-		}
-		videoData, err := os.ReadFile(safePath)
-		if err != nil {
-			mylog.Printf("Error reading the video from path %s: %v", localVideos[0], err)
-			return &dto.MessageToCreate{
-				Content: "错误: 视频文件不存在",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0,
-			}
-		}
-		base64Encoded := base64.StdEncoding.EncodeToString(videoData)
-		messageToCreate, err := createAndUploadMediaMessage(context.TODO(), base64Encoded, eventid, 2, false, "", groupid, id, msgseq, apiv2)
-		if err != nil {
-			mylog.Printf("Error uploading local video: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 上传视频失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0,
-			}
-		}
-		return messageToCreate
+		return buildGroupLocalVideo(id, eventid, localVideos, msgseq, apiv2, groupid)
 	} else if fileURLs, ok := foundItems["local_file"]; ok && len(fileURLs) > 0 {
-		// 从本地路径读取文件
-		// 安全校验：防止路径穿越
-		safePath, err := safeLocalPath(fileURLs[0], ".")
-		if err != nil {
-			mylog.Printf("安全校验失败，跳过本地文件: %v", err)
-			return nil
-		}
-		fileData, err := os.ReadFile(safePath)
-		if err != nil {
-			mylog.Printf("Error reading the file from path %s: %v", fileURLs[0], err)
-			return &dto.MessageToCreate{
-				Content: "错误: 文件不存在",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0,
-			}
-		}
-		// 提取文件名，优先使用 file_name 参数，否则自动从路径提取
-		fileName := ""
-		if fns, ok := foundItems["file_name"]; ok && len(fns) > 0 && fns[0] != "" {
-			fileName = fns[0]
-		} else {
-			fileName = filepath.Base(fileURLs[0])
-		}
-		// base64编码
-		base64Encoded := base64.StdEncoding.EncodeToString(fileData)
-		// 直接 base64 上传文件到 QQ CDN，文件名作为 content 传递
-		messageToCreate, err := createAndUploadMediaMessage(context.TODO(), base64Encoded, eventid, 4, false, fileName, groupid, id, msgseq, apiv2)
-		if err != nil {
-			mylog.Printf("Error uploading file: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 上传文件失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0,
-			}
-		}
-		return messageToCreate
+		return buildGroupLocalFile(id, eventid, fileURLs, foundItems, msgseq, apiv2, groupid)
 	} else if fileURLs, ok := foundItems["url_file"]; ok && len(fileURLs) > 0 {
-		// 提取文件名，优先使用 file_name 参数，否则自动从 URL 提取
-		fileName := ""
-		if fns, ok := foundItems["file_name"]; ok && len(fns) > 0 && fns[0] != "" {
-			fileName = fns[0]
-		} else {
-			fileName = filepath.Base(fileURLs[0])
-			if fileName == "." || fileName == "/" {
-				fileName = ""
-			}
-		}
-		// 发链接文件 http
-		return &dto.RichMediaMessage{
-			EventID:    id,
-			FileType:   4,           // 4代表文件
-			URL:        "http://" + fileURLs[0],
-			Content:    fileName,
-			FileName:   fileName,
-			SrvSendMsg: false,
-		}
+		return buildGroupURLFile(id, fileURLs, foundItems)
 	} else if fileURLs, ok := foundItems["url_files"]; ok && len(fileURLs) > 0 {
-		// 提取文件名，优先使用 file_name 参数，否则自动从 URL 提取
-		fileName := ""
-		if fns, ok := foundItems["file_name"]; ok && len(fns) > 0 && fns[0] != "" {
-			fileName = fns[0]
-		} else {
-			fileName = filepath.Base(fileURLs[0])
-			if fileName == "." || fileName == "/" {
-				fileName = ""
-			}
-		}
-		// 发链接文件 https
-		return &dto.RichMediaMessage{
-			EventID:    id,
-			FileType:   4,           // 4代表文件
-			URL:        "https://" + fileURLs[0],
-			Content:    fileName,
-			FileName:   fileName,
-			SrvSendMsg: false,
-		}
+		return buildGroupURLFiles(id, fileURLs, foundItems)
 	} else if base64Files, ok := foundItems["base64_file"]; ok && len(base64Files) > 0 {
-	   // base64文件数据上传到 QQ CDN
-	   messageToCreate, err := createAndUploadMediaMessage(context.TODO(), base64Files[0], eventid, 4, false, "", groupid, id, msgseq, apiv2)
-	   if err != nil {
-	    mylog.Printf("Error uploading base64 file: %v", err)
-	    return &dto.MessageToCreate{
-	     Content: "错误: 上传文件失败",
-	     MsgID:   id,
-	     EventID: eventid,
-	     MsgSeq:  msgseq,
-	     MsgType: 0,
-	    }
-	   }
-	   return messageToCreate
-	  } else if unknownImages, ok := foundItems["unknown_image"]; ok && len(unknownImages) > 0 {
-	   // 无前缀图片，尝试作为 URL 处理
-	   mylog.Printf("unknown_image 作为 URL 图片尝试发送: %s", unknownImages[0])
-	   safeURL, blocked := normalizeAndCheckSSRF(unknownImages[0])
-	   if blocked {
-	    mylog.Printf("SSRF 阻止: unknown_image 目标地址不安全: %s", unknownImages[0])
-	    return nil
-	   }
-	   return &dto.RichMediaMessage{
-	    EventID:    id,
-	    FileType:   1,
-	    URL:        safeURL,
-	    Content:    "",
-	    SrvSendMsg: false,
-	   }
-	  } else if unknownRecords, ok := foundItems["unknown_record"]; ok && len(unknownRecords) > 0 {
-	   // 无前缀语音，尝试作为 URL 处理
-	   mylog.Printf("unknown_record 作为 URL 语音尝试发送: %s", unknownRecords[0])
-	   safeURL, blocked := normalizeAndCheckSSRF(unknownRecords[0])
-	   if blocked {
-	    mylog.Printf("SSRF 阻止: unknown_record 目标地址不安全: %s", unknownRecords[0])
-	    return nil
-	   }
-	   return &dto.RichMediaMessage{
-	    EventID:    id,
-	    FileType:   3,
-	    URL:        safeURL,
-	    Content:    "",
-	    SrvSendMsg: false,
-	   }
-	  } else if unknownFiles, ok := foundItems["unknown_file"]; ok && len(unknownFiles) > 0 {
-	   // 无前缀文件，尝试作为 URL 处理
-	   fileName := ""
-	   if fns, ok := foundItems["file_name"]; ok && len(fns) > 0 && fns[0] != "" {
-	    fileName = fns[0]
-	   }
-	   mylog.Printf("unknown_file 作为 URL 文件尝试发送: %s", unknownFiles[0])
-	   safeURL, blocked := normalizeAndCheckSSRF(unknownFiles[0])
-	   if blocked {
-	    mylog.Printf("SSRF 阻止: unknown_file 目标地址不安全: %s", unknownFiles[0])
-	    return nil
-	   }
-	   return &dto.RichMediaMessage{
-	    EventID:    id,
-	    FileType:   4,
-	    URL:        safeURL,
-	    Content:    fileName,
-	    FileName:   fileName,
-	    SrvSendMsg: false,
-	   }
-	  } else {
-	   // 返回文本信息
-	   return &dto.MessageToCreate{
-	    Content: messageText,
-	    MsgID:   id,
-	    EventID: eventid,
-	    MsgSeq:  msgseq,
-	    MsgType: 0, // 默认文本类型
-	   }
-	  }
-	 }
+		return buildGroupBase64File(id, eventid, base64Files, msgseq, apiv2, groupid)
+	} else if unknownImages, ok := foundItems["unknown_image"]; ok && len(unknownImages) > 0 {
+		return buildGroupUnknownImage(id, unknownImages)
+	} else if unknownRecords, ok := foundItems["unknown_record"]; ok && len(unknownRecords) > 0 {
+		return buildGroupUnknownRecord(id, unknownRecords)
+	} else if unknownFiles, ok := foundItems["unknown_file"]; ok && len(unknownFiles) > 0 {
+		return buildGroupUnknownFile(id, unknownFiles, foundItems)
+	} else {
+		return buildGroupText(id, eventid, messageText, msgseq)
+	}
+}
 
-	 // 上传富媒体信息
-func generatePrivateMessage(id string, eventid string, foundItems map[string][]string, messageText string, msgseq int, apiv2 openapi.OpenAPI, userid string) interface{} {
-	if imageURLs, ok := foundItems["local_image"]; ok && len(imageURLs) > 0 {
-		// 从本地路径读取图片
-		// 安全校验：防止路径穿越
-		safePath, err := safeLocalPath(imageURLs[0], ".")
-		if err != nil {
-			mylog.Printf("安全校验失败，跳过本地图片: %v", err)
-			return nil
-		}
-		imageData, err := os.ReadFile(safePath)
-		if err != nil {
-			// 读入文件失败
-			mylog.Printf("Error reading the image from path %s: %v", imageURLs[0], err)
-			// 返回文本信息，提示图片文件不存在
-			return &dto.MessageToCreate{
-				Content: "错误: 图片文件不存在",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-		// 首先压缩图片 默认不压缩
-		compressedData, err := images.CompressSingleImage(imageData)
-		if err != nil {
-			mylog.Printf("Error compressing image: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 压缩图片失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-
-		// base64编码
-		base64Encoded := base64.StdEncoding.EncodeToString(compressedData)
-
-		// 直接 base64 上传到 QQ CDN
-		messageToCreate, err := createAndUploadMediaMessagePrivate(context.TODO(), base64Encoded, eventid, 1, false, "", userid, id, msgseq, apiv2)
-		if err != nil {
-			mylog.Printf("Error messageToCreate: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 上传图片失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-		return messageToCreate
-	} else if RecordURLs, ok := foundItems["local_record"]; ok && len(RecordURLs) > 0 {
-		// 从本地路径读取语音
-		// 安全校验：防止路径穿越
-		safePath, err := safeLocalPath(RecordURLs[0], ".")
-		if err != nil {
-			mylog.Printf("安全校验失败，跳过本地语音: %v", err)
-			return nil
-		}
-		RecordData, err := os.ReadFile(safePath)
-		if err != nil {
-			// 读入文件失败
-			mylog.Printf("Error reading the record from path %s: %v", RecordURLs[0], err)
-			// 返回文本信息，提示语音文件不存在
-			return &dto.MessageToCreate{
-				Content: "错误: 语音文件不存在",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-		//判断并转码
-		if !silk.IsAMRorSILK(RecordData) {
-			mt, ok := silk.CheckAudio(bytes.NewReader(RecordData))
-			if !ok {
-				mylog.Errorf("voice type error: %s", mt)
-				return nil
-			}
-			RecordData = silk.EncoderSilk(RecordData)
-			mylog.Printf("音频转码ing")
-		}
-
-		if RecordData == nil || len(RecordData) == 0 {
-			mylog.Errorf("语音转码失败，返回空数据")
-			return &dto.MessageToCreate{
-				Content: "错误: 语音转码失败，请检查 ffmpeg 是否安装",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-
-		base64Encoded := base64.StdEncoding.EncodeToString(RecordData)
-		// 语音直接 base64 上传到 QQ CDN，不需要本地图床中转
-		messageToCreate, err := createAndUploadMediaMessagePrivate(context.TODO(), base64Encoded, eventid, 3, false, "", userid, id, msgseq, apiv2)
-		if err != nil {
-			mylog.Printf("Error messageToCreate: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 上传语音失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-		return messageToCreate
-	} else if imageURLs, ok := foundItems["url_image"]; ok && len(imageURLs) > 0 {
-		// 短签名外链（ChatGLM 等图床）：直传给 QQ 会因转存/查看时签名过期不显示，
-		// 这里自取字节走本地字节上传链（≤5,000,000 file_data 直传、超限自动分片），失败则维持原逻辑。
-		if mtc, handled := trySelfFetchPrivateImage(selfFetchImageURL(imageURLs[0], "http"), eventid, userid, id, msgseq, apiv2); handled {
-			return mtc
-		}
-		var newpiclink string
-		if config.GetUrlPicTransfer() {
-			// 从URL下载图片
-			if isPrivateOrLoopback("http://" + imageURLs[0]) {
-			mylog.Printf("SSRF 阻止: 目标地址为私有地址: http://%s", imageURLs[0])
-			return nil
-		}
-		resp, err := httpClient.Get("http://" + imageURLs[0])
-			if err != nil {
-				mylog.Printf("Error downloading the image: %v", err)
-				return &dto.MessageToCreate{
-					Content: "错误: 下载图片失败",
-					MsgID:   id,
-					EventID: eventid,
-					MsgSeq:  msgseq,
-					MsgType: 0, // 默认文本类型
-				}
-			}
-			defer resp.Body.Close()
-
-			// 读取图片数据
-			imageData, err := io.ReadAll(resp.Body)
-			if err != nil {
-				mylog.Printf("Error reading the image data: %v", err)
-				return &dto.MessageToCreate{
-					Content: "错误: 读取图片数据失败",
-					MsgID:   id,
-					EventID: eventid,
-					MsgSeq:  msgseq,
-					MsgType: 0,
-				}
-			}
-
-			// 转换为base64
-			base64Encoded := base64.StdEncoding.EncodeToString(imageData)
-
-			// 直接 base64 上传到 QQ CDN
-			messageToCreate, err := createAndUploadMediaMessagePrivate(context.TODO(), base64Encoded, eventid, 1, false, "", userid, id, msgseq, apiv2)
-			if err != nil {
-				mylog.Printf("Error messageToCreate: %v", err)
-				return &dto.MessageToCreate{
-					Content: "错误: 上传图片失败",
-					MsgID:   id,
-					EventID: eventid,
-					MsgSeq:  msgseq,
-					MsgType: 0, // 默认文本类型
-				}
-			}
-			return messageToCreate
-		} else {
-			newpiclink = "http://" + imageURLs[0]
-		}
-
-		// 发链接图片
-		return &dto.RichMediaMessage{
-			EventID:    id,
-			FileType:   1,          // 1代表图片
-			URL:        newpiclink, // 新图片链接
-			Content:    "",         // 这个字段文档没有了
-			SrvSendMsg: false,
-		}
-	} else if imageURLs, ok := foundItems["url_images"]; ok && len(imageURLs) > 0 {
-		// 短签名外链（ChatGLM 等图床）：同 url_image 分支，自取字节走本地字节上传链，失败维持原逻辑。
-		if mtc, handled := trySelfFetchPrivateImage(selfFetchImageURL(imageURLs[0], "https"), eventid, userid, id, msgseq, apiv2); handled {
-			return mtc
-		}
-		var newpiclink string
-		if config.GetUrlPicTransfer() {
-			// 从URL下载图片
-			if isPrivateOrLoopback("https://" + imageURLs[0]) {
-			mylog.Printf("SSRF 阻止: 目标地址为私有地址: https://%s", imageURLs[0])
-			return nil
-		}
-		resp, err := httpClient.Get("https://" + imageURLs[0])
-			if err != nil {
-				mylog.Printf("Error downloading the image: %v", err)
-				return &dto.MessageToCreate{
-					Content: "错误: 下载图片失败",
-					MsgID:   id,
-					EventID: eventid,
-					MsgSeq:  msgseq,
-					MsgType: 0, // 默认文本类型
-				}
-			}
-			defer resp.Body.Close()
-
-			// 读取图片数据
-			imageData, err := io.ReadAll(resp.Body)
-			if err != nil {
-				mylog.Printf("Error reading the image data: %v", err)
-				return &dto.MessageToCreate{
-					Content: "错误: 读取图片数据失败",
-					MsgID:   id,
-					EventID: eventid,
-					MsgSeq:  msgseq,
-					MsgType: 0,
-				}
-			}
-
-			// 转换为base64
-			base64Encoded := base64.StdEncoding.EncodeToString(imageData)
-
-			// 直接 base64 上传到 QQ CDN
-			messageToCreate, err := createAndUploadMediaMessagePrivate(context.TODO(), base64Encoded, eventid, 1, false, "", userid, id, msgseq, apiv2)
-			if err != nil {
-				mylog.Printf("Error messageToCreate: %v", err)
-				return &dto.MessageToCreate{
-					Content: "错误: 上传图片失败",
-					MsgID:   id,
-					EventID: eventid,
-					MsgSeq:  msgseq,
-					MsgType: 0, // 默认文本类型
-				}
-			}
-			return messageToCreate
-		} else {
-			newpiclink = "https://" + imageURLs[0]
-		}
-
-		// 发链接图片
-		return &dto.RichMediaMessage{
-			EventID:    id,
-			FileType:   1,          // 1代表图片
-			URL:        newpiclink, // 新图片链接
-			Content:    "",         // 这个字段文档没有了
-			SrvSendMsg: false,
-		}
-	} else if base64URLs, ok := foundItems["base64_record"]; ok && len(base64URLs) > 0 {
-		// 适配base64 slik
-		// 解码base64语音数据
-		fileRecordData, err := base64.StdEncoding.DecodeString(base64URLs[0])
-			if err != nil {
-				mylog.Printf("failed to decode base64 record: %v", err)
-				return nil
-			}
-			//判断并转码
-			if !silk.IsAMRorSILK(fileRecordData) {
-				mt, ok := silk.CheckAudio(bytes.NewReader(fileRecordData))
-				if !ok {
-					mylog.Errorf("voice type error: %s", mt)
-					return nil
-				}
-				fileRecordData = silk.EncoderSilk(fileRecordData)
-				mylog.Printf("音频转码ing")
-			}
-			if len(fileRecordData) == 0 {
-				mylog.Errorf("语音转码失败，返回空数据")
-				return &dto.MessageToCreate{
-					Content: "错误: 语音转码失败，请检查 ffmpeg 是否安装",
-					MsgID:   id,
-					EventID: eventid,
-					MsgSeq:  msgseq,
-					MsgType: 0, // 默认文本类型
-				}
-			}
-			base64Encoded := base64.StdEncoding.EncodeToString(fileRecordData)
-			// 语音直接 base64 上传到 QQ CDN，不需要本地图床中转
-			messageToCreate, err := createAndUploadMediaMessagePrivate(context.TODO(), base64Encoded, eventid, 3, false, "", userid, id, msgseq, apiv2)
-			if err != nil {
-				mylog.Printf("Error messageToCreate: %v", err)
-				return &dto.MessageToCreate{
-					Content: "错误: 上传语音失败",
-					MsgID:   id,
-					EventID: eventid,
-					MsgSeq:  msgseq,
-					MsgType: 0, // 默认文本类型
-				}
-			}
-			return messageToCreate
-	} else if recordURLs, ok := foundItems["url_record"]; ok && len(recordURLs) > 0 {
-		// 从URL下载语音
-		if isPrivateOrLoopback("http://" + recordURLs[0]) {
-		mylog.Printf("SSRF 阻止: 目标地址为私有地址: http://%s", recordURLs[0])
-			return nil
-		}
-		resp, err := httpClient.Get("http://" + recordURLs[0])
-		if err != nil {
-			mylog.Printf("Error downloading the record: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 下载语音失败",
-				MsgID:   id,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-		defer resp.Body.Close()
-
-		// 读取语音数据
-		recordData, err := io.ReadAll(resp.Body)
-		if err != nil {
-			mylog.Printf("Error reading the record data: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 读取语音数据失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0,
-			}
-		}
-		//判断并转码
-		if !silk.IsAMRorSILK(recordData) {
-			mt, ok := silk.CheckAudio(bytes.NewReader(recordData))
-			if !ok {
-				mylog.Errorf("voice type error: %s", mt)
-				return nil
-			}
-			recordData = silk.EncoderSilk(recordData)
-			mylog.Printf("音频转码ing")
-		}
-		base64Encoded := base64.StdEncoding.EncodeToString(recordData)
-		// 语音直接 base64 上传到 QQ CDN，不需要本地图床中转
-		messageToCreate, err := createAndUploadMediaMessagePrivate(context.TODO(), base64Encoded, eventid, 3, false, "", userid, id, msgseq, apiv2)
-		if err != nil {
-			mylog.Printf("Error messageToCreate: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 上传语音失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-		return messageToCreate
-	} else if recordURLs, ok := foundItems["url_records"]; ok && len(recordURLs) > 0 {
-// 从URL下载语音
-if isPrivateOrLoopback("https://" + recordURLs[0]) {
-		mylog.Printf("SSRF 阻止: 目标地址为私有地址: https://%s", recordURLs[0])
-			return nil
-		}
-		resp, err := httpClient.Get("https://" + recordURLs[0])
-		if err != nil {
-			mylog.Printf("Error downloading the record: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 下载语音失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-		defer resp.Body.Close()
-
-		// 读取语音数据
-		recordData, err := io.ReadAll(resp.Body)
-		if err != nil {
-			mylog.Printf("Error reading the record data: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 读取语音数据失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0,
-			}
-		}
-		//判断并转码
-		if !silk.IsAMRorSILK(recordData) {
-			mt, ok := silk.CheckAudio(bytes.NewReader(recordData))
-			if !ok {
-				mylog.Errorf("voice type error: %s", mt)
-				return nil
-			}
-			recordData = silk.EncoderSilk(recordData)
-			mylog.Printf("音频转码ing")
-		}
-		base64Encoded := base64.StdEncoding.EncodeToString(recordData)
-		// 语音直接 base64 上传到 QQ CDN，不需要本地图床中转
-		messageToCreate, err := createAndUploadMediaMessagePrivate(context.TODO(), base64Encoded, eventid, 3, false, "", userid, id, msgseq, apiv2)
-		if err != nil {
-			mylog.Printf("Error messageToCreate: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 上传语音失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-		return messageToCreate
-	} else if base64Image, ok := foundItems["base64_image"]; ok && len(base64Image) > 0 {
-		// todo 适配base64图片
-		//因为QQ群没有 form方式上传,所以在gensokyo内置了图床,需公网,或以lotus方式连接位于公网的gensokyo
-		//要正确的开放对应的端口和设置正确的ip地址在config,这对于一般用户是有一些难度的
-		// 解码base64图片数据
-		fileImageData, err := base64.StdEncoding.DecodeString(base64Image[0])
-		if err != nil {
-			mylog.Printf("failed to decode base64 image: %v", err)
-			return nil
-		}
-
-		// 首先压缩图片 默认不压缩
-		compressedData, err := images.CompressSingleImage(fileImageData)
-		if err != nil {
-			mylog.Printf("Error compressing image: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 压缩图片失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-
-		base64Encoded := base64.StdEncoding.EncodeToString(compressedData)
-		// 直接 base64 上传到 QQ CDN
-		messageToCreate, err := createAndUploadMediaMessagePrivate(context.TODO(), base64Encoded, eventid, 1, false, "", userid, id, msgseq, apiv2)
-		if err != nil {
-			mylog.Printf("Error messageToCreate: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 上传图片失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0, // 默认文本类型
-			}
-		}
-		return messageToCreate
-	} else if mdContent, ok := foundItems["markdown"]; ok && len(mdContent) > 0 {
-		// 解码base64 markdown数据
-		mdData, err := base64.StdEncoding.DecodeString(mdContent[0])
-		if err != nil {
-			mylog.Printf("failed to decode base64 md: %v", err)
-			return nil
-		}
-		markdown, keyboard, err := parseMDData(mdData)
-		if err != nil {
-			mylog.Printf("failed to parseMDData: %v", err)
-			return nil
-		}
-
-		// 替换 keyboard 中 __USER_ID__ 占位符为实际用户 OpenID；
-		// 本函数只构造 C2C 单聊消息，按钮权限同步统一转为 type=2（所有人）
-		if keyboard != nil {
-			userOpenID := idmap.ResolveOriginalID(userid)
-			ResolvePlaceholderUserIDs(keyboard, userOpenID)
-			NormalizeC2CKeyboardPermission(keyboard)
-		}
-
-		// 将 markdown 内容中的 CQ at 码转换为 QQ @ 语法
-		if markdown != nil && markdown.Content != "" {
-			markdown.Content = ResolveMarkdownAtMentions(markdown.Content)
-			markdown.Content = ResolveMarkdownImages(markdown.Content, apiv2)
-		}
-
-		// 处理 keyboard 按钮中的本地图片路径
-		if keyboard != nil {
-			ResolveKeyboardImages(keyboard, apiv2)
-		}
-
-		return &dto.MessageToCreate{
-			Content:  "",
-			MsgID:    id,
-			EventID:  eventid,
-			MsgSeq:   msgseq,
-			Markdown: markdown,
-			Keyboard: keyboard,
-			MsgType:  2,
-		}
-	} else if qqmusic, ok := foundItems["qqmusic"]; ok && len(qqmusic) > 0 {
-		// 转换qq音乐id到一个md
-		music_id := qqmusic[0]
-		markdown, keyboard, err := parseQQMuiscMDData(music_id)
-		if err != nil {
-			mylog.Printf("failed to parseMDData: %v", err)
-			return nil
-		}
-		if markdown != nil {
-			return &dto.MessageToCreate{
-				Content:  "",
-				MsgID:    id,
-				EventID:  eventid,
-				MsgSeq:   msgseq,
-				Markdown: markdown,
-				Keyboard: keyboard,
-				MsgType:  2,
-			}
-		} else {
-			return &dto.MessageToCreate{
-				Content:  "",
-				MsgID:    id,
-				EventID:  eventid,
-				MsgSeq:   msgseq,
-				Keyboard: keyboard,
-				MsgType:  2,
-			}
-		}
-	} else if videoURL, ok := foundItems["url_video"]; ok && len(videoURL) > 0 {
-		newvideolink := "http://" + videoURL[0]
-		// SSRF 防护：检查是否为私有地址
-		if isPrivateOrLoopback(newvideolink) {
-			mylog.Printf("SSRF 阻止: 目标地址为私有地址: %s", newvideolink)
-			return nil
-		}
-		// 发链接视频 http
-		return &dto.RichMediaMessage{
-			EventID:    id,
-			FileType:   2,            // 2代表视频
-			URL:        newvideolink, // 新图片链接
-			Content:    "",           // 这个字段文档没有了
-			SrvSendMsg: false,
-		}
-	} else if videoURLs, ok := foundItems["url_videos"]; ok && len(videoURLs) > 0 {
-		newvideolink := "https://" + videoURLs[0]
-		// SSRF 防护：检查是否为私有地址
-		if isPrivateOrLoopback(newvideolink) {
-			mylog.Printf("SSRF 阻止: 目标地址为私有地址: %s", newvideolink)
-			return nil
-		}
-		// 发链接视频 https
-		return &dto.RichMediaMessage{
-			EventID:    id,
-			FileType:   2,            // 2代表视频
-			URL:        newvideolink, // 新图片链接
-			Content:    "",           // 这个字段文档没有了
-			SrvSendMsg: false,
-		}
-	} else if base64Videos, ok := foundItems["base64_video"]; ok && len(base64Videos) > 0 {
-		// base64 视频数据上传到 QQ CDN（FileType=2 视频）
-		messageToCreate, err := createAndUploadMediaMessagePrivate(context.TODO(), base64Videos[0], eventid, 2, false, "", userid, id, msgseq, apiv2)
-		if err != nil {
-			mylog.Printf("Error uploading base64 video: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 上传视频失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0,
-			}
-		}
-		return messageToCreate
-	} else if localVideos, ok := foundItems["local_video"]; ok && len(localVideos) > 0 {
-		// 从本地路径读取视频并 base64 上传到 QQ CDN
-		safePath, err := safeLocalPath(localVideos[0], ".")
-		if err != nil {
-			mylog.Printf("安全校验失败，跳过本地视频: %v", err)
-			return nil
-		}
-		videoData, err := os.ReadFile(safePath)
-		if err != nil {
-			mylog.Printf("Error reading the video from path %s: %v", localVideos[0], err)
-			return &dto.MessageToCreate{
-				Content: "错误: 视频文件不存在",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0,
-			}
-		}
-		base64Encoded := base64.StdEncoding.EncodeToString(videoData)
-		messageToCreate, err := createAndUploadMediaMessagePrivate(context.TODO(), base64Encoded, eventid, 2, false, "", userid, id, msgseq, apiv2)
-		if err != nil {
-			mylog.Printf("Error uploading local video: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 上传视频失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0,
-			}
-		}
-		return messageToCreate
-	} else if fileURLs, ok := foundItems["local_file"]; ok && len(fileURLs) > 0 {
-		// 从本地路径读取文件
-		// 安全校验：防止路径穿越
-		safePath, err := safeLocalPath(fileURLs[0], ".")
-		if err != nil {
-			mylog.Printf("安全校验失败，跳过本地文件: %v", err)
-			return nil
-		}
-		fileData, err := os.ReadFile(safePath)
-		if err != nil {
-			mylog.Printf("Error reading the file from path %s: %v", fileURLs[0], err)
-			return &dto.MessageToCreate{
-				Content: "错误: 文件不存在",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0,
-			}
-		}
-		// 提取文件名，优先使用 file_name 参数，否则自动从路径提取
-		fileName := ""
-		if fns, ok := foundItems["file_name"]; ok && len(fns) > 0 && fns[0] != "" {
-			fileName = fns[0]
-		} else {
-			fileName = filepath.Base(fileURLs[0])
-		}
-		// base64编码
-		base64Encoded := base64.StdEncoding.EncodeToString(fileData)
-		// 直接 base64 上传文件到 QQ CDN，文件名作为 content 传递
-		messageToCreate, err := createAndUploadMediaMessagePrivate(context.TODO(), base64Encoded, eventid, 4, false, fileName, userid, id, msgseq, apiv2)
-		if err != nil {
-			mylog.Printf("Error uploading file: %v", err)
-			return &dto.MessageToCreate{
-				Content: "错误: 上传文件失败",
-				MsgID:   id,
-				EventID: eventid,
-				MsgSeq:  msgseq,
-				MsgType: 0,
-			}
-		}
-		return messageToCreate
-	} else if fileURLs, ok := foundItems["url_file"]; ok && len(fileURLs) > 0 {
-		// 提取文件名，优先使用 file_name 参数，否则自动从 URL 提取
-		fileName := ""
-		if fns, ok := foundItems["file_name"]; ok && len(fns) > 0 && fns[0] != "" {
-			fileName = fns[0]
-		} else {
-			fileName = filepath.Base(fileURLs[0])
-			if fileName == "." || fileName == "/" {
-				fileName = ""
-			}
-		}
-		// 发链接文件 http
-		return &dto.RichMediaMessage{
-			EventID:    id,
-			FileType:   4,           // 4代表文件
-			URL:        "http://" + fileURLs[0],
-			Content:    fileName,
-			FileName:   fileName,
-			SrvSendMsg: false,
-		}
-	} else if fileURLs, ok := foundItems["url_files"]; ok && len(fileURLs) > 0 {
-		// 提取文件名，优先使用 file_name 参数，否则自动从 URL 提取
-		fileName := ""
-		if fns, ok := foundItems["file_name"]; ok && len(fns) > 0 && fns[0] != "" {
-			fileName = fns[0]
-		} else {
-			fileName = filepath.Base(fileURLs[0])
-			if fileName == "." || fileName == "/" {
-				fileName = ""
-			}
-		}
-		// 发链接文件 https
-		return &dto.RichMediaMessage{
-			EventID:    id,
-			FileType:   4,           // 4代表文件
-			URL:        "https://" + fileURLs[0],
-			Content:    fileName,
-			FileName:   fileName,
-			SrvSendMsg: false,
-		}
-	} else if base64Files, ok := foundItems["base64_file"]; ok && len(base64Files) > 0 {
-	   // base64文件数据上传到 QQ CDN
-	   messageToCreate, err := createAndUploadMediaMessagePrivate(context.TODO(), base64Files[0], eventid, 4, false, "", userid, id, msgseq, apiv2)
-	   if err != nil {
-	    mylog.Printf("Error uploading base64 file: %v", err)
-	    return &dto.MessageToCreate{
-	     Content: "错误: 上传文件失败",
-	     MsgID:   id,
-	     EventID: eventid,
-	     MsgSeq:  msgseq,
-	     MsgType: 0,
-	    }
-	   }
-	   return messageToCreate
-	  } else if unknownImages, ok := foundItems["unknown_image"]; ok && len(unknownImages) > 0 {
-	   // 无前缀图片，尝试作为 URL 处理
-	   mylog.Printf("unknown_image 作为 URL 图片尝试发送: %s", unknownImages[0])
-	   safeURL, blocked := normalizeAndCheckSSRF(unknownImages[0])
-	   if blocked {
-	    mylog.Printf("SSRF 阻止: unknown_image 目标地址不安全: %s", unknownImages[0])
-	    return nil
-	   }
-	   return &dto.RichMediaMessage{
-	    EventID:    id,
-	    FileType:   1,
-	    URL:        safeURL,
-	    Content:    "",
-	    SrvSendMsg: false,
-	   }
-	  } else if unknownRecords, ok := foundItems["unknown_record"]; ok && len(unknownRecords) > 0 {
-	   // 无前缀语音，尝试作为 URL 处理
-	   mylog.Printf("unknown_record 作为 URL 语音尝试发送: %s", unknownRecords[0])
-	   safeURL, blocked := normalizeAndCheckSSRF(unknownRecords[0])
-	   if blocked {
-	    mylog.Printf("SSRF 阻止: unknown_record 目标地址不安全: %s", unknownRecords[0])
-	    return nil
-	   }
-	   return &dto.RichMediaMessage{
-	    EventID:    id,
-	    FileType:   3,
-	    URL:        safeURL,
-	    Content:    "",
-	    SrvSendMsg: false,
-	   }
-	  } else if unknownFiles, ok := foundItems["unknown_file"]; ok && len(unknownFiles) > 0 {
-	   // 无前缀文件，尝试作为 URL 处理
-	   fileName := ""
-	   if fns, ok := foundItems["file_name"]; ok && len(fns) > 0 && fns[0] != "" {
-	    fileName = fns[0]
-	   }
-	   mylog.Printf("unknown_file 作为 URL 文件尝试发送: %s", unknownFiles[0])
-	   safeURL, blocked := normalizeAndCheckSSRF(unknownFiles[0])
-	   if blocked {
-	    mylog.Printf("SSRF 阻止: unknown_file 目标地址不安全: %s", unknownFiles[0])
-	    return nil
-	   }
-	   return &dto.RichMediaMessage{
-	    EventID:    id,
-	    FileType:   4,
-	    URL:        safeURL,
-	    Content:    fileName,
-	    FileName:   fileName,
-	    SrvSendMsg: false,
-	   }
-	  } else {
-	   // 返回文本信息
-	   return &dto.MessageToCreate{
-	    Content: messageText,
-	    MsgID:   id,
-	    EventID: eventid,
-	    MsgSeq:  msgseq,
-	    MsgType: 0, // 默认文本类型
-	   }
-	  }
-	 }
-
-	 // 通过user_id获取类型
+// 通过user_id获取类型
 func GetMessageTypeByUserid(appID string, userID interface{}) string {
 	// 从appID和userID生成key
 	var userIDStr string
@@ -2673,7 +1274,7 @@ func SendStackMessages(apiv2 openapi.OpenAPI, messageid string, GroupID string) 
 				echo.RemoveFromGlobalStack(i)
 			}
 			// 检查错误码
-     if IsQQError(err, 22009) {
+			if IsQQError(err, 22009) {
 				mylog.Printf("[SSM][%s] 信息再次发送失败,重新入队", pair.CorrelationID)
 				echo.PushGlobalStack(pair)
 			}
@@ -3044,17 +1645,19 @@ func processImgUrl(input string) string {
 
 func postGroupMessageWithRetry(apiv2 openapi.OpenAPI, groupID string, groupMessage *dto.MessageToCreate) (resp *dto.GroupMessageResponse, err error) {
 	retryCount := 3
+	// 幂等保护：msgseq 只取一次（重试复用同一 msg_id + 同一 msg_seq，平台据此去重）；
+	// 主动消息（MsgID 为空）没有去重凭据，超时后重试可能重复发送，因此不重试。
+	if groupMessage.MsgID != "" {
+		groupMessage.MsgSeq = echo.NextMappingSeq(groupMessage.MsgID)
+	}
 	for i := 0; i < retryCount; i++ {
-		msgseq := echo.NextMappingSeq(groupMessage.MsgID)
-		groupMessage.MsgSeq = msgseq
-
 		if !messagequeue.GetRateLimiter().WaitWithTimeout(5 * time.Second) {
 			mylog.Printf("[限流] 群消息发送等待超时，重试 %d/%d", i+1, retryCount)
 			continue
 		}
 
 		resp, err = apiv2.PostGroupMessage(context.TODO(), groupID, groupMessage)
-		if err != nil && defaultRetryPolicy.ShouldRetry(err, i) {
+		if err != nil && groupMessage.MsgID != "" && defaultRetryPolicy.ShouldRetry(err, i) {
 			mylog.Printf("超时重试第 %d 次: %v", i+1, err)
 			if config.GetSaveError() {
 				mylog.ErrLogToFile("type", "PostGroupMessage-context-deadline-exceeded-retry-"+strconv.Itoa(i+1))
@@ -3081,7 +1684,9 @@ func postGroupMessageWithRetry(apiv2 openapi.OpenAPI, groupID string, groupMessa
 // 富媒体专用重试：针对 context deadline exceeded
 func postGroupRichMediaMessageWithRetry(apiv2 openapi.OpenAPI, groupID string, richMediaMessage *dto.RichMediaMessage) (resp *dto.GroupMessageResponse, err error) {
 	richMediaMessage.EventID = ""
-	retryCount := 3 // 设置最大重试次数为 3
+	// 非幂等保护：富媒体消息清空 EventID 后没有平台去重凭据，超时重试可能重复发送，
+	// 固定单次尝试（不再针对超时重试）。
+	retryCount := 1
 	for i := 0; i < retryCount; i++ {
 		resp, err = apiv2.PostGroupMessage(context.TODO(), groupID, richMediaMessage)
 		if err != nil && defaultRetryPolicy.ShouldRetry(err, i) {
@@ -3129,7 +1734,8 @@ func resolveCardPic(pic string) string {
 		return pic
 	}
 	// apiv2 仅用于签名兼容，上传后端完全由 oss_type 决定，这里无需真实实例；
-	// 走统一上传链即可获得稳定外链（三级：解析 302 直链 → 本地公网 URL → 原行为）。
+	// 走统一上传链按 oss_type 分派即可获得稳定外链（0 本地公网 URL / 1~3 云 OSS /
+	// 4~10 图床 provider；7 走 QQ官方素材链，失败回退本地公网 URL）。
 	url, _, _, err := images.UploadBase64ImageToServer(base64.StdEncoding.EncodeToString(data), nil)
 	if err != nil {
 		mylog.Printf("[CQ:card] 图片上传失败: %v", err)

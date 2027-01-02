@@ -37,6 +37,7 @@ type MemberList struct {
 	TitleExpireTime int64  `json:"title_expire_time"`
 	CardChangeable  bool   `json:"card_changeable"`
 	ShutUpTimestamp int64  `json:"shut_up_timestamp"`
+	Source          string `json:"source,omitempty"`
 }
 
 // groupMemberListMaxPages 分页安全上限(单页≤30,100页=3000人),防止异常响应导致死循环
@@ -188,6 +189,7 @@ func fetchFallbackMembers(groupIDStr string) []MemberList {
 			GroupID:         groupIDInt,
 			Nickname:        "未知", // 本地缓存无用户名,中性占位
 			Card:            "未知",
+			Source:          "local_seen_cache",
 			Sex:             "0",
 			Age:             0,
 			Area:            "0",
@@ -251,6 +253,9 @@ func buildResponse(members []MemberList, echoValue interface{}) map[string]inter
 			"title_expire_time": member.TitleExpireTime,
 			"card_changeable":   member.CardChangeable,
 			"shut_up_timestamp": member.ShutUpTimestamp,
+		}
+		if member.Source != "" {
+			memberMap["source"] = member.Source
 		}
 		data[i] = memberMap
 	}
