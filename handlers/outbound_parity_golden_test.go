@@ -481,8 +481,14 @@ func goldenRunCase(t *testing.T, c goldenCase) {
 // 产物（QQ API 调用、SSM 入队、返回值、SendMessage 回执）与 testdata/outbound_golden
 // 基线逐字节比对。基线由重构前代码生成；S1-S4 重构后任何 diff 即行为变化。
 // 确定性保障：timestamp 洗除 <TS>、每用例 msgseq 重置、唯一 message_id、
-// config 逐例显式设置并 t.Cleanup 恢复、回执 message_id 走注入缝。
+// config 逐例显式设置并 t.Cleanup 恢复、回执 message_id 走注入缝、
+// idmap 隔离空库（见下）。
 func TestOutboundGoldenParity(t *testing.T) {
+	// 回执 group_id 经 StoreIDv2→storeIdentity：共享 idmap 库里前序测试可能已按
+	// 计数路径（config 缺 hash_id 时）写入本用例群 OpenID 的映射，快路径命中即
+	// 返回污染值（-shuffle 红灯根因）。隔离空库后 hash_id=true 确定性分配基线
+	// 哈希值，任意 shuffle 序与默认序一致。
+	isolateHandlerIDMap(t)
 	for _, c := range goldenCases() {
 		t.Run(c.name, func(t *testing.T) {
 			goldenRunCase(t, c)
